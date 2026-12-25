@@ -18,6 +18,9 @@ const mostForShare = 60;
 const mostForSender = 120;
 /** Frames of strangers that are open at once. The frames of the people here share a list of 500, and must not be pushed out of it. */
 const mostFrames = 200;
+/** Answers of one copy that are on their way at once, and how long one may take. Whoever asks and does not read would otherwise fill the memory. */
+const mostUnfinished = 10;
+const longestAnswer = 2 * minute;
 const frameLife = 10 * minute;
 /** An address of a frame is given again while it lasts at least this long. */
 const frameLeft = 5 * minute;
@@ -53,13 +56,32 @@ class Counter {
   }
 }
 
+/** Counts the answers that are on their way. */
+class Unfinished {
+  readonly #counts = new Map<string, number>();
+  /** Whether there is room for this one. It then counts until it was sent or broken off. */
+  admits(key: string, response: ServerResponse): boolean {
+    const count = this.#counts.get(key) ?? 0;
+    if (count >= mostUnfinished || response.destroyed) return false;
+    this.#counts.set(key, count + 1);
+    const timer = setTimeout(() => response.destroy(), longestAnswer).unref();
+    response.once("close", () => {
+      clearTimeout(timer);
+      const left = (this.#counts.get(key) ?? 1) - 1;
+      if (left > 0) this.#counts.set(key, left); else this.#counts.delete(key);
+    });
+    return true;
+  }
+}
+
+type Kept = { copy: SharedCopy; /** In bytes, so that all answers send the same ones. */ html: Buffer | undefined; until: number };
 /** Copies that were read and drawn a moment ago. Reading one of 3 MB again for every request would let strangers keep the server busy. */
 class Drawn {
   readonly #store: ShareStore;
-  readonly #kept = new Map<string, { copy: SharedCopy; html: string | undefined; until: number }>();
+  readonly #kept = new Map<string, Kept>();
   constructor(store: ShareStore) { this.#store = store; }
   /** By the hash of the address too, because the page names it. */
-  #entry(share: StoredShare, hash: string): { copy: SharedCopy; html: string | undefined; until: number } | undefined {
+  #entry(share: StoredShare, hash: string): Kept | undefined {
     for (const [key, { until }] of this.#kept) if (until < Date.now()) this.#kept.delete(key);
     const key = `${hash} ${share.revision}`;
     let entry = this.#kept.get(key);
@@ -75,9 +97,9 @@ class Drawn {
     return entry;
   }
   copy(share: StoredShare, hash: string): SharedCopy | undefined { return this.#entry(share, hash)?.copy; }
-  page(share: StoredShare, secret: string): string | undefined {
+  page(share: StoredShare, secret: string): Buffer | undefined {
     const entry = this.#entry(share, hashOfSecret(secret));
-    if (entry) entry.html ??= sharedPage(entry.copy, (index) => `${sharePath}${secret}/item/${index}`);
+    if (entry) entry.html ??= Buffer.from(sharedPage(entry.copy, (index) => `${sharePath}${secret}/item/${index}`));
     return entry?.html;
   }
 }
@@ -87,22 +109,26 @@ class Drawn {
  * asks. Everything unknown, withdrawn, ended or switched off gets the same answer.
  */
 export function publicRoute(s: Services, store: ShareStore): Route {
-  const [senders, shares] = [new Counter(mostForSender), new Counter(mostForShare)];
+  const [senders, shares, opened] = [new Counter(mostForSender), new Counter(mostForShare), new Counter(mostForShare)];
+  const unfinished = new Unfinished();
   const drawn = new Drawn(store);
   const frames = new Map<string, { token: string; until: number }>();
 
   /** The address of the frame for one item, or nothing when too many are open. */
-  const frameFor = (hash: string, index: number): string | undefined => {
+  const frameFor = (id: string, hash: string, index: number): string | undefined => {
     const at = Date.now();
     for (const [key, { until }] of frames) if (until <= at) frames.delete(key);
     const key = `${hash} ${index}`;
     const open = frames.get(key);
     if (open && open.until - at >= frameLeft && s.frames.take(open.token)) return open.token;
     if (!open && frames.size >= mostFrames) return undefined;
-    // The address of a frame can be passed on too, so all is asked again when it is opened.
+    // The one before would go on taking a place among the frames of the people here.
+    if (open) s.frames.drop(open.token);
+    // The address of a frame can be passed on too, so all is asked and counted again when it is opened.
+    const admits = (response: ServerResponse): boolean => !opened.isOver(id) && unfinished.admits(id, response);
     const load = () => { const share = openWith(s, store, hash); return share && drawn.copy(share, hash)?.items[index]; };
     // A page's own script never runs for a stranger, in any browser.
-    const token = s.frames.issue({ theme: "light", mode: "show", scripts: false, load });
+    const token = s.frames.issue({ theme: "light", mode: "show", scripts: false, admits, load });
     frames.set(key, { token, until: at + frameLife });
     return token;
   };
@@ -116,7 +142,7 @@ export function publicRoute(s: Services, store: ShareStore): Route {
       "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "cache-control": "no-store", "x-content-type-options": "nosniff", "x-dns-prefetch-control": "off", "cross-origin-opener-policy": "same-origin",
       "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()",
     };
-    const answer = (status: number, body: string, more: Record<string, string> = {}): true => {
+    const answer = (status: number, body: string | Buffer, more: Record<string, string> = {}): true => {
       send(response, status, body, { ...headers, "content-type": "text/html; charset=utf-8", ...more });
       return true;
     };
@@ -134,11 +160,12 @@ export function publicRoute(s: Services, store: ShareStore): Route {
     if (shares.isOver(share.id)) return tooMany();
     if (item === undefined) {
       const page = drawn.page(share, secret);
-      return page === undefined ? nothing() : answer(200, page);
+      if (page === undefined) return nothing();
+      return unfinished.admits(share.id, response) ? answer(200, page) : tooMany();
     }
     if (!drawn.copy(share, hash)?.items[Number(item)]) return nothing();
-    const token = frameFor(hash, Number(item));
+    const token = frameFor(share.id, hash, Number(item));
     return token === undefined ? tooMany() : answer(302, "", { location: `${panelOrigin === origin ? "" : panelOrigin}/panel/${token}` });
   };
 }
-const send = (response: ServerResponse, status: number, body: string, headers: Record<string, string>): void => { response.writeHead(status, headers).end(body); };
+const send = (response: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>): void => { response.writeHead(status, headers).end(body); };

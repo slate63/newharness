@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import type { PanelType } from "@newharness/protocol";
 import type { Entry } from "../items/page-data.ts";
@@ -15,7 +16,7 @@ export type FrameMode = "show" | "point" | "print" | "present";
 export type Entered = { values: Entry[]; revision: number; keeps: boolean };
 type Shown = { type: PanelType; title: string; language: string; content: string; entered?: Entered };
 /** `load` is asked each time the address is opened, and answers nothing when there is nothing to see any more. With `scripts: false` a page's own script never runs; otherwise the browser decides. */
-type Frame = { theme: "light" | "dark"; mode: FrameMode; scripts?: boolean; load: () => Shown | undefined; expires: number };
+type Frame = { theme: "light" | "dark"; mode: FrameMode; scripts?: boolean; /** Asked before `load`, for a frame that strangers open: whether there is room for one more answer. */ admits?: (response: ServerResponse) => boolean; load: () => Shown | undefined; expires: number };
 const cannotStop = "This browser cannot stop a page's script from sending data away, so the page is shown without it.";
 export const scriptsOffReason = `${cannotStop} Chrome, Edge and other Chromium browsers (version 161 or later) can.`;
 /** For the person whose item it is, who can ask for something else instead. */
@@ -32,6 +33,7 @@ export class PanelFrames {
     this.#open.set(token, { ...frame, expires: at + life });
     return token;
   }
+  drop(token: string): void { this.#open.delete(token); }
   take(token: string): Frame | undefined { const frame = this.#open.get(token); return frame && frame.expires > Date.now() ? frame : undefined; }
 }
 
@@ -79,7 +81,7 @@ export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (r
     return true;
   }
   const frame = frames.take(url.pathname.slice("/panel/".length));
-  const shown = frame?.load();
+  const shown = frame && (frame.admits?.(response) ?? true) ? frame.load() : undefined;
   // The source of a page is never the document of a tab of its own.
   if (!frame || !shown || (frame.mode === "present" && shown.type !== "slides")) { response.writeHead(404, { "content-type": "text/plain", "content-security-policy": "sandbox; default-src 'none'" }).end(expired); return true; }
   // Nothing around a tab stops a page from leading itself to another host. So a page that is printed is data for the viewer too.

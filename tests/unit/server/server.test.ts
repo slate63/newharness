@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { addressOf } from "../../../packages/core/src/address/address.ts";
+import { loggedPath } from "../../../packages/core/src/server/http.ts";
 import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
 import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
@@ -421,5 +422,6 @@ describe("a copy that anyone can open", () => {
     await ada.call("shares.withdraw", { id });
     expect((await stranger.http("GET", `/s/${again.secret}`)).body).toBe(nothing.body);
     expect(server.log.join("\n")).not.toContain(secret);
+    for (const path of ["/s/abc", "/./s/abc", "//h/s/abc", "http://h/s/abc?x"]) expect(loggedPath(path)).toBe("/s/…");
   });
 });

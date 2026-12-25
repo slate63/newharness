@@ -18,7 +18,7 @@ A copy ([record 0036](0036-shared-copies.md)) could be shown only to people with
 
 **One answer for nothing.** Unknown, ended, withdrawn, switched off, or an owner whose account is disabled: the same 404 with the same bytes.
 
-**Limits.** 60 requests a minute for one copy. 120 for one sender, only where the server can tell senders apart ([record 0001](0001-milestone-0-proofs.md)). The last eight copies stay drawn in memory for ten minutes, so that many requests do not read the disk again. Each request asks first whether the copy may still be seen.
+**Limits.** 60 requests a minute for one copy, and as many openings of the frames of its items. 120 for one sender, only where the server can tell senders apart ([record 0001](0001-milestone-0-proofs.md)). The last eight copies stay drawn in memory for ten minutes, so that many requests do not read the disk again. At most ten answers of one copy are on their way at once, and one is broken off after two minutes, because whoever asks and does not read would fill the memory. Each request asks first whether the copy may still be seen.
 
 **Given up.** Whoever has the address can pass it on, and the server cannot tell who opened it. Links inside a document do nothing, because no script on the page hears the click.
 

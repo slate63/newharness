@@ -11,6 +11,7 @@ import { readServerValue, writeServerValue } from "../storage/settings.ts";
 import { checkHeader, isHeaderValue } from "../web/headers.ts";
 import type { Sent } from "./channel.ts";
 import type { Waiting } from "./deliver.ts";
+import { encryptPush } from "./push-crypto.ts";
 import { oneLine } from "./texts.ts";
 
 type New = Params<"notices.addDevice">;
@@ -145,6 +146,8 @@ export class NoticeDevices {
     switch (input.kind) {
       case "push": {
         const url = readAddress(input.endpoint);
+        // Refuses keys that nothing can be encrypted with.
+        encryptPush("", input);
         return { secret: { endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth }, url };
       }
       case "ntfy": {
@@ -195,12 +198,15 @@ export class NoticeDevices {
     const name = plainName(input.name);
     const read = this.#read(input, user.id), { secret } = read;
     const server = "url" in read ? this.#allowed(input, read.url, administrator) : undefined;
-    const endpoint = isPush ? sha256(input.endpoint) : null;
+    const endpoint = isPush ? sha256(input.endpoint) : null, address = "url" in read ? placeOf(read.url) : read.place;
     // A push address is one browser. It goes to whoever switched push on there last.
     const [before] = endpoint === null ? [] : this.#rows("d.endpoint = ?", endpoint);
+    // The page repairs it by itself when the browser changed its push address. All that was chosen for the device stays.
+    const [same] = isPush ? this.#rows("d.user_id = ? AND d.session_id = ? AND d.kind = 'push'", user.id, sessionId) : [];
+    if (same) { this.#readdress(same, before, secret, endpoint ?? "", address); return { device: this.#describe(this.#own(user.id, String(same.id)), sessionId), topic: null }; }
     if (this.#rows("d.user_id = ?", user.id).filter(({ id }) => id !== before?.id).length >= mostDevices) throw new UserError("conflict", "10 devices is the most. Remove one first.");
 
-    const id = newId(), address = "url" in read ? placeOf(read.url) : read.place;
+    const id = newId();
     const body: Body = { origin, kinds: NoticeKind.options.filter((kind) => kind !== "server" || administrator), text: input.text ?? "nothing", quiet: null, address };
     secrets.set(user.id, secretName(id), JSON.stringify(secret));
     try {
@@ -215,6 +221,21 @@ export class NoticeDevices {
     if (before) this.#forget(before);
     this.#changed(user.id);
     return { device: this.#describe(this.#own(user.id, id), sessionId), topic: input.kind === "ntfy" ? (secret.topic ?? null) : null };
+  }
+
+  /** Another push address of the same browser. `other` is a device that had it until now. */
+  #readdress(stored: Row, other: Row | undefined, secret: DeviceRow["secret"], endpoint: string, address: string): void {
+    const { db, secrets } = this.#s, id = String(stored.id), userId = String(stored.user_id), before = secrets.get(userId, secretName(id));
+    const gone = other && other.id !== stored.id ? other : undefined;
+    secrets.set(userId, secretName(id), JSON.stringify(secret));
+    try {
+      db.transaction(() => {
+        if (gone) this.#remove(gone);
+        db.run("UPDATE notice_devices SET endpoint = ?, body = ?, failures = 0, problem = '', paused = NULL WHERE id = ?", endpoint, JSON.stringify({ ...(JSON.parse(String(stored.body)) as Body), address }), id);
+      });
+    } catch (error) { if (before) secrets.set(userId, secretName(id), before); throw error; }
+    if (gone) this.#forget(gone);
+    this.#changed(userId);
   }
 
   /** What still waits for a device loses the words that it is no longer to say. What was held in quiet hours is looked at again when they change. */

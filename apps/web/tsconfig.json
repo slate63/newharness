@@ -5,5 +5,5 @@
     "skipLibCheck": true, "types": ["vite/client"]
   },
   "include": ["src"],
-  "exclude": ["src/worker/main.ts", "src/worker/remove.ts"]
+  "exclude": ["src/worker/main.ts", "src/worker/remove.ts", "src/worker/push.ts"]
 }

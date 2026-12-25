@@ -8,6 +8,8 @@ export type Message = {
   title: string; body: string; link: string; kind: NoticeKind | "test"; conversationId: string | null;
   /** First 32 hex characters of the SHA-256 of the conversation's id, or of the notice's id when there is no conversation. */
   mark: string; at: string;
+  /** The conversation, or the notice when there is none. A page marks its own notifications with the same, so one browser never shows both. */
+  tag: string;
 };
 export type Sent = { ok: true } | {
   ok: false; status: number | null; problem: string;

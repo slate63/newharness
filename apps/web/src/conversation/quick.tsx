@@ -22,7 +22,9 @@ import { endPanel, view } from "../state/view.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Loading, Notice } from "../ui/parts.tsx";
+import type { ChatCommand } from "./chat-command.ts";
 import { Composer } from "./composer.tsx";
+import { runCommand } from "./context-meter.tsx";
 import { ModelPicker } from "./controls.tsx";
 import { DropArea, ModelTrouble, Said } from "./conversation-screen.tsx";
 import { buildItems } from "./history.ts";
@@ -129,6 +131,11 @@ function QuickReply({ opened, conversation }: { opened: OpenConversation; conver
     void loadFiles(id);
     if (hasPanel) void loadPanel(id);
   }, [online, hasPanel, id]);
+  const command = (given: ChatCommand): void => {
+    // It opens the list of what fills the model's window, which is not here.
+    if (given.name === "context") showToast("info", words.onlyWindow, { label: words.openInWindow, run: () => void openInWindow(id) });
+    else runCommand(id, given, jump, showToast);
+  };
   const busy = conversation.activity !== "idle";
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
   const model = conversation.nextModel ?? context?.model ?? conversation.model;
@@ -144,7 +151,7 @@ function QuickReply({ opened, conversation }: { opened: OpenConversation; conver
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
         <ModelTrouble model={model} />
         <Composer
-          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} blocked={null} onSend={() => { jump(); void sendDraft(id); }} onStop={busy ? () => void attempt(() => call("conversations.stop", { id })) : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} blocked={null} onSend={() => { jump(); void sendDraft(id); }} onCommand={command} onStop={busy ? () => void attempt(() => call("conversations.stop", { id })) : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={model} begun={lastUser !== null} research={!conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={<ModelPicker selected={model} onSelect={(ref) => void updateConversation({ id, model: ref })} />}
         />

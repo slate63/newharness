@@ -245,10 +245,9 @@ async function send({ request, response, prefix, headers, scripts, rewriters }: 
     if (hasBody && codings) {
       const stages = [silence.tap(), ...codings];
       const last = stages.at(-1) as Transform;
-      const way: (NodeJS.ReadableStream | NodeJS.ReadWriteStream)[] = [answer, ...stages];
       // Whoever reads the last of them hears of a failure of any. When nobody does any more, it is nobody's.
       last.on("error", () => undefined);
-      void pipeline(way).catch((error: unknown) => { last.destroy(error as Error); });
+      void pipeline([answer, ...stages.slice(0, -1), last]).catch((error: unknown) => { last.destroy(error as Error); });
       const { start, all } = await startOf(last);
       source = all;
       if (looksLikePage.test(start.subarray(0, 512).toString("latin1"))) type = "text/html";

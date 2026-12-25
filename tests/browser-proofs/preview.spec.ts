@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { expect, type Page, type Response, test } from "@playwright/test";
 import { Doors } from "../../packages/core/src/workspace/door.ts";
+import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
 import { TestClient } from "../fixtures/client.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
@@ -283,7 +284,7 @@ async function runs(client: TestClient, name: string, port: number, said: object
   const seen = () => readFileSync(join(folder, `${name}.txt`), "utf8");
   const found = { workspaceId: id, conversationId, port, seen };
   workspaces.doors ??= new Doors(join(mkdtempSync(join(tmpdir(), "nh-proof-")), "doors"));
-  if (workspace.status().engine === "sandbox") return { ...found, handle: (await workspace.runInBackground(`python3 -u hostile.py ${port} ${name}`)).handle };
+  if (enginesOf(server.core.services).status(space, { kind: "agent", workspaceId: id }).engine === "sandbox") return { ...found, handle: (await workspace.runInBackground(`python3 -u hostile.py ${port} ${name}`)).handle };
   started.push(spawn("python3", ["-u", "hostile.py", String(port), name], { cwd: folder, stdio: "ignore" }));
   const command = { handle: "bg1", command: name, outputPath: "/spill/bg1.txt", exitCode: null, running: true, startedAt: new Date().toISOString(), endedAt: null };
   workspace.background = () => [command];

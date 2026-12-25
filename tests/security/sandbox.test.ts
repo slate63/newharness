@@ -3,6 +3,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Doors } from "../../packages/core/src/workspace/door.ts";
+import { TestClient } from "../fixtures/client.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { checkSandbox, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
 
@@ -370,3 +371,89 @@ print("silent", *count(b"")); print("waiting", *count(b"CONNECT idle:0 HTTP/1.1\
     ada.close();
   } finally { await server.stop(); }
 }, 180_000);
+
+it("a person sees what their own program answers on a port, and nobody else does", async () => {
+  const server = await startTestServer();
+  try {
+    const ada = await server.administrator();
+    const { code } = await ada.confirmed("users.invite", { role: "member" });
+    const bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code, username: "bob", password: bob.password });
+    await bob.connect();
+    const { spaces, workspaces } = server.core.services;
+    workspaces.doors ??= new Doors(join(root, "preview-doors"));
+    const at = async (client: TestClient) => {
+      const space = spaces.get((await client.call("server.info", {})).user.id);
+      const { id: workspaceId } = await client.call("workspaces.create", { name: "w", kind: "scratch" });
+      const conversation = async () => { const { id } = await client.call("conversations.create", { kind: "agent", workspaceId }); return { id, workspace: workspaces.for(space, space.conversation(id)) }; };
+      return { workspaceId, mine: await conversation(), beside: await conversation() };
+    };
+    const [adas, bobs] = [await at(ada), await at(bob)];
+    // It says what it was asked, and sets what no browser may get.
+    const { handle } = await adas.mine.workspace.runInBackground(`python3 -uc '
+import http.server
+class Says(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        for name, value in [("Content-Type", "text/plain"), ("Set-Cookie", "nh_session=stolen; Path=/"), ("Content-Security-Policy", "default-src *"), ("Access-Control-Allow-Credentials", "true"), ("Refresh", "0; url=http://example.com/"), ("Clear-Site-Data", "*")]: self.send_header(name, value)
+        self.end_headers(); self.wfile.write(("zanzibar\\n" + self.requestline + "\\n" + str(self.headers)).encode())
+print("it runs")
+http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Says).serve_forever()'`);
+    const program = { conversationId: adas.mine.id, handle, port: 8000 };
+    const ready = async (client: TestClient, params: { workspaceId: string; conversationId?: string; handle: string; port: number }) => {
+      const preview = await client.call("previews.open", params);
+      await expect.poll(async () => (await client.call("previews.renew", { id: preview.id })).state, { timeout: 15_000 }).toBe("ready");
+      return { ...preview, path: new URL(preview.address).pathname };
+    };
+    const shown = await ready(ada, { workspaceId: adas.workspaceId, ...program });
+    const secret = ada.cookie.split("=")[1] as string;
+    const get = (path: string) => ada.http("GET", path, undefined, { authorization: "Bearer hidden", "x-forwarded-for": "10.1.2.3", "x-nh-client": "10.1.2.3", referer: `http://localhost${path}` });
+    await get(shown.path);
+    const answer = await get(`${shown.path}a/b?c=d`);
+    expect(answer).toMatchObject({ status: 200, body: expect.stringMatching(/^zanzibar\nGET \/a\/b\?c=d /) });
+    expect(answer.body).toMatch(/^host: localhost:8000$/im);
+    expect(answer.body).toMatch(/^origin: http:\/\/localhost:8000$/im);
+    // Its own cookie comes back to it, and nothing of the person's goes with it.
+    expect(answer.body).toMatch(/^cookie: nh_session=stolen$/im);
+    for (const hidden of [secret, "hidden", "10.1.2.3", "127.0.0.1", shown.path.split("/")[2] as string]) expect(answer.body).not.toContain(hidden);
+    expect(answer.headers["content-security-policy"]).toMatch(/^sandbox allow-scripts allow-forms; default-src 'none'|^sandbox allow-forms; default-src 'none'/);
+    for (const name of ["set-cookie", "refresh", "clear-site-data", "access-control-allow-credentials"]) expect(answer.headers[name], name).toBeUndefined();
+    // A port of the same number in the server's own network is another one: what answers there is not asked.
+    for (const port of [server.port, 5432]) expect(await get(`${shown.path}~${port}/`)).toMatchObject({ status: 502, body: `Nothing answers on port ${port} yet.\n` });
+
+    // The second person, with everything there is to know but the address.
+    const { id: terminal } = await ada.call("terminals.open", { workspaceId: adas.workspaceId, cols: 80, rows: 24 });
+    const own = await bobs.mine.workspace.runInBackground("sleep 100");
+    expect(own.handle).toBe(handle);
+    for (const params of [
+      { workspaceId: adas.workspaceId, ...program }, { workspaceId: bobs.workspaceId, ...program }, { workspaceId: adas.workspaceId, ...program, conversationId: bobs.mine.id }, { workspaceId: bobs.workspaceId, ...program, conversationId: bobs.beside.id },
+      { workspaceId: bobs.workspaceId, handle, port: 8000 }, { workspaceId: adas.workspaceId, handle: terminal, port: 8000 }, { workspaceId: bobs.workspaceId, handle: terminal, port: 8000 },
+    ]) await expect(bob.call("previews.open", params), JSON.stringify(params)).rejects.toMatchObject({ code: "not-found" });
+    for (const method of ["previews.renew", "previews.close"] as const) await expect(bob.call(method, { id: shown.id })).rejects.toMatchObject({ code: "not-found" });
+    expect(await bob.call("previews.list", { workspaceId: bobs.workspaceId })).toEqual([]);
+    // The same handle and port of their own lead to their own program, where nothing answers.
+    const empty = await bob.call("previews.open", { workspaceId: bobs.workspaceId, conversationId: bobs.mine.id, handle, port: 8000 });
+    expect(empty).toMatchObject({ state: "waiting", why: "Nothing answers on port 8000 yet." });
+    expect(await bob.http("GET", new URL(empty.address).pathname)).toMatchObject({ status: 502, body: "Nothing answers on port 8000 yet.\n" });
+    // Nor does another conversation of the same person have it.
+    await expect(ada.call("previews.open", { workspaceId: adas.workspaceId, ...program, conversationId: adas.beside.id })).rejects.toMatchObject({ code: "not-found" });
+
+    // What a person starts in a terminal is theirs to see. No command of the assistant reaches it.
+    await ada.call("terminals.input", { id: terminal, text: "cd /tmp && echo from the terminal > page.txt && python3 -u -m http.server 8123 --bind 127.0.0.1\r" });
+    await expect.poll(() => ada.events.filter((event) => event.type === "preview.port" && event.port === 8123), { timeout: 15_000 }).toEqual([{ type: "preview.port", workspaceId: adas.workspaceId, conversationId: null, handle: terminal, port: 8123 }]);
+    const typed = await ready(ada, { workspaceId: adas.workspaceId, handle: terminal, port: 8123 });
+    expect(await ada.http("GET", `${typed.path}page.txt`)).toMatchObject({ status: 200, body: "from the terminal\n" });
+    const tried = await adas.mine.workspace.run("curl -sm2 http://127.0.0.1:8123/page.txt || echo none", { signal: new AbortController().signal });
+    expect(tried.output.trim()).toBe("none");
+
+    // Each ends with its program, and says what was printed last.
+    const over = (id: string) => ada.events.flatMap((event) => (event.type === "preview.changed" && event.preview.id === id && event.preview.state === "ended" ? [event.preview] : []));
+    await ada.call("terminals.close", { id: terminal });
+    await adas.mine.workspace.stopBackground(handle);
+    await expect.poll(() => [over(typed.id), over(shown.id)], { timeout: 5000 }).toMatchObject([[{ why: "The program has stopped." }], [{ why: "The program has stopped.", lastLines: expect.stringMatching(/^it runs/), address: "" }]]);
+    expect(over(typed.id)[0]?.lastLines).toContain("GET /page.txt");
+    for (const { path } of [shown, typed]) expect((await ada.http("GET", path)).status).toBe(404);
+    expect(JSON.stringify(bob.events)).not.toMatch(new RegExp(`${adas.workspaceId}|${terminal}|${shown.id}|8123`));
+    ada.close(); bob.close();
+  } finally { await server.stop(); }
+}, 120_000);

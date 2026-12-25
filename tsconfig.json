@@ -6,5 +6,5 @@
     "noEmit": true, "skipLibCheck": true, "types": ["node"]
   },
   "include": ["packages", "apps/server", "apps/desktop", "tests", "scripts", "vitest.config.ts"],
-  "exclude": ["**/node_modules", "apps/web", "tests/fixtures/skills"]
+  "exclude": ["**/node_modules", "apps/web", "apps/desktop/src/windows/windows.ts", "apps/desktop/src/windows/preload.ts", "tests/fixtures/skills"]
 }

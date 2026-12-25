@@ -8,8 +8,8 @@
   "main": "dist/main.js",
   "scripts": {
     "electron:get": "install-electron",
-    "build": "vite build",
-    "start": "vite build && electron ."
+    "build": "vite build && vite build --mode preload && vite build --mode windows",
+    "start": "pnpm build && electron ."
   },
   "devDependencies": {
     "electron": "45.8.2",

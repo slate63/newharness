@@ -9,10 +9,11 @@ import { pageScriptsAllowed } from "../web/policies.ts";
 import { FileError, openFiles, type WorkspaceFiles } from "../workspace/files.ts";
 
 /**
- * Whether a preview may be opened at all. It stays false until it was shown in real browsers that a hostile page in a preview reaches
- * neither the person's account nor another host. Until then nothing has an address, so the route below `/preview/` answers nothing either.
+ * Whether a preview may be opened at all. `tests/browser-proofs/preview.spec.ts` shows in real browsers that a hostile page in a preview reaches
+ * neither the person's account nor another host. Should a browser ever let one out, this is the switch: without it nothing has an address,
+ * so the route below `/preview/` answers nothing either.
  */
-export const previewsReady: boolean = false;
+export const previewsReady: boolean = true;
 export const notReady = "Previews are not ready yet.";
 /** What an address answers that leads to no preview. It names no reason: whoever asks may be anybody. */
 export const ended = "This preview has ended.";

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { attempt } from "../state/calls.ts";
+import { computers } from "../state/devices.ts";
 import { unsavedTitles } from "../state/item-edits.ts";
 import { unsavedPaths } from "../state/workfiles.ts";
 import { goInstead, type Route, routeAddress } from "../state/route.ts";
@@ -71,6 +72,8 @@ export function SettingsFrame({ entry, address, children }: { entry: EntryKey | 
 function SettingsMenu({ current }: { current: EntryKey | null }) {
   const features = useStore(serverInfo, ({ info }) => info?.features ?? noFeatures);
   const administrator = useIsAdministrator();
+  const mayAdd = useStore(serverInfo, ({ info }) => info?.mayAddComputers ?? false);
+  const hasComputers = useStore(computers, (list) => (list?.length ?? 0) > 0);
   const [unsaved, setUnsaved] = useState<string[]>([]);
   /** What was written in a file, or in an item and cannot be saved, goes with the session, so it asks first. */
   const leave = async (): Promise<void> => {
@@ -80,7 +83,7 @@ function SettingsMenu({ current }: { current: EntryKey | null }) {
   };
   return (
     <nav className="settings-nav" aria-label={words.title}>
-      {menuGroups(features, administrator).map((group) => <Group key={group.key} group={group} current={current} />)}
+      {menuGroups(features, administrator, mayAdd || hasComputers).map((group) => <Group key={group.key} group={group} current={current} />)}
       <Button look="quiet" icon="out" className="side-link sign-out" needsServer onClick={() => void attempt(leave)}>{strings.menu.signOut}</Button>
       {unsaved.length > 0 && (
         <ConfirmDialog danger title={strings.items.edit.signOutTitle} text={strings.items.edit.signOutText(unsaved)} action={strings.menu.signOut} onClose={() => setUnsaved([])} onConfirm={() => { setUnsaved([]); void attempt(signOut); }} />

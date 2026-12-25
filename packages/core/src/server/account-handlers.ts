@@ -1,6 +1,7 @@
 import { atMost, writeArchive } from "../archive/archive.ts";
 import { archivesOf } from "../archive/places.ts";
 import { mostFiles, needFewer } from "../archive/sizes.ts";
+import { whyNoComputers } from "../devices/pairing.ts";
 import { UserError } from "../errors.ts";
 import { madeFormats } from "../items/export/writers.ts";
 import { conversationJson, conversationMarkdown } from "../conversation/export.ts";
@@ -20,7 +21,7 @@ export const accountHandlers: Handlers = {
       const sandbox = s.sandbox();
       return {
         version: s.config.version, protocolVersion: PROTOCOL_VERSION, user, hostFunctions, sandbox: { available: sandbox.available, reason: sandbox.available ? "" : sandbox.reason }, commands: enginesOf(s).status(space, null), git: s.workspaceManager.hasGit,
-        offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], exports: madeFormats, sharing: readServerSettings(s.db).sharing, mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
+        offline: readServerSettings(s.db).offline, panelOrigin, modelReady: s.connections.defaultModel(user.id) !== undefined, features: [...s.features], exports: madeFormats, sharing: readServerSettings(s.db).sharing, mayAddComputers: whyNoComputers(s, user) === undefined, mustAddSecondFactor: readServerSettings(s.db).requireSecondFactor && !user.secondFactor,
       };
     },
   },
@@ -87,6 +88,8 @@ export const accountHandlers: Handlers = {
       if (change.builtInMcp !== undefined) s.bus.toEveryone({ type: "connectors.changed" });
       // Every page shows or hides what there is to share.
       if (change.sharing !== undefined) for (const type of ["shares.changed", "offers.changed"] as const) s.bus.toEveryone({ type });
+      // Who may add computers decides whether a page shows them.
+      if (change.computers !== undefined) s.bus.toEveryone({ type: "devices.changed" });
       s.accounts.audit(user.username, "changed server settings", Object.keys(change).join(", "));
       s.bus.toEveryone({ type: "server.changed", offline: next.offline, modelReady: s.connections.defaultModel(user.id) !== undefined });
       return next;

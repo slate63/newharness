@@ -16,6 +16,7 @@ import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
 import { loadJobs } from "./jobs.ts";
 import { loadConnectors } from "./connectors.ts";
+import { loadComputers } from "./devices.ts";
 import { loadProposals } from "./memory.ts";
 import { loadProjects } from "./projects.ts";
 import { loadSkills } from "./skills.ts";
@@ -60,6 +61,7 @@ export async function catchUp(): Promise<void> {
   has("connectors", loadConnectors);
   has("agent", loadWorkspaces);
   has("agent", loadFolders);
+  has("devices", loadComputers);
   has("jobs", loadJobs);
   has("web", loadWebStatus);
   has("research", loadResearch);

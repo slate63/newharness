@@ -14,7 +14,7 @@ import { type FileHook, type HookShape, mayDo, readHooks } from "./format.ts";
 /** Where somebody works. What is left out counts as none. */
 export type HookPlace = { projectId?: string | null | undefined; workspaceId?: string | null | undefined };
 /** A file that an agreement covers. */
-type Covered = { path: string; bytes: Uint8Array };
+export type Covered = { path: string; bytes: Uint8Array };
 /** A file of hooks. `text` is missing when it could not be read, and `problem` says why. */
 export type FoundHooks = {
   placeId: string;
@@ -29,7 +29,7 @@ export type FoundHooks = {
   files: () => Covered[];
 };
 /** Hooks that the person did not write. Asked again at every use, so it reads what is there now, and it gives only what this person may see. */
-export type HookSource = { source: "workspace" | "plugin"; list: (space: UserSpace, place: HookPlace) => FoundHooks[] };
+export type HookSource = { source: "workspace" | "plugin"; list: (space: UserSpace, place: HookPlace) => FoundHooks[]; /** Whether a place is there but switched off, so that its addresses are closed. */ isOff?: (space: UserSpace, placeId: string) => boolean };
 /** A hook with what is needed to run it. */
 export type HeldHook = Hook & { /** Null for one that the person made. */ shape: HookShape | null };
 type Entry = { shown: HeldHook; covered: Covered[] };
@@ -95,10 +95,15 @@ function inWorkspace({ workspaceManager: manager }: Pick<Services, "workspaceMan
 }
 
 /** The parts of a hook that decide what it does, in the words of the file it is shown as. */
-const definitionOf = (hook: FileHook): string => {
+export const definitionOf = (hook: FileHook): string => {
   const { name, point, tools, pattern, action, seconds, required, shape, event, in: where } = hook;
   return JSON.stringify({ event, point, name, tools, pattern, in: where, action, seconds, required, shape }, null, 2);
 };
+
+/** What an agreement to it is about: all it does, and every file it can use. */
+export const hashOfHook = (hook: FileHook, covered: readonly Covered[]): string => sha256(JSON.stringify([definitionOf(hook), covered.map(({ path, bytes }) => [path, sha256(bytes)])]));
+/** What a hook from a file is known by. */
+export const hookIdOf = (source: HookSource["source"], placeId: string, key: string): string => `${placeId}:${sha256([source, placeId, key].join("\n")).slice(0, 32)}`;
 
 /** What people set to happen at fixed points of the work. */
 export class HookStore {
@@ -127,7 +132,7 @@ export class HookStore {
     const agreements = new Agreements(space.db);
     return list(space, place).flatMap((found) => {
       const { placeId, file, folder, text } = found;
-      const idOf = (key: string) => `${placeId}:${sha256([source, placeId, key].join("\n")).slice(0, 32)}`;
+      const idOf = (key: string) => hookIdOf(source, placeId, key);
       const read = text === undefined ? { hooks: [], problem: found.problem ?? "This file cannot be read." } : readHooks(text, folder);
       /** Read once for all hooks of the file that need it. */
       let shared: { covered: Covered[]; problem: string } | undefined;
@@ -148,7 +153,7 @@ export class HookStore {
         const needs = !hook.problem && hook.action.kind === "command" && found.reaches(hook.action.command);
         const { covered, problem } = needs ? coveredBy() : { covered: [], problem: "" };
         const why = hook.problem || (number > mostForPoint ? `Only the first ${mostForPoint} hooks for a point are used.` : problem);
-        const hash = sha256(JSON.stringify([definitionOf(hook), covered.map(({ path, bytes }) => [path, sha256(bytes)])]));
+        const hash = hashOfHook(hook, covered);
         const row = space.db.get("SELECT * FROM hooks WHERE id = ?", id);
         const agreed = !why && agreements.agreed(agreedHook, id, hash);
         const { unused, shape, name, point, tools, pattern, in: where, action, seconds, required } = hook;
@@ -271,6 +276,28 @@ export class HookStore {
     if (shown.hasSecret) this.#s.secrets.delete(space.id, this.#secretName(id));
     space.db.run("DELETE FROM hooks WHERE id = ?", id);
   }
+  /** The hooks of a place that are switched on, with what was agreed to. */
+  switchedOn(space: UserSpace, placeId: string): { id: string; hash: string }[] {
+    return space.db.all("SELECT id, hash FROM hooks WHERE enabled = 1 AND starts_with(id, ?)", `${placeId}:`).map(({ id, hash }) => ({ id: String(id), hash: String(hash) }));
+  }
+  /** Agrees again to what the person had agreed to, for a place that is as it was then. */
+  restore(space: UserSpace, before: readonly { id: string; hash: string }[]): void {
+    for (const { id, hash } of before) {
+      let now: HeldHook;
+      try { now = this.#get(space, id).shown; } catch (error) { if (error instanceof UserError) continue; throw error; }
+      if (now.state !== "unusable" && now.hash === hash) this.agree(space, id, hash);
+    }
+  }
+  /** After the files of a place became others: what is gone or was not agreed to as it is now is switched off, and its address closed. */
+  settle(space: UserSpace, placeId: string): void {
+    for (const { id } of this.switchedOn(space, placeId)) {
+      let on = false;
+      try { on = this.#get(space, id).shown.state === "ready"; } catch (error) { if (!(error instanceof UserError)) throw error; }
+      if (!on) space.db.run("UPDATE hooks SET enabled = 0, version = version + 1, updated_at = ? WHERE id = ?", now(), id);
+    }
+  }
+  /** Whether the place of a hook from a file is switched off. */
+  isOff(space: UserSpace, id: string): boolean { const [placeId, rest] = id.split(":"); return placeId !== undefined && rest !== undefined && this.sources.some((source) => source.isOff?.(space, placeId) === true); }
   /** For a project, a workspace or a plugin that is gone: its hooks, their secrets and what was agreed to. Says whether there was anything. */
   removePlace(space: UserSpace, placeId: string): boolean {
     const gone = space.db.all("SELECT id, body::jsonb->>'hasSecret' AS secret FROM hooks WHERE project_id = ? OR starts_with(id, ?)", placeId, `${placeId}:`);
@@ -284,9 +311,11 @@ export class HookStore {
 }
 
 /** The hosts of the addresses that are switched on and that their people may reach, for the network helper. */
-export function hookHosts({ accounts, mayReach, spaces }: Pick<Services, "accounts" | "mayReach" | "spaces">): string[] {
+export function hookHosts(services: Pick<Services, "accounts" | "mayReach" | "spaces">): string[] {
+  const { accounts, mayReach, spaces } = services;
   return [...new Set(accounts.users().filter((user) => !user.disabled).flatMap(({ id }) => spaces.get(id).db
-    .all("SELECT coalesce(body::jsonb->>'url', body::jsonb->'action'->>'url') AS url FROM hooks WHERE enabled = 1 AND (body::jsonb->>'url' IS NOT NULL OR body::jsonb->'action'->>'kind' = 'address')")
+    .all("SELECT id, coalesce(body::jsonb->>'url', body::jsonb->'action'->>'url') AS url FROM hooks WHERE enabled = 1 AND (body::jsonb->>'url' IS NOT NULL OR body::jsonb->'action'->>'kind' = 'address')")
+    .filter((row) => !hooksOf(services).isOff(spaces.get(id), String(row.id)))
     .flatMap((row) => { const url = URL.parse(String(row.url)); return url && mayReach(id, url.hostname, portOf(url)) ? [`${url.hostname.replace(/\.$/, "")}:${portOf(url)}`] : []; })))];
 }
 

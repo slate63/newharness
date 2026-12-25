@@ -28,7 +28,7 @@ const manyTools = 8;
 export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
   const [dialog, setDialog] = useState<"edit" | "values" | "delete" | "sign-in" | null>(null);
   const administrator = useIsAdministrator();
-  const { id, name, scope, transport, enabled, sharedCredential, alwaysLoad, pictures, prompts, log, problem, state, wantsScope, workspaceId, lastUsedAt } = connector;
+  const { id, name, scope, transport, enabled, sharedCredential, alwaysLoad, pictures, prompts, log, problem, state, wantsScope, workspaceId, plugin, lastUsedAt } = connector;
   const list = useStore(connectors, (each) => each.list);
   // In its workspace it can go by another name, so that one of the person's own keeps its name.
   const promptsAs = (workspaceId && serverNames(list ?? [], workspaceId).get(id)) || name;
@@ -62,7 +62,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
       <div className="row-actions">
         {enabled && <ActionButton small action={() => change(call("connectors.restart", { id }))}>{words.restart}</ActionButton>}
         {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{transport.type === "account" ? again : words.steps.values}</Button>}
-        {mayEdit && !workspaceId && isEditable(connector) && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
+        {mayEdit && !workspaceId && !plugin && isEditable(connector) && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
       </div>
       <Tools connector={connector} />
       {!workspaceId && <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />}
@@ -75,7 +75,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
         </section>
       )}
       <ConnectionHistory connector={connector} />
-      <ConnectionAccess connector={connector} maySignOut={mayEdit || !sharedCredential}>{mayEdit && <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>}</ConnectionAccess>
+      <ConnectionAccess connector={connector} maySignOut={mayEdit || !sharedCredential}>{mayEdit && !plugin && <Button small needsServer onClick={() => setDialog("delete")}>{words.delete}</Button>}</ConnectionAccess>
       <details className="file"><summary>{words.log}</summary>{log.length > 0 ? <pre className="subject" tabIndex={0}><code>{log.join("\n")}</code></pre> : <p className="empty">{words.noLog}</p>}</details>
       {dialog === "values" && <ValuesDialog connector={connector} onClose={close} />}
       {dialog === "sign-in" && <SignInDialog connector={connector} onClose={close} />}

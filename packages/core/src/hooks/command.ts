@@ -43,7 +43,7 @@ export async function inWorkspace<T>(s: Services, space: UserSpace, workspaceId:
   const temporary = mkdtempSync(join(space.folder, "tmp", "hook-"));
   const workspace = new LocalWorkspace({
     of: { userId: space.id, conversationId: null, workspaceId }, spillFolder: join(temporary, "spill"),
-    roots: () => [s.workspaceManager.rootFor(space, workspaceId), { inside: "/tmp", host: temporary, writable: true }],
+    roots: () => [s.workspaceManager.rootFor(space, workspaceId), { inside: "/tmp", host: temporary, writable: true }, ...s.workspaces.alsoReads(space)],
     commands: { status: () => enginesOf(s).status(space, { kind: "agent", workspaceId }), open: (place) => enginesOf(s).open(space, null, place) },
   });
   try { return await work(workspace); } finally { await workspace.close(); rmSync(temporary, { recursive: true, force: true }); }

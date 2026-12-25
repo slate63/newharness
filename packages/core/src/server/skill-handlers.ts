@@ -8,7 +8,7 @@ import type { Route } from "./http.ts";
 import type { Handlers, Services } from "./services.ts";
 import { fromOwnPageOrKey } from "../web/origin.ts";
 
-const visible = ({ folder: _folder, parsed: _parsed, ...skill }: LoadedSkill): Skill => skill;
+const visible = ({ folder: _folder, parsed: _parsed, brought: _brought, ...skill }: LoadedSkill): Skill => skill;
 
 export const skillHandlers: Handlers = {
   "skills.list": { run: ({ projectId }, { space }, s) => s.skills.library(space).list(projectId ?? null).map(visible) },

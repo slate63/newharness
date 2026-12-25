@@ -36,6 +36,8 @@ type Seen = {
   /** Listed, but gone or something else a moment later. */
   gone: string[];
   tooLarge: boolean;
+  /** What the ignore rules leave out, when it was asked for. */
+  ignored: string[];
 };
 /** `damaged`: folders whose list cannot be read, so that nobody knows what was in them. */
 type Tree = { entries: Map<string, FolderEntry>; damaged: Set<string> };
@@ -179,8 +181,11 @@ export class States {
     };
   }
 
-  async #look({ git = false, taking = false } = {}): Promise<Seen> {
-    const seen: Seen = { found: new Map(), leftOut: 0, closed: [], gone: [], tooLarge: false };
+  /** What git would not see here. */
+  async ignored(most: number): Promise<string[]> { return (await this.#look({ mostIgnored: most })).ignored.sort(); }
+
+  async #look({ git = false, taking = false, mostIgnored = 0 } = {}): Promise<Seen> {
+    const seen: Seen = { found: new Map(), leftOut: 0, closed: [], gone: [], tooLarge: false, ignored: [] };
     let [bytes, files, folders] = [0, 0, 0];
     const exclude = await this.#rulesAt(".git/info/exclude").catch(() => undefined);
     const open: { path: string; rules?: IgnoreRules }[] = [{ path: "" }];
@@ -213,7 +218,7 @@ export class States {
         if (refusalFor(path, git ? "git" : "undo") !== undefined) { if (refusalFor(path, "unpack") !== undefined) seen.leftOut++; continue; }
         const ofGit = isGitFolder(path);
         if (ofGit && kind !== "folder") continue;
-        if (!ofGit && rules.ignores(path, kind === "folder")) continue;
+        if (!ofGit && rules.ignores(path, kind === "folder")) { if (seen.ignored.length < mostIgnored) seen.ignored.push(kind === "folder" ? `${path}/` : path); continue; }
         if (kind === "other") { seen.leftOut++; continue; }
         const file: Found = { path, kind: executable ? "run" : kind, size: kind === "folder" ? 0 : size, inode, at: Math.max(modifiedMs, changedMs), stamp: [kind, executable, size, modifiedMs, changedMs, inode].join(":") };
         if (kind === "link") {

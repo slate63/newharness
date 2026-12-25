@@ -346,6 +346,18 @@ export class WorkFiles {
     } catch (error) { throw asUndo(error); }
     this.#manager.measureAfterWork(space, workspaceId);
   }
+  /**
+   * For many changes at once that the server makes for the person, such as bringing back a copy. `work` names each one as soon as it is made, and together
+   * they are one action, also when it fails halfway. What the rows name as `before` must be in the person's store already.
+   */
+  async together<T>(space: UserSpace, workspaceId: string, work: (done: (row: Pick<KeptRow, "path" | "what"> & Partial<KeptRow>) => void) => Promise<T>): Promise<T> {
+    return this.#kept.whileKeeping(space, async (hashes) => {
+      const rows: KeptRow[] = [];
+      try { return await work((row) => { if (row.before) hashes.add(row.before); rows.push(keptRow(row)); }); } finally {
+        if (rows.length) { this.#kept.write(space, workspaceId, person, rows); this.#manager.measureAfterWork(space, workspaceId); }
+      }
+    });
+  }
   /** What the assistant changed in one conversation, its helpers included, oldest first. */
   ofConversation(space: UserSpace, workspaceId: string, conversationId: string): (KeptRow & { act: string })[] { return this.#kept.ofConversation(space, workspaceId, conversationId); }
   /** A content that was kept; undefined when it is not there any more. */

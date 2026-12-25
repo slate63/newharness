@@ -197,6 +197,9 @@ importers:
       linkedom:
         specifier: 0.18.15
         version: 0.18.15
+      node-diff3:
+        specifier: 4.0.0
+        version: 4.0.0
       node-ical:
         specifier: 0.27.7
         version: 0.27.7
@@ -2045,6 +2048,10 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
+
+  node-diff3@4.0.0:
+    resolution: {integrity: sha512-U6ROYD85/70rtvHRa3mmB2PUHNT9R+K3Oo5WLnCtVl3aZ2GPY+lgB+vrIfwy5P/fr+Avng+loYDgk+MglPgwMQ==}
+    engines: {bun: '>=1.3.10'}
 
   node-ical@0.27.7:
     resolution: {integrity: sha512-F7IVw0ba9N1+uuf6LTVbQwAmCkTtxEwEu3FOvB1LbmUbOEwqtQ4UrNofgTPvZ5V7v80Fy9k/CjVs3l/AQwI12g==}
@@ -4337,6 +4344,8 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
+
+  node-diff3@4.0.0: {}
 
   node-ical@0.27.7:
     dependencies:

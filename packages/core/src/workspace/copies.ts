@@ -35,6 +35,12 @@ export class Copies {
   /** The snapshot of a copy's files as they were when it was made, kept as long as the copy is there. Undefined for what is no copy. */
   held(space: UserSpace, id: string): string | undefined { return snapshotsOf(this.#s).pinned(space, id, whyKept(id))[0]; }
 
+  /** Takes another state for the one that the copy began with: what changes from then on is what can be brought back. */
+  hold(space: UserSpace, id: string, snapshot: string): void {
+    const snapshots = snapshotsOf(this.#s);
+    space.db.transaction(() => { snapshots.unpin(space, id, whyKept(id)); snapshots.pin(space, id, whyKept(id), snapshot); });
+  }
+
   /**
    * Makes a copy with everything the workspace holds, also what git ignores and installed packages. `conversationId` is the conversation it is for.
    * Agents in the original go on meanwhile. When the state of the copied files cannot be kept, there is no copy, because nothing could be brought back safely.

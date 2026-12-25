@@ -50,7 +50,7 @@ async function restrict(own: Session, origins: Origins, onPanel: (address: strin
 
 function guard(window: BrowserWindow, origins: Origins): void {
   const contents = window.webContents;
-  let isAsking = false;
+  let isAsking = false, isFailed = false;
   /** One question at a time, so that a page cannot bury the person in them. */
   const ask = async (options: MessageBoxOptions): Promise<number | undefined> => {
     if (isAsking || window.isDestroyed()) return undefined;
@@ -85,9 +85,14 @@ function guard(window: BrowserWindow, origins: Origins): void {
     if (leaves) event.preventDefault();
   });
   contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
-    // -3: something else was opened meanwhile. -20: our own filter.
-    if (!isMainFrame || code === -3 || code === -20) return;
-    void ask({ type: "warning", message: strings.away(new URL(origins.server).host), detail: [...(isMac ? [strings.awayMac] : []), description].join("\n\n"), buttons: [strings.again, strings.quit], defaultId: 0, cancelId: 1 })
-      .then((answer) => { if (answer === 0) void openPage(window, origins.server); else if (answer === 1) app.quit(); });
+    // -3: the page is still there, because leaving it was stopped or something else was opened. -20: the server led elsewhere, and our own filter ended it.
+    if (!isMainFrame || code === -3 || isFailed) return;
+    isFailed = true;
+    const { host } = new URL(origins.server);
+    const words = code === -20 ? { message: strings.sentAway(host) } : { message: strings.away(host), detail: [...(isMac ? [strings.awayMac] : []), description].join("\n\n") };
+    void dialog.showMessageBox(window, { type: "warning", noLink: true, ...words, buttons: [strings.again, strings.quit], defaultId: 0, cancelId: 1 }).then(({ response }) => {
+      isFailed = false;
+      if (response === 0) void openPage(window, origins.server); else app.quit();
+    });
   });
 }

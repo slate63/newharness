@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { DamagedContent, describer, Snapshots } from "@newharness/core/snapshots";
-import { changedSince, FileError, type FileStat, foldedName, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
+import { changedSince, FileError, type FileStat, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
 import type { HolderResult } from "@newharness/protocol/holder";
 import { Problem } from "./commands.ts";
 import { LineFile, readLines } from "./lines.ts";
@@ -111,7 +111,7 @@ function unkept(error: unknown): unknown {
 
 /** What is to be done for one group of names. */
 type Step =
-  | { do: "remove"; net: Net; stat: FileStat } | { do: "remove-folder"; net: Net } | { do: "make-folder"; net: Net }
+  | { do: "remove"; net: Net; stat: FileStat } | { do: "remove-folder"; net: Net; stat: FileStat } | { do: "make-folder"; net: Net }
   | { do: "move"; net: Net; from: Net; now: FileState } | { do: "write"; net: Net; to: FileState; now: FileState | null };
 type Work = {
   group: Group; token: string; steps: Step[]; foreign: boolean;
@@ -277,14 +277,16 @@ export class FolderUndo {
       await this.#shrink(book, entry.id);
       // A folder can come back after it was found missing. Only one that was really made here goes again when this is put back.
       let own = real, ownFolders: string[] = [], result: T;
+      const numbers = new Map<string, number | undefined>();
       try {
         if (made !== undefined && real.some((change) => change.after === "folder")) {
           ownFolders = await files.makeFolder(after === "folder" ? made : posix.dirname(made));
+          for (const folder of ownFolders) numbers.set(folder, (await files.stat(folder))?.inode);
           own = [...ownFolders.map((folder): Change => ({ path: folder, before: null, after: "folder" })), ...real.filter((change) => change.after !== "folder")];
         }
         result = await work();
       } catch (error) {
-        for (const folder of ownFolders.toReversed()) await files.remove(folder).catch(() => undefined);
+        for (const folder of ownFolders.toReversed()) await removeFolder(files, folder, numbers.get(folder)).catch(() => undefined);
         await this.#settle(files, book, { ...entry, changes: own });
         throw error;
       }
@@ -342,7 +344,7 @@ export class FolderUndo {
       if (!isFile(net.to)) work.steps.push({ do: "remove", net, stat: there.get(net.path)?.stat as FileStat });
     }
     for (const net of open) {
-      if (nowOf(net.path) === "folder") work.steps.push({ do: "remove-folder", net });
+      if (nowOf(net.path) === "folder") work.steps.push({ do: "remove-folder", net, stat: there.get(net.path)?.stat as FileStat });
       if (net.to === "folder") work.steps.push({ do: "make-folder", net });
     }
     // Names are made free first. Of two folders the inner one goes first and is made last.
@@ -398,7 +400,7 @@ export class FolderUndo {
         const { path } = step.net;
         switch (step.do) {
           case "remove": await files.remove(path, { expected: (_, now) => sameStat(step.stat, now) }); break;
-          case "remove-folder": await files.remove(path); break;
+          case "remove-folder": await removeFolder(files, path, step.stat.inode); break;
           case "make-folder": await files.makeFolder(path); break;
           case "move": {
             if (await files.hash(step.from.path) !== step.now.hash) throw changedSince(step.from.path);
@@ -438,7 +440,7 @@ export class FolderUndo {
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to }], undoes: group.undone };
       try {
         this.#note(book, { entry }, true);
-        try { if (to === null) await files.remove(path); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
+        try { if (to === null) await removeFolder(files, path, seen.stat?.inode); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
         done.restored.push(path);
       } catch (error) {
         if (error instanceof FileError && error.fileCode === "ENOTEMPTY") done.stay.push(path); else done.failed.push({ path, why: whyOf(error) });

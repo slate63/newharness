@@ -288,6 +288,24 @@ it("a door leads to the ports of its own command, and to none of anybody else", 
     // It is no other command's business that this one has no port yet.
     expect(await say(mine.workspace, isThere)).toBe("");
     const page = await inBackground(mine.workspace, `cd /tmp; ${serve}`);
+    await new Promise((r) => setTimeout(r, 4000));
+    console.log("LOOK page", await page.says());
+    console.log("LOOK open", (await mine.workspace.openPort(page.handle, 8000)) !== undefined);
+    const looking = await inBackground(mine.workspace, `python3 -c '
+import runpy, asyncio, os
+print(os.listdir("/run"), os.listdir("/etc"))
+m = runpy.run_path("/usr/local/lib/newharness/door.py", run_name="x")
+async def go():
+    r, w, a = await m["call"]("/run/door.sock", "idle:0"); print(a)
+async def all():
+    try: await asyncio.wait_for(m["main"]("/run/door.sock", []), 3)
+    except BaseException as e: print("main", repr(e))
+    try: await asyncio.wait_for(go(), 3)
+    except BaseException as e: print("go", repr(e))
+asyncio.run(all())' 2>&1; ls -la /usr/local/lib/newharness; python3 --version; python3 -I /usr/local/lib/newharness/door.py /run/door.sock; echo $?`);
+    await new Promise((r) => setTimeout(r, 9000));
+    console.log("LOOK program", await looking.says());
+    console.log("LOOK open", (await mine.workspace.openPort(looking.handle, 8000)) !== undefined, JSON.stringify(ada.events.map((e) => e.type)));
     await expect.poll(() => ada.events.filter((event) => event.type === "preview.port"), { timeout: 15_000 }).toMatchObject([{ workspaceId, conversationId: mine.id, handle: page.handle, port: 8000 }]);
     const get = async (handle: string) => {
       const socket = await mine.workspace.openPort(handle, 8000);
@@ -368,3 +386,16 @@ print("silent", *count(b"")); print("waiting", *count(b"CONNECT idle:0 HTTP/1.1\
     ada.close();
   } finally { await server.stop(); }
 }, 180_000);
+
+it("temporary: lines and ports", async () => {
+  const { openLines } = await import("../../packages/core/src/terminals/lines.ts");
+  const { portsIn } = await import("../../packages/core/src/workspace/ports.ts");
+  const lines = openLines({ engine: { longestMs: 300_000, close: async () => {}, run: async () => ({ exitCode: null, output: "some", timedOut: true, stopped: false }) } as never, folder: "/workspace", before: async () => {}, log: () => {} });
+  let text = "";
+  lines.onData((bytes) => { text += Buffer.from(bytes).toString(); });
+  lines.write(Buffer.from("sleep 999"));
+  await expect.poll(() => text).toContain("some\r\n[Stopped after 300 seconds.]\r\n");
+  expect(portsIn("  \u001b[32m➜\u001b[39m  Local:   http://localhost:\u001b[1m5173\u001b[22m/")).toEqual([5173]);
+  expect(portsIn("Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...")).toEqual([8000]);
+  expect(portsIn("took 5173 ms, http://example.localhost:5000 http://localhost:80 http://localhost:3128 http://localhost:99999")).toEqual([]);
+});

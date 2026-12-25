@@ -9,7 +9,7 @@ export const deviceHandlers = (devices: NoticeDevices, delivery: Delivery): Hand
     // A page repairs the push address of its browser by itself, so that asks for no password while it gives nothing away.
     sensitive: ({ kind, text }) => kind !== "push" || saysMore(text, "nothing"),
     run: async (input, caller, s) => {
-      if (input.kind === "push" || input.kind === "email") throw new UserError("unavailable", "This is not available yet.");
+      if (input.kind === "push") throw new UserError("unavailable", "This is not available yet.");
       // The password was looked at meanwhile. A device added now would be left out when all sessions end at that moment.
       if (!s.accounts.sessionAlive(caller.sessionId)) throw new UserError("refused", "Your session has ended. Sign in again.");
       const added = await devices.add(caller, input);

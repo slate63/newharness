@@ -2,17 +2,19 @@
 
 NewHarness can tell you on your phone, or in a program of yours, when a reply is ready, when something needs your decision and when a job has ended, although no page of NewHarness is open. This page is about that. What a page itself shows is in [Notifications](notices.md).
 
-It works on a home server without a certificate. There are two ways:
+It works on a home server without a certificate. There are three ways:
 
 - **ntfy**, a free app for iPhone and Android. Messages go through the public server ntfy.sh or through an ntfy server of your own.
 - **Webhook**, an address of a program that takes messages, such as Gotify.
+- **E-mail**, a mail from one of your own mail accounts to that same account.
 
-Nothing is sent until an administrator has allowed a host and you have added a device.
+Nothing is sent until you have added a device. For ntfy and a webhook an administrator has to allow the host first.
 
 - [What you get, and when](#what-you-get-and-when)
 - [With ntfy.sh](#with-ntfysh)
 - [With an ntfy server of your own](#with-an-ntfy-server-of-your-own)
 - [With a webhook](#with-a-webhook)
+- [By e-mail](#by-e-mail)
 - [Choosing what it says, and quiet hours](#choosing-what-it-says-and-quiet-hours)
 - [Who reads what](#who-reads-what)
 - [For administrators: allowing a host](#for-administrators-allowing-a-host)
@@ -82,6 +84,22 @@ A webhook is a web address that a program listens at. NewHarness sends it a POST
 
 Any answer with a number from 200 to 299 counts as taken. An answer that leads to another address counts as a failure and is not followed.
 
+## By e-mail
+
+NewHarness writes you a mail from a mail account that you have connected. It goes to the address of that account and to no other, so there is no receiver to choose.
+
+1. Connect a mail account under **MCP servers**, if you have none yet. It has to be able to send mail, and it has to be switched on.
+2. Open **Settings**, **Phone and notifications**, and press **Add**.
+3. Choose **E-mail**, give it a name, and choose the account.
+4. Choose how much a mail says, press **Add** and enter your password.
+5. Press **Test** beside the device. A mail arrives.
+
+The subject is the title of the message. The text is the rest of it and a link to NewHarness. It is plain text.
+
+No administrator has to allow a host for this. The mail goes through the servers of the account, which you agreed to when you connected it.
+
+If the account is removed or switched off, the device is paused at once and says why. Switch the account on again, or add the device anew with another account, and press **Test**.
+
 ## Choosing what it says, and quiet hours
 
 Each device has its own choice, which you can change under **Change**. A new one starts at **Nothing**, because a message also shows on the locked screen.
@@ -107,6 +125,7 @@ You can add up to 10 devices. Each gets at most 30 messages an hour, then one th
 | **ntfy.sh** | The maker of ntfy runs it. It keeps messages for 12 hours, and the network addresses that contact it for up to 60 days. The ntfy apps from Google Play and the App Store get their messages through Google, and on an iPhone also Apple. They carry the text too. The Android app from F-Droid does without that. |
 | **An ntfy server of your own** | Whoever runs it, and everyone who knows the topic if the server lets everyone read. With `upstream-base-url`, ntfy.sh learns that a message came and a code made from the topic, not what it says. |
 | **A webhook** | Whoever runs the program. |
+| **E-mail** | Your mail provider, and whoever can read your mailbox. A mail program on a phone may show the subject on the locked screen. |
 
 Over `http://` the text and any token travel unencrypted, so use that only in a network you trust. What is said here about ntfy.sh is from its own pages, read on 2026-12-23. It allows 250 messages a day without payment.
 
@@ -131,6 +150,8 @@ Press **Test** beside the device. It sends at once, also in quiet hours.
 | "This address leads into your home network." | An administrator ticks **This is in my home network** for this host. |
 | "... answered 401." or "403." | The token or the header is missing or wrong. Remove the device and add it again. |
 | "... cannot be reached." or "there was no answer" | Look whether the program runs, and whether the port is right. NewHarness runs in a container, where `localhost` means the container itself: use the address of the machine. |
+| "This mail account is gone. Choose another." | The account was removed. Remove the device and add it again with another account. |
+| "This mail account is switched off. Switch it on again, then press Test." | Open the account under **MCP servers**. Switch it on, or enter what it says is missing there, such as its password. Then press **Test**. |
 | "Paused" | Five messages in a row failed. Nothing is sent and nothing is kept for later until a **Test** works. |
 | "Paused because all sessions were ended." | This happens after a new password, for example. If you know the device, press **Test**. If you do not, remove it: somebody else may have added it. |
 | "Offline mode is on." | An administrator has stopped all connections. Messages from that time are not sent later. |

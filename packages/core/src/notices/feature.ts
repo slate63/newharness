@@ -4,6 +4,7 @@ import type { Channels } from "./channel.ts";
 import { Delivery } from "./deliver.ts";
 import { deviceHandlers } from "./device-handlers.ts";
 import { homeHosts, NoticeDevices, noticeHosts, pauseAll } from "./devices.ts";
+import { emailChannel } from "./email.ts";
 import { ntfyChannel } from "./ntfy.ts";
 import { webhookChannel } from "./webhook.ts";
 
@@ -28,7 +29,7 @@ export const noticesFeature: FeatureModule = {
     const { accounts, bus, db } = services;
     const devices = new NoticeDevices(services);
     /** The ways of telling a person who has no page open, by the kind of device. */
-    const channels: Channels = new Map([ntfyChannel(services.fetchFor), webhookChannel(services.fetchFor)].map((channel) => [channel.kind, channel]));
+    const channels: Channels = new Map([ntfyChannel(services.fetchFor), webhookChannel(services.fetchFor), emailChannel(services)].map((channel) => [channel.kind, channel]));
     const delivery = new Delivery(services, devices, channels);
     accounts.onEverythingEnded((userId) => { pauseAll(db, userId); bus.toUser(userId, { type: "notices.devices-changed" }); });
     return {

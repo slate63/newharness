@@ -60,7 +60,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await page.getByRole("button", { name: "Dictate" }).click();
   await page.waitForTimeout(3000);
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("Hello from the model.")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Hello from the model.").first()).toBeVisible({ timeout: 20_000 });
   expect(String(server.model.requests[0]?.messages.at(-1)?.content)).toMatch(/quokka \d+ quokka \d+ quokka \d+ after/);
   await page.getByRole("button", { name: "Read aloud" }).click();
   await expect(page.getByText(/The voice stopped/)).toBeVisible();

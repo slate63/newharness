@@ -162,8 +162,10 @@ describe("an installed plugin", () => {
     const [connector] = (await h.ada.call("connectors.list", {})).filter((each) => each.plugin);
     await h.ada.confirmed("connectors.setValues", { id: connector?.id as string, values: Object.fromEntries((connector?.missingValues ?? []).map((name) => [name, "k1"])) });
     expect((await h.part(h.ada, "mcp-server:board"))?.state).toBe("needs-agreement");
+    const kept = () => h.services.secrets.get(h.space.id, `connector:${connector?.id}:values`);
+    expect(kept()).toContain("k1");
     await h.ada.call("plugins.remove", { id: plugin.id });
-    expect(h.server.core.services.db.all("SELECT * FROM secrets").filter((row) => JSON.stringify(row).includes(connector?.id as string))).toEqual([]);
+    expect(kept()).toBeUndefined();
   });
   it("keeps its files away from links and takes nothing that changed after it was shown", async () => {
     const h = await start();

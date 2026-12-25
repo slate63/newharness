@@ -138,6 +138,8 @@ export function holderLink(services: Services, devices: Devices): { upgrade: Upg
       const streams = new Streams({ send, sendData: (stream, bytes) => { if (ws.readyState === ws.OPEN) opened.sendData(stream, bytes); } });
       const line: Line = { send, streams, last: first.last };
       const connection: Connection = { refuse: (why, message) => { end({ type: "refused", why, message }); }, drop: () => ws.terminate() };
+      // First, so that nothing it is asked for goes out before.
+      send({ type: "offline", on: services.settings().offline });
       send({ type: "welcome", deviceId: id });
       leave = (isAway) => { leave = undefined; streams.close(new Error("The connection to the computer was lost.")); devices.disconnected(id, line, isAway); };
       const calls = devices.connected(id, first, line, connection);

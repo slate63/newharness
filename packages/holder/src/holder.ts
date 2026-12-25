@@ -286,6 +286,9 @@ export class Holder {
         this.#log(`Connected to ${this.#options.server.address}.`);
         this.#sendEntries();
         return undefined;
+      case "offline":
+        this.#options.wayOut?.offline(message.on).catch((error: unknown) => this.#log(`Offline mode: ${String(error)}`));
+        return undefined;
       case "refused":
         this.#log(refusals[message.why]);
         link.refused = true;

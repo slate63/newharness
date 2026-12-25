@@ -15,10 +15,12 @@ export function wayOutOf(options: { folder: string; dial: Dialer; control: Pick<
   const egress = new SandboxEgress(options.folder, options.dial);
   type Purpose = "sandbox" | "package";
   const open = new Map<string, { folderId: string; hosts: readonly string[]; purpose: Purpose }>();
+  let isOffline = false;
   const hostsFor = (purpose: Purpose) => [...new Set([...open.values()].flatMap((each) => (each.purpose === purpose ? each.hosts : [])))];
-  const apply = () => options.control.apply({ ...closedPolicy, hosts: { sandbox: hostsFor("sandbox"), package: hostsFor("package") } });
+  const apply = () => options.control.apply({ ...closedPolicy, offline: isOffline, hosts: { sandbox: hostsFor("sandbox"), package: hostsFor("package") } });
   const refuse = (folderId: string, purpose: Purpose, host: string) => options.refused({ at: new Date().toISOString(), user: write(folderId), purpose, host, port: 0, allowed: false, reason: "not allowed for this command", bytesUp: 0, bytesDown: 0 });
   return {
+    offline: async (on) => { isOffline = on; await apply(); },
     open: async (key, folderId, hosts, { purpose = "sandbox", atOnce = false } = {}) => {
       open.set(key, { folderId, hosts, purpose });
       await apply();

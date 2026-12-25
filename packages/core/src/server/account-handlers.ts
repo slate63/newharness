@@ -1,6 +1,7 @@
 import { atMost, writeArchive } from "../archive/archive.ts";
 import { archivesOf } from "../archive/places.ts";
 import { mostFiles, needFewer } from "../archive/sizes.ts";
+import { devicesOf } from "../devices/devices.ts";
 import { whyNoComputers } from "../devices/pairing.ts";
 import { UserError } from "../errors.ts";
 import { madeFormats } from "../items/export/writers.ts";
@@ -83,6 +84,8 @@ export const accountHandlers: Handlers = {
     run: async (change, { user }, s) => {
       for (const entry of [...(change.allowedPrivate ?? []), ...(change.hostList ?? [])]) if (!host.test(entry)) throw new UserError("invalid", `"${entry}" is not a host. Use a name or address, optionally with :port.`);
       const next = writeServerSettings(s.db, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)));
+      // Their commands and MCP servers have a way out of their own.
+      if (change.offline !== undefined) devicesOf(s).sayOffline(next.offline);
       await s.network.apply();
       if (change.updateCheck) void s.updates.check();
       if (change.builtInMcp !== undefined) s.bus.toEveryone({ type: "connectors.changed" });

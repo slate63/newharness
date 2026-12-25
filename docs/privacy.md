@@ -65,7 +65,7 @@ Two rules apply to all of them:
 - **Private addresses are refused** unless the administrator has listed them or named them as the database (notifications have a list of their own, and a runner has the list of whoever runs it), so nobody can use the server to look around the network it is in. Web pages at private addresses are never opened, also when they are listed.
 - **Members can only use hosts the administrator has listed.** This does not hold for web pages: once the administrator allows them, any public site can be opened, apart from those named under **Never open these sites**. A git host may also send the server on to another public host for a download. Your token does not go along.
 
-**Offline mode** stops every route of the server except models at private addresses the administrator has listed, and the database, without which nothing works. **It does not stop a runner:** commands and MCP servers that run there can still reach the hosts they were allowed.
+**Offline mode** stops every route of the server except models at private addresses the administrator has listed, and the database, without which nothing works. It holds on every connected [runner](guide/computers.md) too: commands and MCP servers there reach nothing, and the runner itself only this server. A connection that was already open there or on the server is not cut off. A runner that is away learns of the change when it connects again, and one that was not updated since 2026-12-25 does not know offline mode.
 
 To find a host, the server's machine looks up its name, as every program does. Whoever runs its name service can see which names are looked up.
 

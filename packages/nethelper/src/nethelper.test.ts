@@ -73,7 +73,7 @@ describe("decide", () => {
 
 describe("a runner", () => {
   it("reaches its server for that purpose alone, and no private address that is not listed there", () => {
-    const asked = { offline: true, allowedPrivate: ["10.0.0.9", "nas.lan"], privateFor: { sandbox: ["nas.lan"] }, hosts: { server: ["evil.example"], model: ["api.example"], sandbox: ["nas.lan", "db.lan", "a.example"] } } satisfies EgressPolicy;
+    const asked = { offline: false, allowedPrivate: ["10.0.0.9", "nas.lan"], privateFor: { sandbox: ["nas.lan"] }, hosts: { server: ["evil.example"], model: ["api.example"], sandbox: ["nas.lan", "db.lan", "a.example"] } } satisfies EgressPolicy;
     const policy = runnerPolicy({ address: "http://nas.lan:8080", allowedPrivate: ["db.lan:5432"] }, asked);
     const ask = (purpose: Purpose, host: string, port: number, address: string) => decide(policy, { purpose, host, port, user: "" }, [address]).allowed;
     expect(ask("server", "nas.lan", 8080, "192.168.1.5")).toBe(true);
@@ -85,6 +85,16 @@ describe("a runner", () => {
     expect(ask("sandbox", "a.example", 443, "1.1.1.1")).toBe(true);
     expect(ask("sandbox", "a.example", 443, "10.0.0.9")).toBe(false);
     expect(ask("model", "api.example", 443, "1.1.1.1")).toBe(false);
+  });
+  it("reaches its server and nothing else while that is offline", () => {
+    const asked: EgressPolicy = { offline: true, allowedPrivate: [], privateFor: {}, hosts: { sandbox: ["db.lan", "a.example"], package: ["b.example"] } };
+    for (const [address, host, port, at] of [["http://nas.lan:8080", "nas.lan", 8080, "192.168.1.5"], ["https://chat.example", "chat.example", 443, "1.1.1.1"]] as const) {
+      const ask = (purpose: Purpose, name: string, to: number, found: string) => decide(runnerPolicy({ address, allowedPrivate: ["db.lan"] }, asked), { purpose, host: name, port: to, user: "" }, [found]).allowed;
+      expect(ask("server", host, port, at)).toBe(true);
+      expect(ask("sandbox", "a.example", 443, "1.1.1.1")).toBe(false);
+      expect(ask("sandbox", "db.lan", 5432, "192.168.1.6")).toBe(false);
+      expect(ask("package", "b.example", 443, "1.1.1.1")).toBe(false);
+    }
   });
 });
 

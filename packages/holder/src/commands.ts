@@ -18,6 +18,8 @@ export type WayOut = {
   /** The socket on which a command finds these hosts and no others. `purpose` is what the connections are for. With `atOnce` a refused host is told when it is refused, and not only at the end. */
   open(key: string, folderId: string, hosts: readonly string[], options?: { purpose?: "sandbox" | "package"; atOnce?: boolean }): Promise<string>;
   close(key: string): Promise<void>;
+  /** While the server is offline nothing here reaches a host, also what runs already. */
+  offline(on: boolean): Promise<void>;
 };
 /** Whose command it is, and the folders it sees. */
 export type CommandPlace = {

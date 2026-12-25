@@ -249,6 +249,8 @@ export const ToHolder = z.discriminatedUnion("type", [
   z.object({ type: z.literal("refused"), why: z.enum(["code", "removed", "older", "newer", "not-allowed"]), message: z.string().max(1000) }),
   /** `desktopApp`: the oldest version of the app that works with this server, the newest there is, and the page to get it from. */
   z.object({ type: z.literal("welcome"), deviceId: id, desktopApp: z.object({ minimum: z.string().max(40), newest: z.string().max(40), releases: z.url().max(300) }).optional() }),
+  /** Whether the offline mode of the server is on. Said before `welcome` and at every change. Until the next one it counts also without a connection. */
+  z.object({ type: z.literal("offline"), on: z.boolean() }),
   z.object({ type: z.literal("call"), n, folderId: id, ownerId: id, conversationId: id.nullable(), jobId: id.nullable(), mode: FolderMode, call: HolderCall }),
   /** Counts only for a folder that takes answers from the browser, and only for exactly this hash. */
   z.object({ type: z.literal("answer"), folderId: id, n, hash, allow: z.boolean(), feedback: z.string().max(2000) }),

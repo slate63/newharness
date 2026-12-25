@@ -20,9 +20,10 @@ const pathOf = (value: unknown): string | undefined => {
   return steps?.every((step) => step !== ".." && !/[\\\p{C}]/u.test(step)) ? steps.map(encodeURIComponent).join("/") : undefined;
 };
 /** An address that `placeAt` understands. A branch with a slash in its name cannot be told from a folder. */
-function addressOf(repository: string, ref: unknown, folder: string | undefined): string | undefined {
+function addressOf(repository: string, ref: unknown, folder: string | undefined, list: string): string | undefined {
   const url = URL.parse(repository.replace(/\.git$/, ""));
-  if (!url || url.protocol !== "https:" || folder === undefined || (ref !== undefined && ref !== null && typeof ref !== "string")) return undefined;
+  // Without encryption a list leads only to where it lies itself.
+  if (!url || !(url.protocol === "https:" || url.origin === URL.parse(list)?.origin) || folder === undefined || (ref !== undefined && ref !== null && typeof ref !== "string")) return undefined;
   const base = `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
   if (!folder) return ref ? `${base}#${encodeURIComponent(ref)}` : base;
   return ref?.includes("/") ? undefined : `${base}/tree/${encodeURIComponent(ref || "HEAD")}/${folder}`;
@@ -41,11 +42,11 @@ export function readList(text: string, repository: string, ref: string | null): 
     const its = { name: line(entry.name, 80) || "?", about };
     if (kind === "npm" || kind === "command") return { ...its, url: null, why: byProgram };
     let url: string | undefined;
-    if (typeof source === "string") url = /^https:\/\//.test(source) ? addressOf(source, undefined, "") : addressOf(repository, ref ?? undefined, pathOf(source.includes("/") || !root ? source : `${root}/${source}`));
+    if (typeof source === "string") url = /^https:\/\//.test(source) ? addressOf(source, undefined, "", repository) : addressOf(repository, ref ?? undefined, pathOf(source.includes("/") || !root ? source : `${root}/${source}`), repository);
     else if (isRecord(source)) {
       const at = source.sha ?? source.commit ?? source.ref;
       const address = kind === "github" ? `https://github.com/${line(source.repo, 200)}` : line(source.url ?? "", 1000).replace(/^(?!https?:)([\w.-]+\/[\w.-]+)$/, "https://github.com/$1");
-      url = kind === "local" ? addressOf(repository, ref ?? undefined, pathOf(source.path)) : address ? addressOf(address, at, source.path === undefined ? "" : pathOf(source.path)) : undefined;
+      url = kind === "local" ? addressOf(repository, ref ?? undefined, pathOf(source.path), repository) : address ? addressOf(address, at, source.path === undefined ? "" : pathOf(source.path), repository) : undefined;
     }
     return url ? { ...its, url, why: "" } : { ...its, url: null, why: unclear };
   });

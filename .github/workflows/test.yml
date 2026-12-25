@@ -59,7 +59,7 @@ jobs:
 
   unit:
     # docs/decisions/0051-a-small-core-of-tests.md says what belongs to the tests.
-    name: Unit tests (${{ matrix.shard }} of 2)
+    name: Unit tests
     needs: checks
     if: needs.checks.outputs.code == 'true'
     runs-on: ubuntu-26.04
@@ -77,7 +77,7 @@ jobs:
 
   slow:
     # Real servers, databases, connections and files.
-    name: Slow tests (${{ matrix.shard }} of 3)
+    name: Slow tests
     needs: checks
     if: needs.checks.outputs.code == 'true' && needs.checks.outputs.all == 'true'
     runs-on: ubuntu-26.04

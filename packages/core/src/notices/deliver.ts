@@ -8,7 +8,7 @@ import { type Channels, isUrgent, type Message, noAnswer, sendTo, type Sent } fr
 import type { DeviceRow, NoticeDevices } from "./devices.ts";
 import type { AwayNotice } from "./notices.ts";
 import { quietUntil } from "./quiet.ts";
-import { duringQuiet, messageFor, more, testWords, upTo, type Words } from "./words.ts";
+import { duringQuiet, messageFor, more, signedOut, testWords, upTo, type Words } from "./words.ts";
 
 /** What a row of `notice_waiting` holds as JSON. */
 export type Waiting = {
@@ -28,8 +28,9 @@ const tryAgainAfter = [minute, 5 * minute, 30 * minute];
 const mostInAnHour = 30;
 /** The clock of a machine can be set or stand still, so the next row is looked for again after this time. */
 const longestWait = 60 * minute;
+const day = 24 * 60 * minute;
 const failed = (problem: string): Sent => ({ ok: false, status: null, problem });
-export const notYet = "This is not available yet.";
+const notYet = "This is not available yet.";
 
 /** Sends what nobody at a page has seen to the devices of that person: when it is time, and never more than was chosen for the device. */
 export class Delivery {
@@ -39,6 +40,7 @@ export class Delivery {
   /** When this server began to send, or null while it does not. */
   #since: number | null = null;
   #timer: NodeJS.Timeout | undefined;
+  #daily: NodeJS.Timeout | undefined;
   #stopListening: (() => void) | undefined;
   readonly #closing = new AbortController();
   /** Devices that something is being sent to. Each gets one after the other, and none waits for another. */
@@ -52,6 +54,8 @@ export class Delivery {
   start(): void {
     this.#since = Date.now();
     this.#stopListening = this.#s.engine.notices.onAway((space, news) => { this.take(space, news); });
+    this.lookAtSessions();
+    this.#daily = setInterval(() => { this.lookAtSessions(); }, day).unref();
     this.wake();
   }
   /** What waits stays for the next start, also what was on its way. */
@@ -59,11 +63,28 @@ export class Delivery {
     this.#since = null;
     this.#stopListening?.();
     clearTimeout(this.#timer);
+    clearInterval(this.#daily);
     this.#closing.abort();
   }
 
   #offline(): boolean { return this.#s.settings().offline; }
   #log(what: string, error: unknown): void { this.#s.config.log(`Notifications: ${what}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`); }
+
+  /** A browser is told only while the session that added it lasts. One that ran out says nothing by itself, so it is looked for. */
+  lookAtSessions(): void {
+    if (this.#since === null) return;
+    try { for (const device of this.#devices.ofKind("push")) if (this.#isOver(device)) void this.#farewell(device); } catch (error) { this.#log("the signed-in browsers could not be read", error); }
+  }
+  #isOver({ kind, sessionId }: DeviceRow): boolean { return kind === "push" && (sessionId === null || !this.#s.accounts.sessionAlive(sessionId)); }
+  /** Says once that this browser is signed out, and nothing else. The device goes first, with all that waits for it, so that nothing can follow. */
+  async #farewell(device: DeviceRow): Promise<void> {
+    try {
+      this.#devices.remove(device.userId, device.id);
+      const channel = this.#channels.get(device.kind);
+      if (!channel || this.#offline()) return;
+      await this.#send(channel, device, this.#message(device, signedOut, { kind: "test", conversationId: null, noticeId: newId() }));
+    } catch (error) { this.#log("a browser that is signed out could not be told", error); }
+  }
 
   /** Writes it down for each device that wants to hear of it. */
   take(space: UserSpace, news: AwayNotice): void {
@@ -121,6 +142,7 @@ export class Delivery {
     const device = this.#devices.row(deviceId);
     // It was removed, and what waited for it went with it.
     if (!device) return;
+    if (this.#isOver(device)) return this.#farewell(device);
     if (device.paused) return this.#dropAll(deviceId);
     const channel = this.#channels.get(device.kind);
     if (!channel || this.#offline()) return this.#drop(due.map(({ id }) => id));
@@ -205,7 +227,7 @@ export class Delivery {
     // The address with a certificate, when the server has one. Otherwise the one at which the device was added.
     const base = addressOf(this.#s).origin() ?? device.origin;
     const place = conversationId !== null ? `#/c/${encodeURIComponent(conversationId)}` : leadsThere && kind === "server" ? "#/settings/address" : "";
-    return { ...words, link: `${base}/${place}`, kind, conversationId, mark: sha256(conversationId ?? noticeId).slice(0, 32), at: now() };
+    return { ...words, link: `${base}/${place}`, kind, conversationId, mark: sha256(conversationId ?? noticeId).slice(0, 32), at: now(), tag: conversationId ?? noticeId };
   }
 
   /** Undefined when nothing may be sent to that person. A channel that fails in a way of its own, or does not end, is a failure like another. */
@@ -226,6 +248,7 @@ export class Delivery {
   async test(deviceId: string): Promise<Sent> {
     const device = this.#devices.row(deviceId), channel = device && this.#channels.get(device.kind);
     if (!channel) return failed(notYet);
+    if (this.#isOver(device)) { await this.#farewell(device); return failed("That browser is signed out, so it was removed."); }
     if (this.#offline()) return failed("Offline mode is on.");
     const sent = await this.#send(channel, device, this.#message(device, testWords, { kind: "test", conversationId: null, noticeId: newId() }));
     if (!sent) return failed("This account is not in use any more.");

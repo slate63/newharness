@@ -181,7 +181,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - The [files of a workspace](docs/guide/workfiles.md), which you can write in, add, rename, move and delete yourself. What you delete can be brought back for 30 days, unless it was too large to keep.
 - A token for a [git host](docs/guide/pulls.md) saved once, for all repositories there. Neither the assistant nor its commands see it.
 - Jobs that go on when the browser is closed. You begin them by hand, or they [start by themselves](docs/guide/starts.md): at a time, when another program calls, or when something is new in a feed, a repository, a mail folder or a workspace.
-- [Notifications on a phone](docs/guide/notifications.md) through ntfy, or in a program of yours through a webhook, when no page is open. Off until the administrator allows a server for them.
+- [Notifications on a phone](docs/guide/notifications.md) when no page is open: in the browser itself at a safe address, through ntfy, or in a program of yours through a webhook. Off until the administrator allows it.
 - An icon on the [home screen of a phone](docs/guide/phone.md). An iPhone opens it as an app of its own. Android installs it only from an address with https, and otherwise keeps a shortcut.
 - A [safe address](docs/guide/address.md) with https for a server at home, set up in the settings and checked on your phone. The server can get and renew the certificate itself. Nothing is opened to the internet.
 - Replies [read aloud](docs/guide/voice.md) with the voices of your own phone or computer, for which the text does not leave the device, or with a model for speech that your group runs.

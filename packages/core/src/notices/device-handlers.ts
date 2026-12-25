@@ -1,15 +1,17 @@
 import { UserError } from "../errors.ts";
 import type { Handlers } from "../server/services.ts";
-import { type Delivery, notYet } from "./deliver.ts";
+import type { Delivery } from "./deliver.ts";
 import { type NoticeDevices, noticeServer, saveNoticeServer, saysMore } from "./devices.ts";
+import { pushOffer } from "./push.ts";
 
 export const deviceHandlers = (devices: NoticeDevices, delivery: Delivery): Handlers => ({
-  "notices.devices": { run: (_p, { user, sessionId }) => ({ devices: devices.list(user.id, sessionId), pushKey: null, blocked: notYet }) },
+  "notices.devices": { run: (_p, { user, sessionId }, s) => ({ devices: devices.list(user.id, sessionId), ...pushOffer(s) }) },
   "notices.addDevice": {
     // A page repairs the push address of its browser by itself, so that asks for no password while it gives nothing away.
     sensitive: ({ kind, text }) => kind !== "push" || saysMore(text, "nothing"),
     run: async (input, caller, s) => {
-      if (input.kind === "push") throw new UserError("unavailable", "This is not available yet.");
+      const { blocked } = input.kind === "push" ? pushOffer(s) : { blocked: "" };
+      if (blocked) throw new UserError("refused", blocked);
       // The password was looked at meanwhile. A device added now would be left out when all sessions end at that moment.
       if (!s.accounts.sessionAlive(caller.sessionId)) throw new UserError("refused", "Your session has ended. Sign in again.");
       const added = await devices.add(caller, input);

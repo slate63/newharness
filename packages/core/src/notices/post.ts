@@ -16,15 +16,19 @@ function problemOf(error: unknown, place: string): string {
   return `It did not work: the server at ${place} cannot be reached.`;
 }
 
+/** Sends JSON to the address of a device. */
+export const post = (fetchFor: Services["fetchFor"], { userId, secret }: DeviceRow, headers: Record<string, string>, body: object, signal: AbortSignal): Promise<Sent> =>
+  send(fetchFor, userId, new URL(secret.url ?? ""), { "content-type": "application/json", ...headers }, JSON.stringify(body), signal);
+
 /**
- * Sends JSON to the address of a device, through the network helper. An answer that leads elsewhere is a failure and not followed. Nothing of an answer
+ * Sends something for a person, through the network helper. An answer that leads elsewhere is a failure and not followed. Nothing of an answer
  * but its number is read or passed on, so that a device is no way to look at another machine.
  */
-export async function post(fetchFor: Services["fetchFor"], { userId, secret }: DeviceRow, headers: Record<string, string>, body: object, signal: AbortSignal): Promise<Sent> {
-  const url = new URL(secret.url ?? ""), place = placeOf(url);
+export async function send(fetchFor: Services["fetchFor"], userId: string, url: URL, headers: Record<string, string>, body: string | Uint8Array<ArrayBuffer>, signal: AbortSignal): Promise<Sent> {
+  const place = placeOf(url);
   try {
     // The connection is not kept: one that stays open would still lead to a host after the administrator took it off the list.
-    const response = await fetchFor("notify", userId)(url.href, { method: "POST", headers: { "content-type": "application/json", connection: "close", ...headers }, body: JSON.stringify(body), signal });
+    const response = await fetchFor("notify", userId)(url.href, { method: "POST", headers: { connection: "close", ...headers }, body, signal });
     response.body?.cancel().catch(() => { /* It had ended already. */ });
     return response.ok ? { ok: true } : failed(`It did not work: the server at ${place} answered ${response.status}.`, response.status);
   } catch (error) { return failed(signal.aborted ? noAnswer : problemOf(error, place)); }

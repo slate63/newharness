@@ -60,7 +60,8 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     "(version 3)", "(deny default file-link file-clone)",
     // What a program asks of the kernel itself. What it may do to files, processes and the network is decided below.
     "(allow syscall* system-fcntl system-fsctl system-mac-syscall mach-bootstrap socket-option*)",
-    "(allow process-fork)", "(allow signal process-info* (target same-sandbox))",
+    // Node and other programs that translate while they run end at once without the first of these on Apple's processors.
+    "(allow dynamic-code-generation)", "(allow process-fork)", "(allow signal process-info* (target same-sandbox))",
     `(allow sysctl-read ${fixed("sysctl-name-prefix", facts)})`,
     // Whose number a user's is. Every other service of the system stays closed: many of them act for whoever asks.
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
@@ -123,9 +124,9 @@ export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[],
 /** What a command that failed at a protected name is told, or undefined. `output` is what it printed. */
 export function protectedNote(policy: SandboxPolicy, output: string): string | undefined {
   if (!/Operation not permitted|EPERM/i.test(output)) return undefined;
-  const names = new Set(policy.protectedPaths.flatMap((path) => { const mount = policy.mounts.find(({ inside }) => holds(inside, path)); return mount ? [path.slice(mount.inside.length + 1).split("/")[0]] : []; }));
   const words = new Set(output.toLowerCase().split(/[\s/'":]+/));
-  return [...names].some((name) => words.has(name.toLowerCase())) ? "[Protected names such as .git/config cannot be made or changed by commands. A repository is made by the person.]" : undefined;
+  const isNamed = (path: string) => policy.mounts.some(({ inside }) => holds(inside, path) && words.has(path.slice(inside.length + 1).replace(/\/.*/s, "").toLowerCase()));
+  return policy.protectedPaths.some(isNamed) ? "[Protected names such as .git/config cannot be made or changed by commands. A repository is made by the person.]" : undefined;
 }
 
 function outcome(policy: SandboxPolicy, script: string, helperPort: number): Promise<{ code: number | null; output: string }> {

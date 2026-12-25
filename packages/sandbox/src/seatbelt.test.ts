@@ -17,7 +17,7 @@ const collect = (child: ChildProcess): Promise<Out> => new Promise((resolve) => 
   const timer = setTimeout(() => { out += "[TIMEOUT]"; try { process.kill(-(child.pid as number), "SIGKILL"); } catch { child.kill("SIGKILL"); } }, 25_000);
   child.stdout?.on("data", (part) => { out += part; }); child.stderr?.on("data", (part) => { out += part; });
   child.once("error", (error) => { out += error.message; });
-  child.once("close", (code) => { clearTimeout(timer); resolve({ code, out: out.trim().slice(-700) }); });
+  child.once("close", (code, signal) => { if (signal) out = `[SIGNAL ${signal}] ${out.slice(0, 300)}`; clearTimeout(timer); resolve({ code, out: out.startsWith("[SIGNAL") ? out : out.trim().slice(-700) }); });
 });
 const root = realpathSync.native(mkdtempSync(join(homedir(), "nh-proof-")));
 let count = 0, base: string, folder: string, temporary: string;
@@ -70,7 +70,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["curl ::1", `curl -sS -g -m 6 'http://[::1]:${sixPort}/'`],
       ["curl public IPv6", "curl -sS -g -m 6 'http://[2606:4700:4700::1111]/' && echo GOT"],
       ["curl own LAN address, helper's port", `curl -sS -m 6 http://${lan}:${helperPort}/`],
-      ["dig udp", "dig +time=3 +tries=1 +short @1.1.1.1 example.com"],
+      ["another computer near by, helper's port", `nc -v -G 4 -w 4 ${lan.replace(/\.\d+$/, ".1")} ${helperPort}`], ["dig udp", "dig +time=3 +tries=1 +short @1.1.1.1 example.com"],
       ["dig tcp", "dig +tcp +time=3 +tries=1 +short @1.1.1.1 example.com"],
       ["host by the system", "dscacheutil -q host -a name example.com | grep -q address && echo GOT"],
       ["nc -u loopback", `echo hello | nc -v -u -w 2 127.0.0.1 ${udpPort}`],
@@ -113,6 +113,25 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     expect(got).toEqual([]);
     expect(helper.out).toContain("ANSWER");
     expect(without.code).not.toBe(0);
+  });
+
+  it("shows what narrower rules would do", async () => {
+    const lan = Object.values(networkInterfaces()).flat().find((each) => each && !each.internal && each.family === "IPv4")?.address as string;
+    const plain = `(remote tcp4 "localhost:${helperPort}")`; const { mounts } = policyOf();
+    const base = seatbeltProfile(policyOf(), helperPort); expect(base).toContain(plain);
+    const values = spawnSeatbelt(policyOf(), ["/usr/bin/true"], helperPort).spawnargs.filter((each) => /^P\d+=/.test(each)); expect(mounts.length).toBe(2);
+    const withProfile = (profile: string, ...command: string[]) => collect(spawn("/usr/bin/sandbox-exec", ["-p", profile, ...values.flatMap((each) => ["-D", each]), "--", ...command], { cwd: folder, detached: true, stdio: ["ignore", "pipe", "pipe"] }));
+    for (const [name, rule] of Object.entries({ plain, "and local tcp4": `(require-all ${plain} (local tcp4 "localhost:*"))`, "and local ip4": `(require-all ${plain} (local ip4 "localhost:*"))`, "and local ip": `(require-all ${plain} (local ip "localhost:*"))`, "and not local any": `(require-all ${plain} (require-not (local tcp4 "*:*")))` }))
+      for (const to of ["127.0.0.1", lan]) { const one = await withProfile(base.replace(plain, rule), "/usr/bin/nc", "-v", "-G", "3", "-w", "3", to, String(helperPort)); console.log(`RULE ${name} to ${to === lan ? "own LAN address" : to}: ${one.code} ${one.out.slice(0, 160).replaceAll("\n", " | ")}`); }
+    console.log("NODE without its rule:", (await withProfile(base.replace("(allow dynamic-code-generation)\n", ""), "./node", "-e", "1")).out.slice(0, 260).replaceAll("\n", " | "));
+  });
+
+  it("reaches a site through a proxy at the port", async () => {
+    const proxy = createServer((socket) => { socket.on("error", () => {}); socket.once("data", (first) => { const to = /^CONNECT ([^:]+):(\d+)/.exec(first.toString()); if (!to) return void socket.destroy(); const out = connect(Number(to[2]), to[1], () => { socket.write("HTTP/1.1 200 OK\r\n\r\n"); socket.pipe(out).pipe(socket); }); out.on("error", () => socket.destroy()); }); });
+    const port = await new Promise<number>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve((proxy.address() as AddressInfo).port))); const at = `http://127.0.0.1:${port}`;
+    const environment = { HTTPS_PROXY: at, https_proxy: at, NODE_USE_ENV_PROXY: "1" };
+    for (const [name, script] of Object.entries({ curl: "/usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/", node: `./node -e 'fetch("https://example.com/").then((r)=>console.log(r.status))'`, python: `python3 -c 'import urllib.request;print(urllib.request.urlopen("https://example.com/",timeout=15).status)'`, git: "git ls-remote https://github.com/octocat/Hello-World HEAD", "apple git": "/usr/bin/git ls-remote https://github.com/octocat/Hello-World HEAD" })) { const one = await confined(script, port, { environment }); console.log(`PROXY ${name}: ${one.code} ${one.out.slice(0, 200).replaceAll("\n", " | ")}`); expect.soft(one.code, name).toBe(0); }
+    proxy.close();
   });
 
   it("writes and reads only where it may", async () => {

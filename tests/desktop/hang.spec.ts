@@ -9,7 +9,22 @@ const late = Symbol("late");
 const within = <T>(work: Promise<T>, ms: number): Promise<T | typeof late> => Promise.race([work, new Promise<typeof late>((done) => { setTimeout(() => done(late), ms); })]);
 const answers = async (work: Promise<unknown> | undefined) => { const begun = Date.now(), said = work && await within(work.then((value) => `yes ${JSON.stringify(value)}`, (error: unknown) => `failed: ${String(error).slice(0, 200)}`), 5000); return `${said === late ? "NO" : said} (${Date.now() - begun} ms)`; };
 
-for (let time = 1; time <= 20; time++) for (const kind of ["only bluetooth", "all but bluetooth", "all, with the switch"] as const) test(`${kind}, time ${time}`, async () => {
+/** One way to a device each, as a page would take it after a click. */
+const ways = {
+  "only bluetooth": "navigator.bluetooth.requestDevice({ acceptAllDevices: true })",
+  "only usb": "navigator.usb.requestDevice({ filters: [] })",
+  "only hid": "navigator.hid.requestDevice({ filters: [] })",
+  "only serial": "navigator.serial.requestPort()",
+  "only midi": "navigator.requestMIDIAccess({ sysex: true })",
+  "only gamepad": "Promise.resolve(navigator.getGamepads().length)",
+  "only lists": "Promise.all([navigator.usb.getDevices(), navigator.hid.getDevices(), navigator.serial.getPorts(), navigator.mediaDevices.enumerateDevices()]).then((all) => all.map((each) => each.length))",
+} as const;
+type Way = keyof typeof ways;
+const parts: { part: string; kinds: (Way | "all but bluetooth" | "all, with the switch")[]; times: number }[] = [
+  { part: "bluetooth", kinds: ["only bluetooth", "only bluetooth", "all but bluetooth", "all, with the switch"], times: 20 },
+  { part: "others", kinds: ["only usb", "only hid", "only serial", "only midi", "only gamepad", "only lists"], times: 20 },
+];
+for (const { part, kinds, times } of parts) for (let time = 1; time <= times; time++) for (const [index, kind] of kinds.entries()) test(`${part}: ${kind}, time ${time}.${index}`, async () => {
   const server = await hostileServer();
   let running: ElectronApplication | undefined, page: Page | undefined;
   const step = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
@@ -41,12 +56,13 @@ for (let time = 1; time <= 20; time++) for (const kind of ["only bluetooth", "al
     expect(has).toBe(kind === "all, with the switch" ? "undefined" : "object");
     if (kind === "all but bluetooth") await shown.evaluate(() => { Object.defineProperty((globalThis as unknown as { navigator: object }).navigator, "bluetooth", { value: { requestDevice: () => Promise.reject(new Error("left out")) } }); });
     server.reached.length = 0;
-    if (kind === "only bluetooth") await step("ask", () => shown.evaluate(() => { void (globalThis as unknown as { navigator: { bluetooth: { requestDevice(options: object): Promise<unknown> } } }).navigator.bluetooth.requestDevice({ acceptAllDevices: true }).catch(() => undefined); }));
+    if (kind.startsWith("only")) await step("ask", async () => { console.log("SAID", kind, await shown.evaluate((code) => { const said = (0, eval)(`(async () => ${code})()`) as Promise<unknown>; return Promise.race([said.then((value) => `yes ${JSON.stringify(value)}`, (error: unknown) => `refused ${String(error)}`), new Promise((done) => { setTimeout(() => done("no answer"), 3000); })]); }, ways[kind as Way])); });
     else await step("go", () => shown.evaluate(([targets, udp]) => (globalThis as unknown as View).go(targets as object, udp as number), [server.targets, server.udp] as const));
-    // Asked every second, so that a short standstill is seen too.
+    // Asked again and again, so that a short standstill is seen too.
     let slowest = 0;
-    await step("twelve seconds", async () => { for (const end = Date.now() + 12_000; Date.now() < end;) { const begun = Date.now(); await app.evaluate(() => 1); slowest = Math.max(slowest, Date.now() - begun); await new Promise((done) => { setTimeout(done, 1000); }); } });
-    await step("read", () => shown.evaluate(() => Object.keys((globalThis as unknown as View).out).length));
+    const watch = kind.startsWith("only") ? 3000 : 12_000;
+    await step("watch", async () => { for (const end = Date.now() + watch; Date.now() < end;) { const begun = Date.now(); await app.evaluate(() => 1); slowest = Math.max(slowest, Date.now() - begun); await new Promise((done) => { setTimeout(done, 200); }); } });
+    await step("read", () => shown.evaluate(() => Object.keys((globalThis as unknown as Partial<View>).out ?? {}).length));
     await step("seenBy", () => seenBy(app));
     await step("close", () => app.close());
     console.log("RAN", process.platform, kind, time, "slowest answer of the main process", slowest, "ms, reached", server.reached.length);

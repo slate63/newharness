@@ -49,6 +49,8 @@ export class RunnerCopy {
   #mustTake = true;
   /** What each conversation was given, so that nothing is looked through twice. */
   readonly #given = new Map<string, string>();
+  /** Commands in the background that were stopped here while the computer was away. It is told before anything else happens in the copy. */
+  readonly stopLater = new Set<string>();
   /** How many commands run in the background there. They change files at any time. */
   background = 0;
 
@@ -89,6 +91,7 @@ export class RunnerCopy {
       }
       await this.#s.workspaceManager.still(this.#workspaceId, signal);
       return await this.#turn(async () => {
+        for (const handle of this.stopLater) { await this.#stop(handle); this.stopLater.delete(handle); }
         const notes = await this.#leftOver();
         try { await this.#bring(conversationId, signal); } catch (error) {
           if (!isTooLarge(error)) throw error;
@@ -104,6 +107,7 @@ export class RunnerCopy {
       throw new UserError("unavailable", `The copy on ${name} could not be brought up to date, so this command did not run: ${modelName(error.message)}`);
     }
   }
+  async #stop(handle: string): Promise<void> { await this.device().call(this.#workspaceId, this.#space.id, { do: "stop", handle }, { mode }); }
   async #leftOver(): Promise<string[]> {
     const state = this.#devices.copyState(this.#deviceId, this.#workspaceId);
     if (!state?.roots.length || !(this.#mustTake || this.background > 0 || state.roots.length > 1)) return [];

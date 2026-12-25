@@ -203,8 +203,14 @@ class RunnerEngine implements CommandEngine {
   async stopBackground(handle: string, by: StoppedBy = "assistant"): Promise<boolean> {
     const entry = this.#background.get(handle);
     if (!entry?.running) return false;
-    const device = this.#device();
     entry.stoppedBy = by;
+    if (!this.#isOnline()) {
+      // Otherwise nobody could choose another place for the commands while the computer is away.
+      this.#leave(entry);
+      await entry.over;
+      return true;
+    }
+    const device = this.#device();
     let isStopped: boolean;
     try { isStopped = await this.#stopRemote(entry.remote); } catch (error) { delete entry.stoppedBy; throw inWords(error, device); }
     if (!isStopped) delete entry.stoppedBy;
@@ -213,6 +219,13 @@ class RunnerEngine implements CommandEngine {
     await Promise.race([entry.over, pause(stopWithin)]);
     return isStopped;
   }
+  #isOnline(): boolean { return devicesOf(this.#s).usable(this.#place.userId, this.#deviceId)?.online ?? false; }
+  /** It is not followed any more. */
+  #leave(entry: Background, isStopped = false): void {
+    if (!isStopped) this.#copy.stopLater.add(entry.remote);
+    entry.closed = true;
+    entry.wake();
+  }
   background(): BackgroundState[] {
     return [...this.#background].map(([handle, { command, running, exitCode, outputPath, startedAt, endedAt, stoppedBy }]) => ({ handle, command, running, exitCode, outputPath, startedAt, endedAt, ...(stoppedBy ? { stoppedBy } : {}) }));
   }
@@ -220,11 +233,8 @@ class RunnerEngine implements CommandEngine {
   async close(): Promise<void> {
     await Promise.all([...this.#background.values()].filter(({ running }) => running).map(async (entry) => {
       entry.stoppedBy ??= "assistant";
-      let isOnline = false;
-      try { isOnline = this.#device().online; } catch { /* It is away or gone. */ }
-      if (isOnline) await Promise.race([this.#stopRemote(entry.remote).catch(() => false), pause(closeWithin)]);
-      entry.closed = true;
-      entry.wake();
+      const isStopped = this.#isOnline() && await Promise.race([this.#stopRemote(entry.remote).catch(() => false), pause(closeWithin)]);
+      this.#leave(entry, isStopped);
       await Promise.race([entry.over, pause(closeWithin)]);
     }));
   }

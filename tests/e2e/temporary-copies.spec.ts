@@ -43,6 +43,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await box(page).fill("");
   write(mine, "src/price.ts", lines(2, "copy")); write(id, "src/price.ts", lines(9, "shop")); write(mine, "README.md", "Shop of the copy\n"); write(id, "README.md", "Shop of the workspace\n"); write(mine, ".mcp.json", "{}"); write(mine, "dist/x", "x");
   await page.goto(`${home}#/workspaces`);
+  await page.reload();
   await expect(page.getByText(/^\d changed files$/)).toBeVisible({ timeout: 40_000 });
   await shot("list");
   await page.goto(`${home}#/workspaces/${id}`);

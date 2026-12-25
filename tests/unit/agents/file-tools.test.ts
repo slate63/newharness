@@ -1,3 +1,7 @@
+/**
+ * A real server or core with its database.
+ * @module-tag slow
+ */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

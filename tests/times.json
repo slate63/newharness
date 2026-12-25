@@ -1,0 +1,18 @@
+{
+  "tests/unit/connections/connectors.test.ts": 103,
+  "tests/unit/web/web-guard.test.ts": 97,
+  "tests/unit/agents/commands-ask.test.ts": 79,
+  "tests/unit/agents/file-tools.test.ts": 75,
+  "tests/unit/chats/engine.test.ts": 74,
+  "tests/unit/server/isolation.test.ts": 69,
+  "tests/unit/chats/projects-memory.test.ts": 57,
+  "tests/unit/server/server.test.ts": 43,
+  "tests/unit/server/hardening.test.ts": 39,
+  "packages/core/src/accounts/accounts.test.ts": 33,
+  "packages/core/src/skill-sources/skill-sources.test.ts": 11,
+  "packages/engine/src/shell.test.ts": 10,
+  "packages/core/src/skills/skills.test.ts": 7,
+  "packages/core/src/workspace/files.test.ts": 2,
+  "packages/documents/src/blocks.test.ts": 2,
+  "packages/core/src/online/address.test.ts": 1
+}

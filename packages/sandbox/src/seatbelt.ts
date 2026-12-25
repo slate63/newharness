@@ -92,7 +92,7 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     const within = `(require-any ${policy.mounts.map(({ host }) => subpath(host)).join(" ")})`;
     for (const name of policy.unreadable) lines.push(`(deny file-read-data file-read-xattr file-write* process-exec* (require-all ${within} (regex ${given(lastName(name))})))`);
   }
-  // Only the word "localhost" is taken here, no address. For `tcp4` it means 127.0.0.1; for `tcp` it means ::1 too, where another program can have the port.
+  // Only the word "localhost" is taken here, no address, and it means every address of this computer. `tcp4` leaves out those of IPv6. No narrower rule works, see record 0002.
   if (helperPort !== null) lines.push(`(allow network-outbound (remote tcp4 "localhost:${helperPort}"))`);
   return { profile: lines.join("\n"), parameters };
 }
@@ -102,7 +102,8 @@ export const seatbeltProfile = (policy: SandboxPolicy, helperPort: number | null
 
 /**
  * Starts a confined child in a group of processes of its own. `child.kill` ends only the first of them: `process.kill(-child.pid)` ends the group.
- * With `helperPort` it reaches that port of this computer and nothing else; how to use it stands in the policy's environment.
+ * With `helperPort` it reaches that port and nothing else, but on every IPv4 address of this computer: whoever opens the port sees to it that no other
+ * program has it. How to use it stands in the policy's environment.
  */
 export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[], helperPort: number | null, stdin: "pipe" | "ignore" = "ignore"): ChildProcess {
   const { profile, parameters } = confinement(policy, helperPort);

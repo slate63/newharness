@@ -120,16 +120,19 @@ describe("a program on another computer", () => {
 });
 
 describe("a program that cannot run here", () => {
-  const text = JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, pages: { command: "npx", args: ["mcp-server-fetch"] } } });
+  const text = JSON.stringify({ mcpServers: { tickets: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] }, pages: { command: "npx", args: ["mcp-server-fetch"] }, tables: { command: "npx", args: ["@modelcontextprotocol/server-postgres"] } } });
   const hints = async (client: TestClient) => (await client.call("connectors.readConfig", { text })).map((draft) => draft.instead);
   const web = { serviceId: null, text: "NewHarness can open and search web pages itself. Ask the administrator to switch it on." };
   it("has a replacement named, which leads to the list only when the person finds it there", async () => {
     const [without, withUntried] = [await start(), await start({ env: { NH_UNTRIED_SERVICES: "1" } })];
-    expect(await hints(without.client)).toEqual([{ serviceId: null, text: "GitHub can be connected without a program. Add it by the address for MCP that stands in the help pages of the service." }, web]);
-    expect(await hints(withUntried.client)).toEqual([{ serviceId: "github", text: "GitHub can be connected without a program." }, web]);
+    expect(await hints(without.client)).toEqual([{ serviceId: null, text: "GitHub can be connected without a program. Add it by the address for MCP that stands in the help pages of the service." }, web, undefined]);
+    expect(await hints(withUntried.client)).toEqual([{ serviceId: "github", text: "GitHub can be connected without a program." }, web, undefined]);
     expect((await without.client.call("connectors.list", {})).filter((each) => each.id !== "newharness" && each.transport.type !== "built-in")).toEqual([]);
+    // It comes first for a person with a computer that could run the program, too.
+    without.server.core.services.db.run("INSERT INTO devices (id, user_id, kind, name, public_key, platform, app_version, abilities, created_at, last_seen_at) VALUES ('desk', ?, 'runner', 'desk', 'desk', '', '', '[\"programs\"]', '', '')", (await without.client.call("server.info", {})).user.id);
+    expect((await hints(without.client))[1]).toEqual(web);
     without.server.core.services.sandbox = () => ({ available: true });
-    expect(await hints(without.client)).toEqual([undefined, undefined]);
+    expect(await hints(without.client)).toEqual([undefined, undefined, undefined]);
   });
   it("has one named for a bundle too", async () => {
     const { client } = await start();

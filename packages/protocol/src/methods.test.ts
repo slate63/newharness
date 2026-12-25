@@ -9,3 +9,4 @@ it("sets a goal from words, or clears it with null", () => {
   expect(params.safeParse({ id: "c1", goal: "x".repeat(2001) }).success).toBe(false);
   expect(params.safeParse({ id: "c1" }).success).toBe(false);
 });
+// tried

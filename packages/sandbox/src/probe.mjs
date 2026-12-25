@@ -1,43 +1,47 @@
-// TEMPORARY: small profiles that show which rule does what.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { spawn, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
+// TEMPORARY: which rule, if any, closes the environment of another process.
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 const root = realpathSync.native(mkdtempSync(join(homedir(), "nh-probe-")));
-const run = (profile, args, params = {}) => { const r = spawnSync("/usr/bin/sandbox-exec", ["-p", profile, ...Object.entries(params).flatMap(([k, v]) => ["-D", `${k}=${v}`]), ...args], { cwd: root, encoding: "utf8", timeout: 20000 }); return `${r.status} ${(r.stdout + r.stderr).trim().replaceAll("\n", " | ").slice(0, 260)}`; };
-const say = (what, result) => console.log(`${what}\n     ${result}`);
-
-// 1. Which sysctl rule opens the environment of another process. The process is no program of Apple's, whose environment the system may leave out itself.
+const run = (profile, args) => { const r = spawnSync("/usr/bin/sandbox-exec", ["-p", profile, ...args], { cwd: root, encoding: "utf8", timeout: 30000, env: { PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", HOME: root, TMPDIR: root, DEVELOPER_DIR: "/Library/Developer/CommandLineTools" } }); return `${r.status ?? r.signal} ${((r.stdout ?? "") + (r.stderr ?? "")).trim().replaceAll("\n", " | ").slice(0, 300)}`; };
+const say = (what, result) => console.log(`@ ${what} => ${result}`);
 copyFileSync(process.execPath, join(root, "node"));
-const other = spawn(join(root, "node"), ["-e", "setTimeout(()=>{},90000)"], { env: { NH_TOKEN: "SECRETVALUE" }, stdio: "ignore" });
+const other = spawn(join(root, "node"), ["-e", "setTimeout(()=>{},170000)"], { env: { NH_TOKEN: "SECRETVALUE" }, stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 1500));
-const env = ["/usr/bin/perl", "-e", `my $m=pack("i3",1,49,${other.pid});my $l=pack("Q",262144);my $b="\\0"x262144;my $r=syscall(202,$m,3,$b,$l,0,0);print "r=$r errno=$! env=".($b=~/SECRETVALUE/?1:0)`];
-const all = ["/usr/bin/perl", "-e", `my $m=pack("i4",1,14,0,0);my $l=pack("Q",0);my $r=syscall(202,$m,3,0,$l,0,0);print "list r=$r errno=$! bytes=".unpack("Q",$l)`];
-const base = "(version 1)(deny default)(allow process-fork process-exec* file-read* file-map-executable)";
-const names = ["hw.", "machdep.", "vm.", "security.mac.lockdown_mode_state", "sysctl.", "user.", "kern.arg", "kern.boot", "kern.hostname", "kern.iossupportversion", "kern.maxfiles", "kern.maxproc", "kern.memorystatus_level", "kern.ngroups", "kern.os", "kern.secure_kernel", "kern.usrstack", "kern.version", "kern.willshutdown"];
-const pre = (list) => `(allow sysctl-read ${list.map((n) => `(sysctl-name-prefix "${n}")`).join("")})`;
-const ps = "(allow process-info* (target same-sandbox))";
-const profiles = { "no sysctl": base, "no sysctl, process-info same": base + ps, "exact hw.ncpu": base + '(allow sysctl-read (sysctl-name "hw.ncpu"))', "all prefixes": base + pre(names), "all prefixes, process-info same": base + ps + pre(names),
-  "denied by name": base + ps + pre(names) + '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))', "denied to others": base + ps + pre(names) + "(deny process-info* (target others))", "everything but": base + ps + '(allow sysctl-read)(deny sysctl-read (sysctl-name-prefix "kern.proc"))' };
-for (const n of names) profiles[`only ${n}`] = base + pre([n]);
-say("free: env", spawnSync(env[0], env.slice(1), { encoding: "utf8" }).stdout); say("free: list", spawnSync(all[0], all.slice(1), { encoding: "utf8" }).stdout);
-for (const [name, profile] of Object.entries(profiles)) { say(`${name}: env`, run(profile, env)); say(`${name}: list`, run(profile, all)); }
-say("all prefixes: net name", run(profiles["all prefixes"], ["/usr/sbin/sysctl", "net.inet.tcp.sendspace"])); say("all prefixes: kern.procargs2 by name", run(profiles["all prefixes"], ["/usr/sbin/sysctl", "kern.bootargs", "kern.ostype"]));
-
-// 2. What the disk takes for the same name, and what a pattern takes for it.
-for (const [odd, plain] of [[".v\u017fcode", ".vscode"], [".pro\ufb01le", ".profile"], [".\u200dvscode", ".vscode"], [".vscode\ufeff", ".vscode"], [".\u212aey", ".key"], [".a\u00dfb", ".assb"], [".VSCODE", ".vscode"]]) {
-  mkdirSync(join(root, odd)); say(`disk: ${JSON.stringify(odd)} is ${plain}`, existsSync(join(root, plain))); rmSync(join(root, odd), { recursive: true });
-  const letters = plain.slice(1).replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
-  say(`   pattern in any case refuses it`, run('(version 1)(allow default)(deny file-write-create (regex (param "R")))', ["/bin/mkdir", odd], { R: `/\\.${letters}($|/)` })); rmSync(join(root, odd), { recursive: true, force: true });
-  say(`   literal refuses it`, run('(version 1)(allow default)(deny file-write-create (literal (param "R")))', ["/bin/mkdir", odd], { R: join(root, plain) })); rmSync(join(root, odd), { recursive: true, force: true });
-}
-for (const [pattern, tried] of [["/[^/]*[^ -~][^/]*$", ["plain", "\u00fcber", ".v\u017fcode", ".pro\ufb01le", ".\u200dvscode"]], ["/[^/]*\u017f", ["sub", "tub", "a\u017fb"]], ["/[^/]*\ufb01", ["fine", "fun", "it", "a\ufb01b"]], ["/[^/]*\u200d", ["sub", "a\u200db", "plain"]], ["/[^/]*(\ufb00|\u00df)", ["fun", "ass", "as"]]])
-  for (const name of tried) { say(`pattern ${JSON.stringify(pattern)} on ${JSON.stringify(name)}`, run('(version 1)(allow default)(deny file-write-create (regex (param "R")))', ["/bin/mkdir", name], { R: pattern })); rmSync(join(root, name), { recursive: true, force: true }); }
-
-// 3. The address of the port.
-const listen = (host, port) => new Promise((r) => { const s = createServer((c) => c.end("ANSWER")).listen(port, host, () => r(s)); s.unref(); });
-const four = await listen("127.0.0.1", 0); const port = four.address().port; await listen("::1", port);
-const nc = (rule, host) => new Promise((resolve) => { const c = spawn("/usr/bin/sandbox-exec", ["-p", `(version 1)(deny default)(allow process-exec* file-read* sysctl-read)${rule}`, "/usr/bin/nc", "-v", "-w", "3", host, String(port)], { stdio: ["ignore", "pipe", "pipe"] }); let o = ""; c.stdout.on("data", (d) => { o += d; }); c.stderr.on("data", (d) => { o += d; }); c.on("close", (code) => resolve(`${code} ${o.trim().replaceAll("\n", " | ").slice(0, 200)}`)); });
-for (const kind of ["tcp", "tcp4", "ip4"]) for (const host of ["localhost", "127.0.0.1"]) for (const to of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) say(`(remote ${kind} "${host}:PORT") to ${to}`, await nc(`(allow network-outbound (remote ${kind} "${host}:${port}"))`, to));
+writeFileSync(join(root, "p.c"), `
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <unistd.h>
+#include <sys/sysctl.h>
+#include <libproc.h>
+#include <mach/mach.h>
+static char b[1<<20];
+static int has(size_t n){ return memmem(b,n,"SECRETVALUE",11)!=NULL; }
+int main(int c,char**v){ int pid=atoi(v[1]); size_t n; int r;
+ int m2[3]={1,49,pid}; n=262144; memset(b,0,sizeof b); errno=0; r=sysctl(m2,3,b,&n,0,0); printf("args2 r=%d e=%d env=%d; ",r,errno,has(sizeof b));
+ int m1[3]={1,38,pid}; n=262144; memset(b,0,sizeof b); errno=0; r=sysctl(m1,3,b,&n,0,0); printf("args r=%d e=%d env=%d; ",r,errno,has(sizeof b));
+ int ml[4]={1,14,0,0}; n=sizeof b; errno=0; r=sysctl(ml,4,b,&n,0,0); printf("list r=%d e=%d; ",r,errno);
+ int mo[2]={1,1}; n=100; errno=0; r=sysctl(mo,2,b,&n,0,0); printf("ostype r=%d e=%d; ",r,errno);
+ n=100; errno=0; r=sysctlbyname("kern.ostype",b,&n,0,0); printf("byname r=%d e=%d; ",r,errno);
+ errno=0; r=proc_listallpids(b,sizeof b); printf("pids r=%d e=%d; ",r>0?1:r,errno);
+ errno=0; r=proc_pidpath(pid,b,4096); printf("path r=%d e=%d; ",r>0?1:r,errno);
+ struct proc_bsdinfo i; errno=0; r=proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&i,sizeof i); printf("info r=%d e=%d; ",r>0?1:r,errno);
+ mach_port_t t=0; r=task_for_pid(mach_task_self(),pid,&t); printf("task r=%d; ",r); r=task_read_for_pid(mach_task_self(),pid,&t); printf("read r=%d; ",r); r=task_name_for_pid(mach_task_self(),pid,&t); printf("name r=%d",r); return 0; }
+`);
+const cc = spawnSync("cc", ["-o", "p", "p.c"], { cwd: root, encoding: "utf8" }); if (cc.status) console.log(cc.stderr);
+const p = [join(root, "p"), String(other.pid)];
+say("free", spawnSync(p[0], [p[1]], { encoding: "utf8" }).stdout);
+const base = (v) => `(version ${v})(deny default)(allow process-fork process-exec* file-read* file-map-executable file-test-existence file-ioctl)${v === 1 ? "" : "(allow syscall* mach-bootstrap system-fcntl system-mac-syscall system-fsctl)"}`;
+const reads = '(allow sysctl-read)';
+for (const v of [1, 2, 3]) for (const [name, rules] of Object.entries({
+  "nothing": "", "same info": "(allow process-info* (target same-sandbox))", "reads": reads, "deny all reads last": `${reads}(deny sysctl-read)`, "deny sysctl*": "(deny sysctl*)",
+  "name": `${reads}(deny sysctl-read (sysctl-name "kern.procargs2"))`, "prefix": `${reads}(deny sysctl-read (sysctl-name-prefix "kern.procargs"))`, "prefix with point": `${reads}(deny sysctl-read (sysctl-name-prefix "kern.procargs2."))`, "regex": `${reads}(deny sysctl-read (sysctl-name-regex #"procargs"))`,
+  "info": `${reads}(deny process-info*)`, "info others": `${reads}(deny process-info* (target others))`, "tasks": `${reads}(deny mach-task* mach-priv*)`, "syscall 202": `${reads}(deny syscall-unix (syscall-number SYS_sysctl))`,
+})) say(`v${v} ${name}`, run(base(v) + rules, p));
+// What still works when the call by number is closed.
+const closed = `(version 1)(allow default)(deny syscall-unix (syscall-number SYS_sysctl))`;
+for (const [name, args] of Object.entries({ p, bash: ["/bin/bash", "-c", "echo a; hostname; ulimit -n"], zsh: ["/bin/zsh", "-c", "echo a"], uname: ["/usr/bin/uname", "-a"], perl: ["/usr/bin/perl", "-e", "print 1"], git: ["git", "--version"], "git init": ["git", "init", "g"], python: ["python3", "-c", "import os,platform,multiprocessing;print(platform.platform(),os.cpu_count(),os.uname().sysname,os.sysconf('SC_ARG_MAX'))"], node: ["./node", "-e", "const o=require('os');console.log(o.cpus().length,o.hostname(),o.release(),o.totalmem());require('child_process').execSync('echo hi')"], cc: ["cc", "-o", "q", "p.c"], make: ["make", "--version"], ruby: ["ruby", "-e", "puts 1"], "ls, find, xargs, sort": ["/bin/bash", "-c", "ls >/dev/null && find . -maxdepth 1 | xargs echo | sort | head -c 20 && tar cf t.tar p.c && awk 'BEGIN{print 1}' && sed -n 1p p.c && date"] })) say(`202 closed: ${name}`, run(closed, args));
 other.kill(); rmSync(root, { recursive: true, force: true }); process.exit(0);

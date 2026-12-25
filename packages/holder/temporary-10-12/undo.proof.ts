@@ -213,8 +213,14 @@ describe.skipIf(windows)("a sudden end", () => {
     const lines = readFileSync(join(place(), "changes.jsonl"), "utf8"); expect(lines).toContain(sha("old")); expect(readdirSync(join(place(), "kept"), { recursive: true }).some((name) => String(name).endsWith(sha("old").slice(2)))).toBe(true);
     f.again(); expect(await f.back("all")).toEqual({ restored: [], ...all }); await f.write("a", "new"); await f.back("all"); expect(text("a")).toBe("old");
   });
+  it("between making a folder and writing that down: it stays and is named, and after that it goes", async () => {
+    await killed("killed.ts", [root, store, "1", "mkdir"], undefined); expect(picture(root)).toEqual(["folder n", "folder n/m"]); const lines = readFileSync(join(place(), "changes.jsonl"), "utf8"); expect(lines).not.toContain('"made"');
+    f.again(); const last = await f.back("all"); said("ended before it was written down:", JSON.stringify(last)); expect(last).toEqual({ restored: [], changed: [], failed: [], stay: ["n/m", "n"] }); expect(picture(root)).toEqual(["folder n", "folder n/m"]);
+    rmSync(join(root, "n"), { recursive: true }); mkdirSync(join(root, "d")); f.again(); await killed("killed.ts", [root, store, "1", "m-made"], undefined); expect(picture(root)).toEqual(["folder d", "folder d/n"]);
+    f.again(); expect((await f.back("all")).stay).toEqual([]); expect(picture(root)).toEqual(["folder d"]);
+  });
   it.each([["changes", "work", 150], ["putting back", "back", 400]])("at a random moment of %s: all goes back to the first state", async (_, kind, times) => {
-    let cut = 0, pending = 0, ended = 0;
+    let cut = 0, pending = 0, ended = 0, stays = 0;
     for (let i = 0; i < times; i++) {
       const home = join(base, `k${i}`), kept = join(base, `u${i}`), random = numbers(1000 + i); mkdirSync(home); fill(home, random); const before = picture(home);
       if (await killed("killed.ts", [home, kept, String(i), kind], Math.random() * (kind === "back" ? 45 : 400))) ended++;
@@ -224,9 +230,10 @@ describe.skipIf(windows)("a sudden end", () => {
       // Half a line, as a power cut can leave it.
       if (i % 3 === 0 && lines) appendFileSync(file, '{"entry":{"id":"x","at":1');
       const own = new Folder(home, kept); if (i % 2) await own.write("after", "x");
-      const done = await own.back("all"); expect({ i, ...done, restored: 0, now: picture(home) }).toEqual({ i, ...all, restored: 0, now: before }); rmSync(home, { recursive: true, force: true }); rmSync(kept, { recursive: true, force: true });
+      // A folder of which the end came before it was written down stays, and is named.
+      const done = await own.back("all"), extra = done.stay.map((path) => `folder ${path}`); if (extra.length) stays++; expect({ i, ...done, stay: [], restored: 0, now: picture(home).filter((line) => !extra.includes(line) || before.includes(line)) }).toEqual({ i, ...all, restored: 0, now: before }); rmSync(home, { recursive: true, force: true }); rmSync(kept, { recursive: true, force: true });
     }
-    said(`${times} kills during ${kind}: ${pending} in the middle of a change, ${cut} left half a line, ${ended} came too late`); if (kind === "work") expect(pending).toBeGreaterThan(0);
+    said(`${times} kills during ${kind}: ${pending} in the middle of a change, ${cut} left half a line, ${ended} came too late, ${stays} left a folder that was named`); if (kind === "work") expect(pending).toBeGreaterThan(0);
   }, 900_000);
   it("damaged lines are passed over, and what was kept is not lost", async () => {
     put("a", "one"); put("b", "b"); await f.write("a", "two"); appendFileSync(join(place(), "changes.jsonl"), 'garbage\n{"entry":{"id":5}}\n\u0000\u0000\n{"half'); f.again(); await f.write("b", "c"); f.again(); await f.back("all"); expect([text("a"), text("b")]).toEqual(["one", "b"]);

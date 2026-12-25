@@ -1,5 +1,5 @@
 import type { DiskUse, UpdateCheck } from "./upkeep.ts";
-import type { Purpose } from "@newharness/nethelper";
+import type { ConnectionRecord, Purpose } from "@newharness/nethelper";
 import type { Fetch } from "@newharness/runtime";
 import type { HostFunction, KeyAccess, MethodName, ParsedParams, Result, ServerSettings, User } from "@newharness/protocol";
 import type { SandboxStatus } from "../workspace/sandbox-status.ts";
@@ -45,6 +45,8 @@ export type Services = {
   sendWork: (space: UserSpace, conversationId: string) => void;
   workspaceExists: (space: UserSpace, id: string) => boolean;
   workspaceName: (space: UserSpace, id: string | null) => string; features: Set<string>;
+  /** Adds a line to the connection log for a connection that another computer made. */
+  logConnection: (entry: ConnectionRecord) => void;
   /** Writes what the connection log still has waiting. */
   writeLog: () => void;
   settings: () => ServerSettings; disk: DiskUse; updates: UpdateCheck; logLines: string[];

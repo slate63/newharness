@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { createReadStream, mkdirSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
 import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HeldFolder, type HolderCall, type HolderProblem, holderResults, ToHolder } from "@newharness/protocol/holder";
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
 import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
+import { type MirrorOf, Mirrors } from "./mirror.ts";
 import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
 import { FolderPlaces } from "./places.ts";
 import { Streams } from "./streams.ts";
@@ -38,7 +39,7 @@ type Question = Extract<FromHolder, { type: "asking" }>;
 type Link = { say: (message: FromHolder) => void; streams: Streams; close: () => void; welcomed: boolean; refused: boolean };
 /** `link` is the connection on which the server last asked for this call: only there its result is awaited. */
 type Running = {
-  folderId: string; n: number; stop: AbortController; link: Link | undefined; alone?: NodeJS.Timeout | undefined;
+  folderId: string; ownerId: string; n: number; stop: AbortController; link: Link | undefined; alone?: NodeJS.Timeout | undefined;
   question?: { asked: Question; answer: (given: { allow: boolean; feedback: string }) => void } | undefined;
 };
 
@@ -59,7 +60,7 @@ const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "
 /** Calls that wait for nobody, or a command could not be stopped while another one runs. */
 const atOnce: ReadonlySet<string> = new Set(["stop", "program.stop"] satisfies HolderCall["do"][]);
 /** What this version carries out. */
-const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background"] satisfies HolderCall["do"][]);
+const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear"] satisfies HolderCall["do"][]);
 
 /** What every version says of a call, also of one that this version does not know. */
 const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string() }) });
@@ -90,6 +91,11 @@ export class Holder {
   readonly #options: HolderOptions;
   readonly #ledgers: Ledgers;
   readonly #commands: Commands;
+  readonly #mirrors: Mirrors;
+  /** The calls that deleted a whole copy. Once the server has such a result, the numbers of that folder are forgotten too. */
+  readonly #cleared = new Map<string, number>();
+  /** Whose folder a result about a copy is for, until the server has that result. */
+  readonly #owners = new Map<string, string>();
   readonly #places = new Map<string, FolderPlaces>();
   readonly #running = new Map<string, Running>();
   #joining: HolderOptions["joining"];
@@ -103,6 +109,7 @@ export class Holder {
     this.#options = options;
     this.#joining = options.joining;
     this.#ledgers = new Ledgers(join(options.dataDir, "calls"));
+    this.#mirrors = new Mirrors(join(options.dataDir, "copies"));
     this.#commands = new Commands({
       engine: options.engine, wayOut: options.wayOut, folder: join(options.dataDir, "background"),
       ended: (folderId, handle, exitCode) => this.#say({ type: "ended", folderId, handle, exitCode }),
@@ -234,7 +241,7 @@ export class Holder {
         return undefined;
       case "call": if (link.welcomed) this.#call(message, message, link); return undefined;
       case "cancel": this.#running.get(keyOf(message.folderId, String(message.n)))?.stop.abort(new Problem("cancelled", words.cancelled)); return undefined;
-      case "ack": this.#ledgers.known(message.folderId)?.ack(message.n); return undefined;
+      case "ack": this.#acked(message.folderId, message.n); return undefined;
       case "answer": {
         const question = this.#running.get(keyOf(message.folderId, String(message.n)))?.question;
         if (question?.asked.answerable && question.asked.hash === message.hash) question.answer(message);
@@ -245,6 +252,17 @@ export class Holder {
       // For the desktop app.
       case "notice": return undefined;
     }
+  }
+  /** The server has a result, and has done with it what it wanted. */
+  #acked(folderId: string, n: number): void {
+    const owner = this.#owners.get(keyOf(folderId, String(n)));
+    this.#owners.delete(keyOf(folderId, String(n)));
+    if (owner !== undefined) this.#mirrors.acked({ ownerId: owner, folderId }, n);
+    if (this.#cleared.get(folderId) === n) {
+      this.#cleared.delete(folderId);
+      if (this.#ledgers.known(folderId)?.last === n) { this.#ledgers.forget(folderId); this.#places.delete(folderId); return; }
+    }
+    this.#ledgers.known(folderId)?.ack(n);
   }
   /** `call` is absent when this version cannot read it. */
   #call({ folderId, n, call: { do: name } }: z.infer<typeof AnyCall>, call: Call | undefined, link: Link): void {
@@ -270,7 +288,7 @@ export class Holder {
       this.#log(`A call could not be written down: ${(error as Error).message}`);
       return answer({ ok: false, value: null, problem: "unavailable", message: words.unwritten });
     }
-    const running: Running = { folderId, n, stop: new AbortController(), link };
+    const running: Running = { folderId, ownerId: call?.ownerId ?? "", n, stop: new AbortController(), link };
     this.#running.set(id, running);
     void this.#carry(running, name, call).then(({ outcome, whole }) => {
       let kept: Kept = outcome;
@@ -312,7 +330,15 @@ export class Holder {
     if (!own && this.#options.kind !== "runner") throw new Problem("not-found", "There is no such folder on this computer.");
     if (own?.held.paused) throw new Problem("paused", words.paused);
     if (own) await this.#ask(message, own.held, running);
-    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => [{ inside: "/workspace", host: own?.host ?? this.#copyOf(ownerId, folderId), writable: true }] };
+    const of: MirrorOf = { ownerId, folderId, conversationId };
+    const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true }] : this.#mirrors.roots(of)) };
+    // A folder of this computer is no copy of anything.
+    if (own && call.do.startsWith("mirror.")) throw new Problem("refused", "This folder lives on the computer, so there is no copy of it.");
+    if (call.do === "mirror.clear" && conversationId === null) {
+      // What still runs there works on files that are about to go.
+      for (const other of this.#running.values()) if (other !== running && other.folderId === folderId) other.stop.abort(new Problem("cancelled", words.cancelled));
+      await this.#commands.forget(folderId);
+    }
 
     if (atOnce.has(call.do)) return call.do === "stop" ? { value: await this.#commands.stop(folderId, call.handle) } : { value: null };
     let places = this.#places.get(folderId);
@@ -322,6 +348,17 @@ export class Holder {
       switch (call.do) {
         case "run": return await this.#showing(running, (onOutput) => this.#commands.run(place, n, call, { signal, onOutput }));
         case "start": return { value: await this.#commands.start(place, n, call) };
+        case "mirror.offer": return { value: await this.#mirrors.offer(of, call) };
+        case "mirror.objects": {
+          if (!running.link) throw new Problem("interrupted", "The connection was lost before the contents came.");
+          await this.#mirrors.objects(of, call.count, running.link.streams.receive(call.stream));
+          return { value: null };
+        }
+        case "mirror.result": this.#owners.set(keyOf(folderId, String(n)), ownerId); return { value: await this.#mirrors.result(of, n, call.from) };
+        case "mirror.clear":
+          await this.#mirrors.clear(of);
+          if (conversationId === null) this.#cleared.set(folderId, n);
+          return { value: null };
         case "background": return { value: this.#commands.background(folderId, call.handle) };
         default: throw new Problem("unknown", "This version does not know that kind of call.");
       }
@@ -348,13 +385,6 @@ export class Holder {
     if (!allow) throw new Problem("refused", feedback || "The person did not allow this command.");
   }
 
-  /** Where the copy of a folder is that lives on the server. Each person has one of their own. */
-  #copyOf(ownerId: string, folderId: string): string {
-    const host = join(this.#options.dataDir, "copies", keyOf(ownerId, folderId), "workspace");
-    mkdirSync(host, { recursive: true, mode: 0o700 });
-    return host;
-  }
-
   /** What a command prints is shown while it runs, in few messages. When there is more than fits, the last of it counts. */
   async #showing<T>(running: Running, work: (onOutput: (text: string) => void) => Promise<T>): Promise<T> {
     let waiting = "";
@@ -367,15 +397,24 @@ export class Holder {
     try { return await work((text) => { waiting = (waiting + text).slice(-mostShown); }); } finally { clearInterval(timer); }
   }
 
-  /** The stream of a long output is a new one each time, because it does not outlive a connection. */
+  /** The stream of a long output or of the contents of files is a new one each time, because it does not outlive a connection. */
   #answer(link: Link, folderId: string, n: number, { whole, ...outcome }: Kept): void {
     if (this.#link !== link) return;
-    const stream = whole === undefined ? undefined : link.streams.open();
+    const source = whole !== undefined ? createReadStream(whole) : bringsContents(outcome) ? this.#contentsOf(folderId, n) : undefined;
+    const stream = source && link.streams.open();
     try { link.say({ type: "result", folderId, n, ...outcome, ...(stream === undefined ? {} : { value: { ...(outcome.value as object), stream } }) }); } catch (error) {
       this.#log(`A result could not be sent: ${(error as Error).message}`);
       link.close();
       return;
     }
-    if (whole !== undefined && stream !== undefined) void link.streams.send(stream, createReadStream(whole));
+    if (source && stream !== undefined) void link.streams.send(stream, source);
+  }
+  #contentsOf(folderId: string, n: number): AsyncIterable<Uint8Array> {
+    const ownerId = this.#owners.get(keyOf(folderId, String(n)));
+    const contents = ownerId === undefined ? undefined : this.#mirrors.contentsOf({ ownerId, folderId }, n);
+    // The server asks from the start then.
+    return contents ?? (async function* (): AsyncGenerator<Uint8Array> { yield new Uint8Array(0); throw new Error("These contents are not known here any more."); })();
   }
 }
+/** Whether this is what a `mirror.result` gives. Nothing else says what was changed. */
+const bringsContents = ({ value }: Outcome): boolean => typeof value === "object" && value !== null && "changed" in value && "stream" in value;

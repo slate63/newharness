@@ -62,7 +62,7 @@ function ownPaths(place: EnginePlace, root: Root | undefined, files: readonly st
   return found;
 }
 /** What tells git in the sandbox whose name a commit carries. Nothing: the sandbox's own, which is the assistant's. */
-function authorOf(place: EnginePlace): Record<string, string> {
+export function authorOf(place: EnginePlace): Record<string, string> {
   const author = place.author?.();
   return author ? { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email } : {};
 }

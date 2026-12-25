@@ -226,7 +226,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [A safe address](docs/guide/address.md): four ways to https at home, who learns what, and what to do when a phone finds nothing.
 - [Research](docs/guide/research.md): starting it, the plan, reading the report, and what leaves the server.
 - [Work that starts by itself](docs/guide/starts.md): times, calls from other programs, feeds, repositories, mail and files, and what happens when nobody is there.
-- [Computers](docs/guide/computers.md): adding a second computer to the server. Commands do not run on it yet.
+- [Computers](docs/guide/computers.md): adding a second computer to the server, for the commands of agents.
 - [The web](docs/guide/web.md): searching, reading pages, a search server of your own, and what remains a risk.
 - [Privacy](docs/privacy.md): what can leave the server, and how to check it yourself.
 - [The HTTP API](docs/api.md): using the server from your own programs.

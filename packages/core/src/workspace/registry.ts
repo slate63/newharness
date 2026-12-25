@@ -7,6 +7,7 @@ import { rootOf } from "../online/root.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { Engines } from "./engines/engines.ts";
+import { runsElsewhere } from "./engines/at-work.ts";
 import { runsInSandbox, terminalInSandbox } from "./engines/sandbox.ts";
 import type { GitAuthor } from "./git/git-work.ts";
 import { noGuard, type ProtectedGuard } from "./protected.ts";
@@ -85,8 +86,8 @@ export class Workspaces {
   opened(conversationId: string): Workspace | undefined { return this.#open.get(conversationId); }
   /** Whether a command runs in the sandbox in this workspace now, in any conversation, or a terminal is open there. Either has the protected files mounted. */
   commandRuns(workspaceId: string): boolean { return runsInSandbox(workspaceId) || terminalInSandbox(workspaceId); }
-  /** The same without terminals, because one that only waits for its person is in nobody's way. */
-  commandWorks(workspaceId: string): boolean { return runsInSandbox(workspaceId); }
+  /** Whether a command works on its files now, here or on another computer. Without terminals, because one that only waits for its person is in nobody's way. */
+  commandWorks(workspaceId: string): boolean { return runsInSandbox(workspaceId) || runsElsewhere(workspaceId); }
   skillFolder(space: UserSpace, conversationId: string, name: string): string { return join(space.conversationFolder(conversationId), "skills", name); }
   async close(conversationId: string): Promise<void> {
     const workspace = this.#open.get(conversationId);

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, mkdirSync, openSync, readSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { sandboxSource } from "@newharness/core/workspace/engines/sandbox";
 import type { HolderCall, HolderProblem, HolderResult } from "@newharness/protocol/holder";
@@ -130,6 +131,13 @@ export class Commands {
       const { command, running, exitCode, startedAt, endedAt } = state;
       return [{ handle: name, command: command.slice(0, mostCommand), running, exitCode, startedAt, endedAt, ...(handle === undefined ? {} : { output: lastOf(join(entry.folder, `${entry.inner}.txt`), mostOutput) }) }];
     });
+  }
+
+  /** Ends all that runs in the background for a folder, and forgets what it printed. */
+  async forget(folderId: string): Promise<void> {
+    const own = [...(this.#background.get(folderId)?.values() ?? [])];
+    this.#background.delete(folderId);
+    await Promise.all(own.map(async ({ engine, folder }) => { await engine.close(); await rm(folder, { recursive: true, force: true }); }));
   }
 
   /** The connection was lost. Without a new one, what runs in the background is ended after a while. */

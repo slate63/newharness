@@ -24,17 +24,24 @@ const clean = () => { sh("docker rm -f newharness-runner; docker volume rm newha
 const starts = async (command: string): Promise<boolean> => { sh(command); await sleep(5000); const text = logs("newharness-runner"); const isUp = /Connected to/.test(text); console.log(`  ${isUp ? "connects" : `does not: ${text.trim().split("\n").at(-1)}`}`); return isUp; };
 const with_ = (command: string, options: string) => command.replace("docker run -d", `docker run -d ${options}`);
 const seccomp = pair.command.replace("--cap-add SYS_ADMIN", "--security-opt seccomp=unconfined");
-const file = pair.command.replace("--cap-add SYS_ADMIN", "--security-opt seccomp=apps/server/security/seccomp.json");
 console.log("== which options the image needs. None of the ones that fail uses the text up.");
 console.log("exactly as given, on this host with AppArmor"); const asGiven = await starts(pair.command); clean();
 console.log("as given, with apparmor=newharness"); if (!asGiven) { await starts(with_(pair.command, "--security-opt apparmor=newharness")); clean(); }
-sh("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0");
-console.log("as given, as on a host without AppArmor"); const given = await starts(with_(pair.command, "--security-opt apparmor=unconfined")); 
-if (!given) {
-  clean(); console.log("seccomp=unconfined in place of SYS_ADMIN, as on a host without AppArmor");
-  say(await starts(with_(seccomp, "--security-opt apparmor=unconfined")), "that one joins");
+const show = (what: string, command: string) => { const r = sh(command); console.log(`# ${what}: ${(r.stdout + r.stderr).trim().split("\n").slice(-4).join(" | ").slice(0, 700)} [${r.status}]`); };
+show("kernel", "uname -r; docker version -f '{{.Server.Version}}'; sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined kernel.unprivileged_userns_clone user.max_user_namespaces");
+show("profiles for bwrap and namespaces", "sudo aa-status 2>/dev/null | grep -E 'bwrap|userns|newharness|docker'");
+for (const value of [1, 0]) {
+  show(`set to ${value}`, `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=${value}`);
+  for (const armor of ["unconfined", "newharness"]) for (const rights of ["--security-opt seccomp=unconfined", "--security-opt seccomp=apps/server/security/seccomp.json", "--cap-add SYS_ADMIN", "--cap-add SYS_ADMIN --security-opt seccomp=unconfined", "--cap-add SYS_ADMIN --security-opt seccomp=apps/server/security/seccomp.json"]) {
+    const base = `docker run --rm --security-opt apparmor=${armor} ${rights}`;
+    show(`${value} ${armor} ${rights}: namespace as 10001`, `${base} -u 10001 --entrypoint unshare newharness-server -U true`);
+    show(`${value} ${armor} ${rights}: bwrap as 10001`, `${base} -u 10001 --entrypoint bwrap newharness-server --unshare-all --ro-bind / / --proc /proc true`);
+        show(`${value} ${armor} ${rights}: the runner's own check`, `docker rm -f probe >/dev/null 2>&1; docker run -d --name probe --security-opt apparmor=${armor} ${rights} -e NH_ROLE=runner -e NH_JOIN=${pair.text} --network none newharness-server >/dev/null; sleep 4; docker logs probe 2>&1 | tail -2; docker rm -fv probe >/dev/null`);
+  }
 }
-sh("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1");
+show("denied", "sudo dmesg | grep -i 'apparmor=\"DENIED\"' | tail -4");
+sh("sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1"); clean();
+console.log("seccomp=unconfined in place of SYS_ADMIN, with apparmor=newharness"); say(await starts(with_(seccomp, "--security-opt apparmor=newharness")), "that one joins");
 const [device] = await until("online", async () => { const l = await list(); return l[0]?.online ? l : undefined; }) as any;
 const words = /The words of this runner are: ([a-z ]+)\./.exec(logs("newharness-runner"))?.[1];
 say(device.online && device.mine && device.kind === "runner" && device.problem === "", "devices.list shows it online", device); say(words && device.keyWords === words, `with the six words of its log: ${words}`, device.keyWords); say(device.abilities.join() === "commands", "and with what it can do", device);

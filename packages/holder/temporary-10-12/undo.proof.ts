@@ -152,11 +152,11 @@ describe.skipIf(windows)("a sudden end", () => {
     const lines = readFileSync(join(place(), "changes.jsonl"), "utf8"); expect(lines).toContain(sha("old")); expect(readdirSync(join(place(), "kept"), { recursive: true }).some((name) => String(name).endsWith(sha("old").slice(2)))).toBe(true);
     f.again(); expect(await f.back("all")).toEqual({ restored: [], ...all }); await f.write("a", "new"); await f.back("all"); expect(text("a")).toBe("old");
   });
-  it.each([["changes", "work", 150], ["putting back", "back", 100]])("at a random moment of %s: all goes back to the first state", async (_, kind, times) => {
+  it.each([["changes", "work", 150], ["putting back", "back", 400]])("at a random moment of %s: all goes back to the first state", async (_, kind, times) => {
     let cut = 0, pending = 0, ended = 0;
     for (let i = 0; i < times; i++) {
       const home = join(base, `k${i}`), kept = join(base, `u${i}`), random = numbers(1000 + i); mkdirSync(home); fill(home, random); const before = picture(home);
-      if (await killed("killed.ts", [home, kept, String(i), kind], Math.random() * (kind === "back" ? 60 : 400))) ended++;
+      if (await killed("killed.ts", [home, kept, String(i), kind], Math.random() * (kind === "back" ? 45 : 400))) ended++;
       const file = join(kept, sha("f1"), "changes.jsonl"), lines = existsSync(file) ? readFileSync(file, "utf8") : "";
       if (lines && !lines.endsWith("\n")) cut++; const begun = lines.match(/^\{"entry"/gm)?.length ?? 0, over = lines.match(/^\{"(done|failed)"/gm)?.length ?? 0; if (begun > over) pending++;
       if (temporaries(home)) said(`${temporaries(home)} unfinished file left`);

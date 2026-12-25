@@ -14,6 +14,8 @@ import type { TerminalSource } from "./terminals.ts";
 
 /** How often what a terminal changed is taken while a program goes on in it. */
 const roundEvery = 30_000;
+/** After a line was entered. A program that is over sooner than this is never seen to run. */
+const lineTakes = 2000;
 /** For the last words of a terminal, and once more for what it changed last. */
 const closeWithin = 5000;
 /** What was typed and has not arrived there. More than this is dropped. */
@@ -57,6 +59,7 @@ class RunnerTerminal implements TerminalSource, Screen {
   readonly #typed = new Unheard();
   #watch: PortWatch | undefined;
   #clock: NodeJS.Timeout | undefined;
+  #entered: NodeJS.Timeout | undefined;
   /** The number of the call that opened it. */
   #n = 0;
   #line: { tell: (frame: TerminalFrame) => void; isLive: boolean } | undefined;
@@ -199,6 +202,7 @@ class RunnerTerminal implements TerminalSource, Screen {
     if (this.#stop.signal.aborted) return;
     const { copy } = this.#parts;
     clearInterval(this.#clock);
+    clearTimeout(this.#entered);
     this.#watch?.end();
     this.#stop.abort(new HolderError("cancelled", "This terminal has ended."));
     if (takes) {
@@ -220,6 +224,7 @@ class RunnerTerminal implements TerminalSource, Screen {
     if (this.#isOver || this.#typed.size + bytes.length > mostTyped) return;
     this.#typed.add(bytes);
     if (this.#line?.isLive) this.#line.tell({ kind: "data", bytes });
+    if (!this.#isBusy && bytes.includes(13)) this.#entered ??= setTimeout(() => { this.#entered = undefined; if (!this.#isBusy) this.#goRound(); }, lineTakes).unref();
   }
   resize(cols: number, rows: number): void { this.#size = { cols, rows }; this.#line?.tell({ kind: "size", cols, rows }); }
   /** What is not read is not said to have come, so the program there waits too. */

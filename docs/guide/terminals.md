@@ -42,7 +42,7 @@ There are no programs that draw on the screen, nothing goes on in the background
 
 When the commands of a workspace run on [another computer](computers.md), its terminals open there too, with everything a terminal can do. The files stay on the server, and the terminal works on a copy.
 
-- What you change comes back when a program ends, such as an editor, every 30 seconds while one goes on, and when the terminal ends. What changed on the server is brought at the same moments.
+- What you change comes back a moment after a command or an editor has ended, every 30 seconds while one goes on, and when the terminal ends. What changed on the server is brought at the same moments.
 - When both sides changed a file, the one on the server stays. The terminal names it.
 - A new settings file of another tool is taken away at the next of these moments, not only when the terminal ends, and it is not kept in the history.
 - What git ignores, such as `node_modules`, and `/tmp` stay on that computer.

@@ -358,6 +358,7 @@ export class Holder {
       const { handle, port } = call;
       const socket = await this.#ports.open(ownerId, port, signal, () => (conversationId === null ? this.#terminals : this.#commands).openPort(place, handle, port));
       this.#live.set(id, (streams, stream) => { this.#live.delete(id); this.#ports.join(socket, streams, stream); return true; });
+      socket.once("close", () => this.#live.delete(id));
       return { value: { stream: 0 } };
     }
     const joinTerminal = (terminal: string) => { this.#live.set(id, (streams, stream) => this.#terminals.attach(place, terminal, streams, stream)); return { value: { stream: 0 } }; };

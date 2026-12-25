@@ -257,8 +257,8 @@ export class WorkspaceManager {
   }
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
   #touched(id: string): void { this.#gitStates.changed(id); this.#changes.changed(id); }
-  /** What changed in a copy is measured from another state now. */
-  recount(id: string): void { this.#changes.changed(id); }
+  /** What changed in a copy is measured from another state now. The old number says nothing any more, so it is counted at once. */
+  recount(id: string): void { this.#changes.forget(id); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }
 
   /** With an `id`, its folder is there already. */

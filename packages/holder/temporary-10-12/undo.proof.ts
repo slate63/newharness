@@ -82,7 +82,7 @@ describe.skipIf(windows)("putting back", () => {
     put("a", "mine"); put("made/y", "mine"); put("moved", "mine too"); put("c", "mine again");
     const first = await f.back("all");
     expect(first.restored).toEqual(expect.arrayContaining(["b", "made/x"])); expect(first.stay).toEqual(["made"]); expect(first.failed).toEqual([]);
-    expect(first.changed.map(({ path }) => path).sort()).toEqual(["a", "c", "m", "moved"]); expect(first.changed.filter(({ why }) => why !== undefined).map(({ path }) => path)).toEqual(["m"]); expect([text("a"), text("moved"), text("c"), text("made/y")]).toEqual(["mine", "mine too", "mine again", "mine"]); expect(existsSync(join(root, "m"))).toBe(false);
+    expect(first.changed.map(({ path }) => path).sort()).toEqual(["a", "c", "m", "moved"]); expect(first.changed.filter(({ why }) => why !== undefined).map(({ path }) => path)).toEqual(["m"]); expect(first.changed.find(({ path }) => path === "m")?.why).toContain("moved"); expect([text("a"), text("moved"), text("c"), text("made/y")]).toEqual(["mine", "mine too", "mine again", "mine"]); expect(existsSync(join(root, "m"))).toBe(false);
     const yes = first.changed.find(({ path }) => path === "a")?.yes as string;
     put("a", "mine, later"); const stale = await f.back("all", [yes, "1", "true", ""]); expect(text("a")).toBe("mine, later"); expect(stale.changed.length).toBe(4);
     const now = stale.changed.find(({ path }) => path === "a")?.yes as string; const forced = await f.back({ path: "a" }, [now]);

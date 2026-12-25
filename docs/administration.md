@@ -18,6 +18,7 @@ For the person who runs the server. All `docker compose` commands here are run i
 - [Diagnostics and logs](#diagnostics-and-logs)
 - [Disk encryption](#disk-encryption)
 - [The command sandbox](#the-command-sandbox)
+- [A runner](#a-runner)
 - [Publishing the image](#publishing-the-image)
 
 ## Install
@@ -126,7 +127,7 @@ With `compose.proxy.yaml` there are also:
 | `NH_HTTP_PORT`, `NH_HTTPS_PORT` | The ports opened on this machine | `80`, `443` |
 | `NH_TLS` | One line for the proxy's configuration. `tls internal` makes a certificate of its own, which browsers warn about, so it is for tests | none |
 
-The image reads a few more that the Compose file sets or that suit only a different setup: `NH_ROLE` (`core`, `network`, or both when unset), `NH_BIND`, `NH_DATA_DIR`, `NH_DATABASE_DIR`, `NH_POSTGRES_PROGRAMS`, `NH_WORKSPACES_DIR` and `NH_RUN_DIR`.
+The image reads a few more that the Compose file sets or that suit only a different setup: `NH_ROLE` (`core`, `network`, or both when unset; `runner` makes it [something else](#a-runner)), `NH_BIND`, `NH_DATA_DIR`, `NH_DATABASE_DIR`, `NH_POSTGRES_PROGRAMS`, `NH_WORKSPACES_DIR` and `NH_RUN_DIR`.
 
 ## The database
 
@@ -598,6 +599,33 @@ Each command gets a process of its own that has no permission to open files, to 
 - **Switch it off** under **Server settings**, **Commands**. Commands are then refused. The git buttons of workspaces keep working. Conversations that have begun are told that it is switched off.
 - **Memory.** A command may take up to 1.5 GB, and half of that on a server with 2 GB or less. Two commands run at the same time on the whole server, or one where there are four processor cores or fewer. Others wait for up to a minute.
 - **It tries itself out** when the server starts. If that fails, the log says `Built-in shell: not available` with the reason, and commands are refused.
+
+## A runner
+
+A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
+
+It is started with `NH_ROLE=runner` and a join text, which works once:
+
+```bash
+docker run -d --name newharness-runner --restart unless-stopped --cap-add SYS_ADMIN -v newharness-runner:/data -e NH_ROLE=runner -e NH_JOIN=<text> <image>
+```
+
+`--cap-add SYS_ADMIN` only makes Docker let the sandbox start. The runner gives the right itself up before it does anything else. `compose.runner.yaml` does without it, and lets through only the system calls that the sandbox needs. Use that file on a host with AppArmor, because Docker's usual profile stops the sandbox there: load the profile [as for the server](#apparmor-ubuntu-debian-and-others), and take the `#` away in front of its line in the file.
+
+| Variable | Meaning | Usual value |
+|---|---|---|
+| `NH_JOIN` | The join text. Needed at the first start only; it does no harm later | none |
+| `NH_RUNNER_NAME` | The name people see | the name of the container |
+| `NH_RUNNER_PRIVATE` | Private addresses that commands may reach, each as `nas.lan` or `nas.lan:5432`, separated by commas | none |
+
+- **Its key** is made when it is added and stays in the volume, in `/data/runner/identity.json`. Whoever has this file can pass for the runner. The server proves its own key as well, and the runner sends nothing to a server with another one. All that the two say to each other is encrypted, also over plain HTTP.
+- **What it reaches.** Its own network helper is its only way out. That opens the server's address for this connection alone, and for a command the hosts it was allowed. It refuses private addresses whatever the server says, unless they are in `NH_RUNNER_PRIVATE`.
+- **Without a working sandbox** it does not connect. The log then says `This computer cannot confine commands:` and the reason.
+- **No command runs twice.** The runner writes each call down before it begins. If it is stopped in the middle, it says afterwards that the result is unknown.
+- **Without a connection** it tries again after 1, 2, 4, 8 and 16 seconds, and then every 30. A command that runs goes on for 60 seconds, and one in the background for 10 minutes.
+- **`docker ps` calls it healthy** while it is connected.
+- **When the join text is refused** the log says so. The container keeps running and tries nothing more, so that it does not count as somebody who guesses. Remove it, and start it with a new text.
+- **Whoever runs that computer** can read the files that commands use there. To take the runner away, remove the container and its volume.
 
 ## Publishing the image
 

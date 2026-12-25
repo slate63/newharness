@@ -11,6 +11,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/documents/package.json packages/documents/
 COPY packages/engine/package.json packages/engine/
+COPY packages/holder/package.json packages/holder/
 COPY packages/nethelper/package.json packages/nethelper/
 COPY packages/protocol/package.json packages/protocol/
 COPY packages/runtime/package.json packages/runtime/
@@ -73,5 +74,6 @@ ENV NODE_ENV=production
 VOLUME ["/data", "/database", "/workspaces"]
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s \
-  CMD [ "$(id -u)" != 0 ] || as="setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs"; $as curl -fsSk http://127.0.0.1:${NH_PORT:-8080}/health || $as curl -fsSk https://127.0.0.1:${NH_PORT:-8080}/health
+  CMD if [ "$NH_ROLE" = runner ]; then test -n "$(find /run/newharness/holder-ok -mmin -1 2>/dev/null)"; exit; fi; \
+  [ "$(id -u)" != 0 ] || as="setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs"; $as curl -fsSk http://127.0.0.1:${NH_PORT:-8080}/health || $as curl -fsSk https://127.0.0.1:${NH_PORT:-8080}/health
 ENTRYPOINT ["/usr/local/lib/newharness/launch"]

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
-  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createHomeIngress, createIngressServer, decide, type EgressPolicy, isPrivateAddress, hostMatches,
+  checkPublicAddress, isHomeHost, clientAddress, type ConnectionRecord, createDialer, createEgressServer, createHomeIngress, createIngressServer, decide, type EgressPolicy, isPrivateAddress, hostMatches, type Purpose, runnerPolicy,
 } from "./index.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "nh-"));
@@ -64,6 +64,23 @@ describe("decide", () => {
     const offline = { ...policy, offline: true };
     expect(ask("model", "mac", 8080, ["192.168.5.2"], offline)).toBe(true);
     expect(ask("model", "api.example", 443, ["1.1.1.1"], offline)).toBe(false);
+  });
+});
+
+describe("a runner", () => {
+  it("reaches its server for that purpose alone, and no private address that is not listed there", () => {
+    const asked = { offline: true, allowedPrivate: ["10.0.0.9", "nas.lan"], privateFor: { sandbox: ["nas.lan"] }, hosts: { server: ["evil.example"], model: ["api.example"], sandbox: ["nas.lan", "db.lan", "a.example"] } } satisfies EgressPolicy;
+    const policy = runnerPolicy({ address: "http://nas.lan:8080", allowedPrivate: ["db.lan:5432"] }, asked);
+    const ask = (purpose: Purpose, host: string, port: number, address: string) => decide(policy, { purpose, host, port, user: "" }, [address]).allowed;
+    expect(ask("server", "nas.lan", 8080, "192.168.1.5")).toBe(true);
+    expect(ask("server", "nas.lan", 22, "192.168.1.5")).toBe(false);
+    expect(ask("server", "evil.example", 443, "1.1.1.1")).toBe(false);
+    expect(ask("sandbox", "nas.lan", 8080, "192.168.1.5")).toBe(false);
+    expect(ask("sandbox", "db.lan", 5432, "192.168.1.6")).toBe(true);
+    expect(ask("sandbox", "db.lan", 22, "192.168.1.6")).toBe(false);
+    expect(ask("sandbox", "a.example", 443, "1.1.1.1")).toBe(true);
+    expect(ask("sandbox", "a.example", 443, "10.0.0.9")).toBe(false);
+    expect(ask("model", "api.example", 443, "1.1.1.1")).toBe(false);
   });
 });
 

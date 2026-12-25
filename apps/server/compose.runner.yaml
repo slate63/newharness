@@ -1,0 +1,32 @@
+# A runner: this computer carries out commands for a NewHarness server elsewhere, in its own sandbox. It listens nowhere.
+#
+#   NH_JOIN=<text> docker compose -f compose.runner.yaml up -d
+#
+# The text comes from the server: Settings, Computers, "Add a runner". It is needed once. This file grants less than the one command shown
+# there: no extra right, only the system calls that the sandbox needs. More in "A runner" in docs/administration.md.
+name: newharness-runner
+services:
+  runner:
+    image: ${NH_IMAGE:-newharness-server}
+    restart: unless-stopped
+    user: ${NH_USER:-10001:10001}
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777", "/run/newharness:mode=1777"]
+    pids_limit: 2048
+    environment:
+      NH_ROLE: runner
+      NH_JOIN: ${NH_JOIN:-}
+      # The name people see. Without one it is the container's own.
+      NH_RUNNER_NAME: ${NH_RUNNER_NAME:-}
+      # Private addresses that commands may reach, such as nas.lan:5432, separated by commas. The server cannot change this list.
+      NH_RUNNER_PRIVATE: ${NH_RUNNER_PRIVATE:-}
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./security/seccomp.json
+      # On a host with AppArmor (Ubuntu, Debian), load the profile as docs/administration.md says, and take the # away here.
+      # - apparmor:newharness
+    volumes:
+      - ${NH_DATA_FOLDER:-data}:/data
+volumes:
+  data:

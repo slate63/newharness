@@ -1,0 +1,9 @@
+{
+  "name": "@newharness/holder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts", "./pairing": "./src/pairing.ts" },
+  "dependencies": { "@newharness/core": "workspace:*", "@newharness/nethelper": "workspace:*", "@newharness/protocol": "workspace:*", "@newharness/sandbox": "workspace:*", "zod": "^4.6.7" }
+}

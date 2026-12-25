@@ -355,7 +355,7 @@ describe("a helper or a skill that somebody offers", () => {
     const skill = await ben.http("POST", "/api/skill?name=SKILL.md", "---\nname: tidy\ndescription: Tidies\n---\nTidy up.");
     const installed = await ben.confirmed("skills.install", { stagingId: (JSON.parse(skill.body) as { stagingId: string }).stagingId });
     const { id: offered, hash } = await ben.call("offers.save", { kind: "skill", id: installed.id, forAll: false });
-    await expect(ada.call("offers.add", { id: offered, hash })).rejects.toMatchObject({ code: "password-needed" });
+    await expect(ada.call("offers.add", { id: offered, hash })).rejects.toMatchObject({ code: "password-required" });
     await ada.confirmed("offers.add", { id: offered, hash });
     expect((await ada.call("skills.list", {})).find(({ name }) => name === "tidy")).toMatchObject({ source: "user", offer: { newer: false } });
   });

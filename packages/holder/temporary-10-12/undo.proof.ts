@@ -85,6 +85,12 @@ describe.skipIf(windows)("putting back", () => {
     const rest = await f.back("all"); const last = await f.back("all", rest.changed.map(({ yes: each }) => each)); expect(last.changed).toEqual([]); expect([text("c"), text("m")]).toEqual(["c", "m"]);
     said("left", JSON.stringify(first.changed.map(({ path }) => path)));
   });
+  it("putting back one's own putting back stays one's own, and theirs stays theirs", async () => {
+    put("a", "one"); await f.write("a", "two", { id: "w1" }); await f.write("a", "three", { id: "w2" }); put("a", "mine");
+    const [{ yes }] = (await f.back({ call: "w2" })).changed as [{ yes: string }]; await f.back({ call: "w2" }, [yes]); expect(text("a")).toBe("two"); const p = canPutBack(store, "f1").calls.at(-1) as string;
+    await f.back({ call: p }); expect(text("a")).toBe("mine"); f.again(); expect((await f.back("all")).changed.length).toBe(1); expect(text("a")).toBe("mine");
+    const q = canPutBack(store, "f1").calls.at(-1) as string; await f.back({ call: q }); expect(text("a")).toBe("two"); expect((await f.back("all")).changed).toEqual([]); expect(text("a")).toBe("one");
+  });
   it("what stands in the way is never touched, also with a yes", async () => {
     mkdirSync(join(base, "outside")); writeFileSync(join(base, "outside", "f"), "outside"); put("a", "a"); put("d/f", "f"); await f.write("a", "2"); await f.write("d/f", "2");
     rmSync(join(root, "a")); symlinkSync(join(base, "outside", "f"), join(root, "a")); renameSync(join(root, "d"), join(root, "was")); symlinkSync(join(base, "outside"), join(root, "d"));
@@ -99,7 +105,7 @@ describe.skipIf(windows)("when the old content cannot be kept, nothing changes",
     truncateSync(((path) => { writeFileSync(path, ""); return path; })(join(root, "big")), 64 * 1024 * 1024 + 1); put("none", "x"); const old = f.hash("none") as string; chmodSync(join(root, "none"), 0);
     const before = lstatSync(join(root, "big")).mtimeMs, base64 = f.hash("big") as string;
     for (const call of [{ do: "writeText", path: "/workspace/big", text: "x", base: base64 }, { do: "remove", path: "/workspace/big", base: base64 }] as HolderCall[]) { const error = await f.does(call).catch((each: unknown) => each); said((error as Error).message); expect(error).toMatchObject({ problem: "refused" }); }
-    for (const call of [{ do: "writeText", path: "/workspace/none", text: "x", base: old }, { do: "remove", path: "/workspace/none", base: old }] as HolderCall[]) { const error = await f.does(call).catch((each: unknown) => each); said((error as Error).message); expect(error).toMatchObject({ problem: "refused" }); }
+    for (const call of [{ do: "writeText", path: "/workspace/none", text: "x", base: old }, { do: "remove", path: "/workspace/none", base: old }] as HolderCall[]) { const error = await f.does(call).catch((each: unknown) => each); said((error as Error).message); expect(error).toMatchObject({ fileCode: "EACCES" }); }
     expect(lstatSync(join(root, "big")).mtimeMs).toBe(before); expect(existsSync(join(root, "none"))).toBe(true); expect(canPutBack(store, "f1").all).toBe(false);
     await f.move("big", "big2"); expect((await f.back("all")).restored.sort()).toEqual(["big", "big2"]);
   });

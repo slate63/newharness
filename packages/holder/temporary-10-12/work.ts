@@ -35,7 +35,7 @@ export class Folder {
     return carryOut(call, this.own, { signal, undo: this.undo, by: { call: id, ownerId: who, conversationId: conversation }, ...more });
   }
   back(what: What, force: string[] = []) { return putBackHere(this.own, this.undo, what, { call: `p${++this.count}`, force, signal }); }
-  hash(path: string): string | null { return existsSync(join(this.root, path)) ? sha(readFileSync(join(this.root, path))) : null; }
+  hash(path: string): string | null { return existsSync(join(this.root, path)) && !lstatSync(join(this.root, path)).isDirectory() ? sha(readFileSync(join(this.root, path))) : null; }
   write(path: string, text: string, more = {}) { return this.does({ do: "writeText", path: `/workspace/${path}`, text, base: this.hash(path) }, more); }
   remove(path: string, more = {}) { return this.does({ do: "remove", path: `/workspace/${path}`, base: this.hash(path) as string }, more); }
   move(path: string, to: string, more = {}) { return this.does({ do: "move", path: `/workspace/${path}`, to: `/workspace/${to}`, base: this.hash(path) as string }, more); }
@@ -50,6 +50,6 @@ export class Folder {
       else if (kind === "folder") await this.does({ do: "makeFolder", path: `/workspace/${pick(names)}` }, more);
       else { const path = pick(files); if (!path) return "none"; if (kind === "remove") await this.remove(path, more); else await this.move(path, pick(names), more); }
       return kind;
-    } catch (error) { const { problem, message } = error as { problem?: string; message: string }; if (!problem) throw error; return `refused: ${message.replaceAll(/\S*\/\S*|^\S+/g, "…")}`; }
+    } catch (error) { const { problem, message, fileCode } = error as { problem?: string; fileCode?: string; message: string }; if (!problem && !fileCode) throw error; return `refused: ${message.replaceAll(/\S*\/\S*|^\S+/g, "…")}`; }
   }
 }

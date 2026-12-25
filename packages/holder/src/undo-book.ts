@@ -196,7 +196,7 @@ export class UndoBook {
   /** What the person put back in between is no change by somebody else. */
   #selectionOf(entries: readonly Entry[], cut: ReadonlySet<string>): Selection {
     const taken = new Set(entries.map(({ id }) => id));
-    return selectionOf(this.#entries.flatMap((entry) => (taken.has(entry.id) ? [{ entry, taken: true }] : entry.who === null && !entry.theirs ? [{ entry, taken: false }] : [])), cut);
+    return selectionOf(this.#entries.flatMap((entry): { entry: Entry; taken: boolean }[] => (taken.has(entry.id) ? [{ entry, taken: true }] : entry.who === null && !entry.theirs ? [{ entry, taken: false }] : [])), cut);
   }
 }
 /** In the order in which they were made. Those that are not `taken` only tell how a file got from one state to the next. */
@@ -233,9 +233,11 @@ function selectionOf(list: readonly { entry: Entry; taken: boolean }[], cut: Rea
     for (const { path } of its) for (const id of ids.get(path) ?? []) paths.set(id, [...(paths.get(id) ?? []), path]);
     return { nets: its, undone: [...paths].map(([id, each]) => ({ id, paths: each })) };
   });
-  const isFolder = ({ nets: its }: Group) => its.every(({ to, from }) => !isFile(to) && !isFile(from));
-  // A name that was only something in between, such as a file that was made and removed again, is no folder.
-  const wasFile = new Set(entries.flatMap(({ changes }) => changes.filter(({ before, after }) => isFile(before) || isFile(after)).map(({ path }) => path)));
-  const onlyMade = (group: Group) => isFolder(group) && group.nets.every(({ path }) => !wasFile.has(path));
-  return { groups: all.filter((group) => !onlyMade(group)), folders: all.filter(onlyMade), cut };
+  // A folder that was only made goes last, when all is out of it, also where a file had its name in between.
+  const onlyMade = ({ to, from }: Net) => (to === null && from === "folder") || (to === "folder" && from === null);
+  const part = ({ nets: its, undone }: Group, isIn: (net: Net) => boolean): Group[] => {
+    const own = its.filter(isIn), paths = new Set(own.map(({ path }) => path));
+    return own.length ? [{ nets: own, undone: undone.map(({ id, paths: each }) => ({ id, paths: each.filter((path) => paths.has(path)) })).filter((each) => each.paths.length > 0) }] : [];
+  };
+  return { groups: all.flatMap((group) => part(group, (net) => !onlyMade(net))), folders: all.flatMap(({ nets: its, undone }) => its.flatMap((net) => part({ nets: [net], undone }, onlyMade))), cut };
 }

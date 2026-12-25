@@ -68,7 +68,7 @@ export class Calls {
   get online(): boolean { return this.#line !== undefined || this.#away !== undefined; }
 
   /** Whether there is a connection at this moment. */
-  get connected(): boolean { return this.#line !== undefined; }
+  get isConnected(): boolean { return this.#line !== undefined; }
 
   async call<Call extends HolderCall>(folderId: string, ownerId: string, call: Call, { mode, conversationId = null, jobId = null, signal, onOutput, onAnswer }: CallOptions): Promise<HolderResult<Call["do"]>> {
     signal?.throwIfAborted();

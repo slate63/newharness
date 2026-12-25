@@ -95,7 +95,7 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
     // Neither does his own MCP server run there.
     server.core.services.features.add("personal-connectors");
     const program = await bob.confirmed("connectors.save", { name: "Mine", scope: "personal", transport: { type: "program", command: "node", args: ["x.js"], environment: {}, secretEnvironment: [] } });
-    await expect(bob.call("connectors.runOn", { id: program.id, device: made.device })).rejects.toMatchObject({ code: "not-found" });
+    await expect(bob.call("connectors.runOn", { id: program.id, device: made.device ?? "" })).rejects.toMatchObject({ code: "not-found" });
     expect((await bob.call("connectors.list", {})).find((each) => each.id === program.id)?.runsOn).toBe("server");
     // The same with an API key of Bob's.
     const { key } = await bob.confirmed("apiKeys.create", { name: "k", access: "change" });

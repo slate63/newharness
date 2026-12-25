@@ -99,7 +99,7 @@ describe("a program on another computer", () => {
     const { server, client } = await start();
     const { id: user } = (await client.call("server.info", {})).user;
     const { db } = server.core.services;
-    for (const [id, abilities] of [["desk", "[\"commands\",\"programs\"]"], ["old", "[\"commands\"]"]]) db.run("INSERT INTO devices (id, user_id, kind, name, public_key, platform, app_version, abilities, created_at, last_seen_at) VALUES (?, ?, 'runner', ?, ?, '', '', ?, '', '')", id, user, id, id, abilities);
+    for (const [id, abilities] of [["desk", "[\"commands\",\"programs\"]"], ["old", "[\"commands\"]"]] as const) db.run("INSERT INTO devices (id, user_id, kind, name, public_key, platform, app_version, abilities, created_at, last_seen_at) VALUES (?, ?, 'runner', ?, ?, '', '', ?, '', '')", id, user, id, id, abilities);
     const saved = await client.confirmed("connectors.save", { name: "P", scope: "personal", transport: { type: "program", command: "node", args: ["x.js"], environment: {}, secretEnvironment: ["API_KEY"] }, values: { API_KEY: "very-secret-value" } });
     const now = async () => (await client.call("connectors.list", {})).find((each) => each.id === saved.id);
     await client.confirmed("connectors.enable", { id: saved.id, enabled: true });

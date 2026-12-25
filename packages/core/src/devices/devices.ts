@@ -140,7 +140,7 @@ export class Devices {
     const calls = this.#callsOf(deviceId);
     return {
       id: deviceId, name, abilities: JSON.parse(String(row.abilities)) as Ability[],
-      get online() { return calls.online; }, get connected() { return calls.connected; },
+      get online() { return calls.online; }, get connected() { return calls.isConnected; },
       call: async (folderId, ownerId, call, options) => {
         if (this.#leaving.has(deviceId) || !this.#usable(ownerId, deviceId)) throw new HolderError("unavailable", `${name} cannot be used any more, so this did not run.`);
         return calls.call(folderId, ownerId, call, options);

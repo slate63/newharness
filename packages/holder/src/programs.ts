@@ -11,6 +11,7 @@ export type ProgramEngine = { start: typeof startProgram; install: typeof instal
 /** Whose program it is, and where all that belongs to it lies. */
 export type ProgramPlace = { folderId: string; folder: string };
 type Call<Do extends HolderCall["do"]> = Extract<HolderCall, { do: Do }>;
+type Options = { engine: ProgramEngine; wayOut?: WayOut | undefined; ended: (folderId: string, handle: string, exitCode: number | null) => void };
 type Running = { child: ChildProcess; over: Promise<void> };
 type Installed = { from: string; name: string; program: string; version: string };
 
@@ -24,11 +25,11 @@ const shownLines = 40, mostShown = 3000;
  * connection that asked for it, so it ends with that connection. What it is given in its environment is kept nowhere: it comes with each start.
  */
 export class Programs {
-  readonly #options: { engine: ProgramEngine; wayOut?: WayOut | undefined; ended: (folderId: string, handle: string, exitCode: number | null) => void };
+  readonly #options: Options;
   readonly #running = new Map<string, Running>();
   /** Of the last program of each folder, also when it has ended: on which connection it spoke, and the number of its first stream. */
   readonly #last = new Map<string, { streams: Streams; input: number }>();
-  constructor(options: Programs["#options"]) { this.#options = options; }
+  constructor(options: Options) { this.#options = options; }
 
   static folders({ folder }: Pick<ProgramPlace, "folder">): ProgramFolders {
     const bundle = join(folder, "bundle");

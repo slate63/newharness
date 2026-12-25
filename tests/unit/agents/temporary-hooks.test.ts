@@ -126,7 +126,7 @@ describe("refusals", () => {
     await h.go(id, (request) => {
       const steps = stepsOf(request);
       if (steps === 1) hooksOf(h.services).save(h.space, { hook: draft({ point: "before-tool", name: "R", tools: ["write"], action: { kind: "refuse", reason: "No." } }) });
-      return steps === 2 ? { text: "Done." } : { calls: [{ name: "write", args: { path: `f${steps}`, text: "x" } }] };
+      return steps === 2 ? { text: "Done." } : { calls: [{ name: "write", args: { path: `f${steps}`, content: "x" } }] };
     });
     expect(h.results(id).map(({ ok }) => ok)).toEqual([true, false]);
     expect(h.requests[2]?.messages.slice(0, 3)).toEqual(h.requests[0]?.messages.slice(0, 3));

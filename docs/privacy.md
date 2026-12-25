@@ -23,23 +23,30 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 - **Help with setup.** With the built-in MCP server the assistant can look up your settings, model connections, MCP servers and the names of your work, and for an administrator the server's settings. What it looks up becomes part of the conversation, so the model you use receives it. Passwords and keys are never included. You can switch it off.
 - **Devices for notifications.** For each: its name, its kind and host, what it may tell, and when it last worked. Its full address, topic, token, header and keys are kept encrypted. For a device that is told by e-mail, which of your mail accounts it uses. A notification waits on the server until it is sent, with no more words than you chose for the device. What waits for a device goes away with it.
 - **Computers you add.** For each: its name, its kind and version, what it can run, its public key, and when it was last connected. Nobody else sees it unless an administrator opens their own to everyone here. They are removed when all your sessions are ended.
+- **Tokens for git hosts.** Kept encrypted, sent only to the host they belong to, and never shown again. The assistant does not get them.
+- **Work that starts by itself.** For each start its last 100 runs, and for 30 days what started a run, such as the text of a mail or a call. Only you see it.
+- **Reviews.** What a review of changed files found, for 90 days and at most 100 reviews.
 - **Logs.** The audit log records sign-ins, administrator actions, and devices for notifications that were added or removed, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
 
 You can export your data and delete it under **Storage**. What you delete is gone from the server at once. As in most databases, traces can stay in the database's own files and logs until that space is used again. Deleting does not reach backups the administrator made, or copies kept by a model program or another service you connected.
 
 ## What can leave the server
 
-These are all the routes. Each is off until the person named turns it on. All of them go through one part of the server, the network helper, and appear in the connection log.
+These are all the routes. Each is off until the person named turns it on. All of them go through one part of the server, the network helper, and appear in the connection log, except where the table says so. A [runner](guide/computers.md) has a network helper of its own, and its connections appear in the log too.
 
 | Route | Turned on by | Who sees what |
 |---|---|---|
-| A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files |
-| Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the address of your NewHarness server and the package name |
+| A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files. A model for listening receives what you say, one for speaking the text it reads aloud |
+| Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the package name and the address of your NewHarness server, or of the runner if it is installed there |
 | An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
 | A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools, and each file you agree to hand over |
 | The mail, calendar, contact and file servers of an account | The person whose account it is, by adding it, switching it on and agreeing to its servers and ports | Those servers see your user name and password, the address of your NewHarness server, and what is read, changed or sent there |
 | A host a command may reach | A person, for one workspace, from the administrator's list | That host sees whatever the command sends |
 | Cloning, fetching, pulling or pushing a repository | A person entering its address and starting the action | That git host, including your token if you gave one or saved one for this host |
+| Looking at, opening, answering and merging pull requests, and posting a review | A person opening the list or a page of them, or pressing the button. With **Watch** the server asks again by itself until the pull request ends or nothing has changed for 14 days, and with **Keep going by yourself** it also pushes | That git host, including your token and what you send |
+| Fetching a skill, a plugin or a list of them, and looking for newer versions | A person pressing the button or opening a list they added. A plugin is looked at once a week only if they switched that on | That git host sees the repository and the server's address, and your token if you saved one for this host |
+| A message to an address at a [fixed point](guide/hooks.md#send-to-an-address) of the work | A person saving it with their password, or agreeing to one that a plugin or a workspace brings | That address sees the point, the tool, the title of the conversation and how it went. With **Send the content too** it also sees what the assistant reads and writes there |
+| Files and commands on a [runner](guide/computers.md) | A person choosing it for a workspace or an MCP server. The runner calls the server, not the other way round, so the connection log does not show this one | Whoever runs that computer can read the files that commands use there. What the commands contact sees that computer's address |
 | Asking a git host whose token it is and what it may do | A person saving or testing a git host in the settings, with their password when it is saved | That git host, including the token |
 | Searching the web | The administrator choosing a search service, then a person switching the web on for a conversation or a job, or starting research | That service sees the search words and the server's address. With SearXNG, your own server passes the words on to the search engines it is set up with |
 | Opening web pages | The administrator allowing it and a person switching it on. Then an address the person wrote, a search, or a yes on a card. Starting research also opens what its searches find | Each site sees the server's address, the page asked for and the language set for the web |
@@ -55,10 +62,10 @@ These are all the routes. Each is off until the person named turns it on. All of
 
 Two rules apply to all of them:
 
-- **Private addresses are refused** unless the administrator has listed them or named them as the database, so nobody can use the server to look around the network it is in. Web pages at private addresses are never opened, also when they are listed.
-- **Members can only use hosts the administrator has listed.** This does not hold for web pages: once the administrator allows them, any public site can be opened, apart from those named under **Never open these sites**.
+- **Private addresses are refused** unless the administrator has listed them or named them as the database (notifications have a list of their own, and a runner has the list of whoever runs it), so nobody can use the server to look around the network it is in. Web pages at private addresses are never opened, also when they are listed.
+- **Members can only use hosts the administrator has listed.** This does not hold for web pages: once the administrator allows them, any public site can be opened, apart from those named under **Never open these sites**. A git host may also send the server on to another public host for a download. Your token does not go along.
 
-**Offline mode** stops every route except models at private addresses the administrator has listed, and the database, without which nothing works.
+**Offline mode** stops every route of the server except models at private addresses the administrator has listed, and the database, without which nothing works. **It does not stop a runner:** commands and MCP servers that run there can still reach the hosts they were allowed.
 
 To find a host, the server's machine looks up its name, as every program does. Whoever runs its name service can see which names are looked up.
 
@@ -83,7 +90,7 @@ Pages come only from your server. The interface loads nothing from other hosts, 
 
 ## What comes in
 
-One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. While an administrator tries a [safe address](guide/address.md), a page and a connection for the check answer to whoever has its link, which holds a random token, works for ten minutes and ends with one report. With a certificate authority of your own, its certificate can be downloaded; it holds the names and addresses you entered, and no key. What is sent to `/share`, where a phone brings what you share to the app, is thrown away there unread. Everything else needs a signed-in session or an API key.
+One port. Without signing in, anyone who can reach it can load the sign-in page, a health page that shows the status and version, and, on a server with an https address, a small file that tells an MCP server's sign-in service what NewHarness is. Side-panel items are fetched by a random address that works for a short time, because the frame that shows them carries no session. The description of the [API](api.md) can be read as well; it is the same for every server of a version. While an administrator tries a [safe address](guide/address.md), a page and a connection for the check answer to whoever has its link, which holds a random token, works for ten minutes and ends with one report. With a certificate authority of your own, its certificate can be downloaded; it holds the names and addresses you entered, and no key. What is sent to `/share`, where a phone brings what you share to the app, is thrown away there unread. The address of a [start that another program calls](guide/starts.md#when-another-program-calls) takes a call only with its secret, and a [runner](guide/computers.md) is let in only with its key. Everything else needs a signed-in session or an API key.
 
 ## Check it yourself
 

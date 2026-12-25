@@ -90,7 +90,18 @@ A webhook is a web address that a program listens at. NewHarness sends it a POST
 }
 ```
 
-`priority` is 8 when something waits for your answer or decision, and 5 otherwise. `kind` is `reply`, `question`, `approval`, `job`, `schedule`, `research` or `test`.
+`priority` is 8 when something waits for your answer or decision, and 5 otherwise. `kind` says what it is about:
+
+| `kind` | What happened |
+|---|---|
+| `reply` | A reply is ready |
+| `question`, `approval` | The assistant has a question, or something needs your decision |
+| `job` | A job has ended |
+| `schedule` | News of [work that starts by itself](starts.md) |
+| `research` | News of your [research](research.md) |
+| `pull` | News of a [pull request](pulls.md#pull-requests) you watch |
+| `server` | News of the server's certificate. Only administrators get it |
+| `test` | You pressed **Test** |
 
 **Gotify** takes this as it is:
 
@@ -131,7 +142,7 @@ Each device has its own choice, which you can change under **Change**. A new one
 - Incognito chats always say only that something is waiting.
 - Choosing to say more needs your password. Choosing less does not, and it also counts for what has not been sent yet.
 - Addresses in a text are replaced by "[link]". The only link is the one to NewHarness.
-- **What it tells you** switches single kinds off, for example finished replies.
+- **What it tells you** switches single kinds off, for example finished replies. There is no switch for news of a pull request, nor for news of the server's certificate, which administrators get. To hear nothing of a pull request, stop watching it.
 - **Quiet hours** hold a device's messages back. At the end one message says how much happened. The time zone is the one you choose there.
 
 You can add up to 10 devices. Each gets at most 30 messages an hour, then one that says there is more.
@@ -155,6 +166,7 @@ You can allow a host while you add a device of your own, or in the part **What n
 - An entry is one host with one port, such as `192.168.1.20:8090` or `ntfy.sh`.
 - Tick **This is in my home network** for a server at home, also when it has a name that leads to a private address. Without the tick the server refuses to connect there.
 - An entry opens the host for notifications and for nothing else.
+- There can be at most 20 entries.
 
 **Push services of browser makers** lets the server send to Google, Mozilla, Apple and Microsoft, for people who add **This browser**. It is off at first.
 

@@ -39,6 +39,6 @@ You cannot have a copied reply answered again. Write a message, or change one of
 
 A share also ends when you delete the item or the chat it came from.
 
-**When a share stops following.** The last copy stays, and the list says why: something new in it looks like a password or key, it is larger than 3 MB, it is too long, or your storage is full. To go on, choose **Change** and **Follow my changes** again.
+**When a share stops following.** The last copy stays, and the list says why: something new in it looks like a password or key, it is larger than 3 MB, the chat has more than 2,000 messages or 50 items, or your storage is full. To go on, choose **Change** and **Follow my changes** again.
 
 You can share up to 100 things at a time. The copies count towards your storage.

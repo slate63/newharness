@@ -1,6 +1,6 @@
 # Notifications
 
-NewHarness tells you when a reply is ready, when something needs your decision, when a job has ended, and when [research](research.md) has a plan, a report or a problem. It does so once, where you are:
+NewHarness tells you when a reply is ready, when something needs your decision, when a job has ended, when [work that starts by itself](starts.md) has news, such as that it could not start, and when [research](research.md) has a plan, a report or a problem. A reply that was cut off or that a problem stopped counts too, and so does work that paused. It does so once, where you are:
 
 - **You are looking at that chat:** nothing, because you see it yourself.
 - **You are on another screen of NewHarness:** a message at the top of the page, with **Open**.
@@ -12,7 +12,7 @@ Opening the chat, or answering its question, takes the message and the notificat
 
 The title of the tab begins with the number of chats you have not looked at since something in them ended, such as **(2)**, and its icon has a red mark. Archived chats do not count. Nor do jobs, which have a list of their own.
 
-You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told, except one that [your own computer asks](computers.md#when-the-computer-asks) while you sit at it. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
+You are not told about a reply that took less than five seconds, that you stopped, or that a program started with an API key. A question is always told. Replies in one chat are told at most once in 30 seconds. A chat you were not told about still gets its dot and counts in the tab if you did not see the reply end.
 
 To hear of something when you are not at a page of NewHarness, for example on your phone, see [Notifications on a phone](notifications.md).
 

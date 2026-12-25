@@ -108,10 +108,11 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
 const isMade = ({ inode, born }: { inode?: number | undefined; born?: number | undefined }, stat: FileStat | undefined): boolean =>
   inode !== undefined && born !== undefined && born > 0 && inode === stat?.inode && born === stat.bornMs;
 const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || isMade(net, seen.stat);
-/** Nothing is there, but in another folder than the one it was in. That one can still have it, wherever it is now. */
+/** Nothing is there, but in another folder than the one it was in. That one can still have it, wherever it is now. Its number alone is
+ * enough, unlike for a folder that was made: the disk gives it to another folder only when this one is gone, and what was in it too. */
 const isElsewhere = (change: { within?: number | undefined }, { now, away, within }: Seen): boolean => now === null && away === undefined && change.within !== undefined && change.within !== within;
-/** After a sudden end nobody knows whether a folder was made here, or came back meanwhile. One that is older was not. The disk's clock can be a little late. */
-const bornSince = ({ bornMs }: FileStat, { at }: Entry): boolean => bornMs >= at - 50;
+/** The same change, with the numbers of the folders that were made for it. */
+const numbered = (entry: Entry, made: readonly MadeFolder[]): Entry => ({ ...entry, changes: entry.changes.map((change) => { const own = made.findLast(({ path }) => path === change.path); return own && change.after === "folder" ? { ...change, inode: own.inode, born: own.bornMs } : change; }) });
 /** Only the folder that is meant is removed, and only when it is empty. A link or a file that has its name by now belongs to somebody else. */
 const removeFolder = (files: WorkspaceFiles, path: string, folder: { inode: number; bornMs: number } | undefined): Promise<void> =>
   files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === folder?.inode && now.bornMs === folder.bornMs) });
@@ -209,7 +210,8 @@ export class FolderUndo {
   }
   /**
    * After a change that failed, or that nobody saw the end of: what of it was done is seen by the files. While one of their folders is away it stays open,
-   * and is looked at again the next time.
+   * and is looked at again the next time. A folder of which it was not written down that it was made here could be anybody's: it gets no number, so it stays, and is
+   * named when it is to be put back.
    */
   async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
     const done: Change[] = [];
@@ -232,7 +234,7 @@ export class FolderUndo {
       if (!isAfter) whole = false;
       // Another folder by now. The one that was made can be anywhere, so it is named when it is to be put back.
       if (now === "folder" && change.after === "folder" && change.inode !== undefined && !isMade(change, stat)) { done.push(change); continue; }
-      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && bornSince(stat, entry) && { inode: stat.inode, born: stat.bornMs }), ...within });
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...within });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
@@ -333,6 +335,7 @@ export class FolderUndo {
         if (folder !== ".") await files.makeFolder(folder, ownFolders);
         own = await come();
         for (const { path: each } of own) if (within.get(each) === undefined) within.set(each, await aroundOf(each));
+        if (ownFolders.length) this.#note(book, { made: entry.id, changes: own.map(placed) });
         result = await work(ownFolders);
       } catch (error) {
         if (ownFolders.length || real.some((change) => change.after === "folder")) this.#note(book, { made: entry.id, changes: (await come()).map(placed) });
@@ -462,13 +465,14 @@ export class FolderUndo {
     const undone = book.marks(group.undone);
     const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes, undoes: group.undone, ...((foreign || undone.theirs) && { forced: true as const }), ...(undone.forced && { theirs: true as const }) };
     try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
+    const made: MadeFolder[] = [];
     try {
       for (const step of steps) {
         const { path } = step.net;
         switch (step.do) {
           case "remove": await files.remove(path, { expected: (_, now) => sameStat(step.stat, now) }); break;
           case "remove-folder": await removeFolder(files, path, step.stat); break;
-          case "make-folder": await files.makeFolder(path); break;
+          case "make-folder": await files.makeFolder(path, made); break;
           case "move": {
             if (await files.hash(step.from.path) !== step.now.hash) throw changedSince(step.from.path);
             if (path.includes("/")) await files.makeFolder(posix.dirname(path));
@@ -482,7 +486,7 @@ export class FolderUndo {
           }
         }
       }
-    } finally { await this.#settle(files, book, entry); }
+    } finally { await this.#settle(files, book, numbered(entry, made)); }
     return changes.map(({ path }) => path);
   }
   async #putBack(files: WorkspaceFiles, book: UndoBook, call: string, { works, folders }: Planning, signal: AbortSignal): Promise<PutBackDone> {
@@ -510,7 +514,8 @@ export class FolderUndo {
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to, within: seen.within }], undoes: group.undone };
       try {
         this.#note(book, { entry }, true);
-        try { if (to === null) await removeFolder(files, path, seen.stat); else await files.makeFolder(path); } finally { await this.#settle(files, book, entry); }
+        const own: MadeFolder[] = [];
+        try { if (to === null) await removeFolder(files, path, seen.stat); else await files.makeFolder(path, own); } finally { await this.#settle(files, book, numbered(entry, own)); }
         done.restored.push(path);
       } catch (error) {
         if (error instanceof FileError && error.fileCode === "ENOTEMPTY") done.stay.push(path); else done.failed.push({ path, why: whyOf(error) });

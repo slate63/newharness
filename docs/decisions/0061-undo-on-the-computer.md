@@ -1,0 +1,39 @@
+# 0061: Undo and the list of calls on the computer
+
+Date: 2026-12-25
+
+Before the assistant changes a file in a folder that a person linked from their own computer, the computer keeps what the file held. The person can put it back there, also without the server. This record holds what was settled while that was built.
+
+**Nothing changes that could not be put back.** The old content is written to a store on this computer, then a line that says what is about to change. Both are on the disk before the file is touched. When the content cannot be kept, because the disk is full, the file cannot be read or it is larger than 64 MB, the change does not happen and the assistant is told why. A file that is only moved loses nothing, so it moves also when it is too large to be kept.
+
+**Each linked folder has a store of its own.** It lies in the app's own folder, readable only by the person who uses the computer, and never in a linked folder or around one. Folders never share a content, so one never says anything about another. The limit of 2 GB therefore counts for each folder and not for all together. What is older than 30 days goes too. The oldest goes first, and never what a change that is under way just kept.
+
+**A change is undone where it can be done without a loss.** The rules are the same for one file, one call, the last message and everything:
+
+- Of several changes to one file only the first state and the last one count. If the file is no longer as the assistant left it, somebody else changed it. It is named and stays as it is.
+- Names that belong together go back together or not at all. A file that was moved is never at both places or at none.
+- Whatever is replaced while something is put back is kept as well. Putting back one call and then its undo gives the newer text again.
+- A folder that the assistant made goes only when it is empty. Otherwise it stays, and the answer says so.
+
+**Only the person at the computer can put back a file that somebody else changed.** The answer that names such a file carries a value that stands for the file as it is now. The yes has to give that value back, so it counts for this file in this state and for no other. The protocol has no word for it. A call from the server that has one all the same is refused.
+
+**What the server asks for is all or nothing.** The server can ask for a file as it was before a conversation, or for the folder as it was at a message. It gets one answer for all of it, and could not show which files were left. So when somebody else changed one of the files, none goes back, the names are given, and the person is told that it can be done on the computer. These calls follow the same rules as all other changes. The question shows every file and what happens to it. When files that often hold secrets are among them, or files would be deleted, the question is asked where the rules ask for such files. What was agreed to is compared again right before the work.
+
+**The list of calls holds no contents.** It has the kind of a call, the path and how it ended. It has no command, no text of a file and no words of an error. Texts from the server are cleaned of invisible characters. It keeps 30 days and at most 5,000 calls of all folders. When it cannot be written, work goes on.
+
+**The files of both are lists of lines to which something is only added.** After a sudden end the half line at the end is passed over. A change of which only the beginning was written down is looked up in the files themselves: it was done, or it was not.
+
+## What cannot be undone
+
+- What commands change. That comes with their snapshots.
+- Times, access lists and other marks of a file beside its content and the rights of its owner, its group and others.
+- What was dropped because of its age or of the limit. A file of which only the later states are left is named, and not put back to one from the middle as if that were the first.
+- Anything on Windows, because there the assistant changes nothing in a linked folder.
+- A file that is over 64 MB by the time it is to be replaced.
+
+## What is given up
+
+- Before each change the old content is read and written once more, and the disk is waited for twice.
+- Two linked folders with the same large file keep it twice.
+- Going back to a message works only for messages in which the assistant used the folder. For another one the computer says that it kept nothing for it.
+- In a folder in which the assistant may only read and plan, the server can put nothing back. The person at the computer can.

@@ -28,7 +28,7 @@ export type FoundHelper = OwnCopy & { name: string; description: string; pinned:
 
 /** The kind of agreement to a helper the person did not write. Its subject is the place, a slash and the name. */
 const agreedHelper = "helper";
-const mostInPlace = 50;
+export const mostInPlace = 50;
 const mostAtOnce = 20;
 /** Files whose reading is remembered. A file made to be slow takes a tenth of a second, and it is asked for again and again. */
 const mostRemembered = 300;
@@ -39,7 +39,7 @@ type Entry = { shown: OwnHelper; file: HelperFile | undefined; text: string; raw
 
 /** Emoji are put together with characters that show nothing by themselves. */
 const emoji = /\p{RGI_Emoji}/gv;
-const holdsHidden = (text: string): boolean => { const plain = text.replace(/^\uFEFF/, "").replace(emoji, ""); return withoutHidden(plain) !== plain; };
+export const holdsHidden = (text: string): boolean => { const plain = text.replace(/^\uFEFF/, "").replace(emoji, ""); return withoutHidden(plain) !== plain; };
 
 function textOf({ bytes, problem }: FoundFile): string {
   if (!bytes) throw new UserError("refused", problem ?? "This file cannot be read.");
@@ -255,6 +255,17 @@ export class OwnHelpers {
     const { shown } = this.#get(space, id);
     if (shown.source !== "user" && shown.source !== "project") throw new UserError("refused", "You did not write this helper, so it cannot be deleted here. You can switch it off.");
     space.db.run("DELETE FROM helpers WHERE id = ?", id);
+  }
+  /** The helpers of a place that are switched on, with what was agreed to. */
+  switchedOn(space: UserSpace, placeId: string): { id: string; hash: string }[] {
+    return this.sources.flatMap((source) => this.#strange(space, { workspaceId: placeId }, source)).filter(({ shown }) => shown.placeId === placeId && shown.enabled).map(({ shown }) => ({ id: shown.id, hash: shown.hash }));
+  }
+  /** Agrees again to what the person had agreed to, for a place that is as it was then. */
+  restore(space: UserSpace, before: readonly { id: string; hash: string }[]): void {
+    for (const { id, hash } of before) {
+      const now = this.sources.flatMap((source) => this.#strange(space, { workspaceId: id.split(":")[0] }, source)).find(({ shown }) => shown.id === id)?.shown;
+      if (now && !now.problem && now.hash === hash) this.update(space, { id, enabled: true, hash });
+    }
   }
   /** For a project or a workspace that is gone: its helpers, their notes and what was agreed to. Says whether there was anything. */
   removePlace(space: UserSpace, placeId: string): boolean {

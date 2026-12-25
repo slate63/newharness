@@ -20,6 +20,7 @@ function mayChange(s: Services, { user }: Caller, id: string): void {
 function isEditable(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).workspaceId) throw new UserError("refused", "This MCP server comes from a workspace's file. Change it there.");
 }
+function isOwn(s: Services, { user }: Caller, id: string, words: string): void { if (s.connectors.describe(user.id, id).plugin) throw new UserError("refused", words); }
 /** One credential for everyone is the server's own, so a member can neither replace nor end that sign-in. */
 export function maySignIn(s: Services, { user }: Caller, id: string): void {
   if (s.connectors.describe(user.id, id).sharedCredential && user.role !== "administrator") throw new UserError("refused", "The administrator signs in to this MCP server for everyone.");
@@ -45,7 +46,7 @@ export const connectorHandlers: Handlers = {
       const { user } = caller;
       if (input.scope === "shared" && user.role !== "administrator") throw new UserError("refused", "Only an administrator can add a shared MCP server.");
       if (input.scope === "personal" && user.role !== "administrator" && !s.features.has("personal-connectors")) throw new UserError("unavailable", "Personal MCP servers are not available yet.");
-      if (input.id) { mayChange(s, caller, input.id); isEditable(s, caller, input.id); }
+      if (input.id) { mayChange(s, caller, input.id); isEditable(s, caller, input.id); isOwn(s, caller, input.id, "This MCP server comes from a plugin and cannot be edited."); }
       const saved = await s.connectors.save(user.id, input);
       if (input.scope === "shared") s.accounts.audit(user.username, input.id ? "changed a shared MCP server" : "added a shared MCP server", saved.name);
       return saved;
@@ -53,7 +54,7 @@ export const connectorHandlers: Handlers = {
   },
   "connectors.delete": {
     sensitive: true,
-    run: async ({ id }, caller, s) => { mayChange(s, caller, id); const { name, scope } = s.connectors.describe(caller.user.id, id); await s.connectors.delete(caller.user.id, id); if (scope === "shared") s.accounts.audit(caller.user.username, "removed a shared MCP server", name); return {}; },
+    run: async ({ id }, caller, s) => { mayChange(s, caller, id); isOwn(s, caller, id, "This MCP server comes from a plugin. Remove the plugin, or switch the MCP server off."); const { name, scope } = s.connectors.describe(caller.user.id, id); await s.connectors.delete(caller.user.id, id); if (scope === "shared") s.accounts.audit(caller.user.username, "removed a shared MCP server", name); return {}; },
   },
   "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },

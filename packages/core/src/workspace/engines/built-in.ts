@@ -149,7 +149,7 @@ function gitRunner(config: EngineConfig, isChecked: () => boolean, log: (line: s
   const [here, online] = [new GitTurns(1), new GitTurns(1)];
   return async <Job extends GitJob>(place: Parameters<GitRunner>[0], job: Job, signal?: AbortSignal): Promise<GitResult<Job["do"]>> => {
     if (!isChecked()) throw new UserError("unavailable", "Git cannot run on this server now.");
-    const { host, mostWritten = Infinity } = place;
+    const { host, from, mostWritten = Infinity } = place;
     const wanted = wantedBy(job);
     const patience = AbortSignal.timeout(host ? gitWithin.online : longestWait);
     // A short wait is not worth telling.
@@ -171,7 +171,7 @@ function gitRunner(config: EngineConfig, isChecked: () => boolean, log: (line: s
     if (signal?.aborted) stop();
     try {
       await child.limit({ mostMemory });
-      const files: AnswerPlace = { folder: "/workspace", files: null, roots: () => [place.root], caller: "git" };
+      const files: AnswerPlace = { folder: "/workspace", files: null, roots: () => (from ? [place.root, from] : [place.root]), caller: "git" };
       const { value, refusal } = await child.send({ type: "start", role: "git", git: job, folder: "/workspace", environment: {}, limits }, { ask: async (ask, bytes) => {
         try {
           if ("path" in ask) {

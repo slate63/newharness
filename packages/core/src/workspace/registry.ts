@@ -40,6 +40,8 @@ export class Workspaces {
 
   /** Told when a conversation is done with its workspace. */
   closed: (conversationId: string) => void = () => {};
+  /** Folders that this person's commands may read besides their own, such as those of plugins. Asked again at every use. */
+  alsoReads: (space: UserSpace) => readonly Root[] = () => [];
   /** Whose name the commits carry that this person's assistant makes with a command. Null: the assistant's own. Set by the feature for commits. */
   authorFor: (space: UserSpace) => GitAuthor | null = () => null;
 
@@ -70,7 +72,7 @@ export class Workspaces {
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },
-      roots: (path) => [...(path !== undefined && isElsewhere(path) ? [] : [workspaceRoot()]), ...fixed, ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
+      roots: (path) => [...(path !== undefined && isElsewhere(path) ? [] : [workspaceRoot()]), ...fixed, ...this.alsoReads(space), ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
     this.#open.set(conversation.id, workspace);
     return workspace;

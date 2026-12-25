@@ -4,6 +4,9 @@ import { Worker } from "node:worker_threads";
 import { UserError } from "../errors.ts";
 import type { Why } from "./found.ts";
 
+/** The archive was refused. `why` is for whoever has words of their own. */
+export class ArchiveRefused extends UserError { readonly why: Why; constructor(why: Why, { code, message }: UserError) { super(code, message); this.why = why; } }
+
 export type ArchiveKind = "zip" | "tar" | "tar.gz";
 export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz" | undefined {
   const ending = /\.(zip|tar|tgz|tar\.gz|tar\.bz2|tar\.xz)$/i.exec(fileName)?.[1]?.toLowerCase();
@@ -11,8 +14,8 @@ export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz
 }
 /** `entries`: entries and the folders made for them, together. `bytes`: what is written, counted while it is written. */
 export type UnpackLimits = { entries: number; bytes: number; ms: number };
-/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like. */
-export type Unpacked = { files: number; bytes: number; leftOut: number };
+/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like. `only`: the one folder that gave way to its contents. */
+export type Unpacked = { files: number; bytes: number; leftOut: number; only?: string };
 
 export type UnpackAsk = { archive: string; kind: ArchiveKind; into: string; entries: number; bytes: number };
 /** What the thread sends. It waits for an answer after `room`. */
@@ -50,7 +53,7 @@ export async function unpack(archive: string, kind: ArchiveKind, into: string, l
     const { promise, resolve, reject } = Promise.withResolvers<Unpacked>();
     worker.on("message", (message: UnpackMessage) => {
       if ("done" in message) resolve(message.done);
-      else if ("wrong" in message) reject(refusal(message.wrong, message.name, limits));
+      else if ("wrong" in message) reject(new ArchiveRefused(message.wrong, refusal(message.wrong, message.name, limits)));
       else (room?.(message.room) ?? Promise.resolve()).then(() => worker.postMessage("go"), reject);
     });
     worker.on("error", (error: NodeJS.ErrnoException) => reject(error.code === "ERR_WORKER_OUT_OF_MEMORY" ? new UserError("invalid", "This archive needs too much memory, so nothing was unpacked.") : error));

@@ -15,8 +15,9 @@ import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, CopyButton } from "../ui/parts.tsx";
+import { canCopy, OwnCopy } from "../workspaces/copies.tsx";
 import { resolveWorkspace, usualWorkspace, WorkspaceSelect } from "../workspaces/workspace-select.tsx";
-import { changeWhen, draftOf, formOf, isPrivate, isTimed, problemOf, type StartForm, toolsFor, type WhenKind } from "./start-form.ts";
+import { changeWhen, draftOf, formOf, isPrivate, isTimed, problemOf, settleMode, type StartForm, toolsFor, type WhenKind } from "./start-form.ts";
 import { WhenFields } from "./start-when.tsx";
 import { LimitFields, ModelField, WebChoice } from "./work-fields.tsx";
 
@@ -87,11 +88,13 @@ type Part = { form: StartForm; onChange: (change: Partial<StartForm>) => void };
 
 function AgentFields({ form, onChange }: Part) {
   const timed = isTimed(form.when);
+  const all = useStore(workspaces, (state) => state.list) ?? [];
   return (
     <>
-      <WorkspaceSelect value={form.workspace} onChange={(workspace) => onChange({ workspace })} />
-      <ModeChoice modes={timed ? undefined : ["ask", "plan"]} value={form.mode} onChange={(mode) => onChange({ mode })} />
-      {!timed && <p className="help">{words.copyNeeded}</p>}
+      <WorkspaceSelect value={form.workspace} onChange={(workspace) => { const ownCopy = form.ownCopy && canCopy(all.find(({ id }) => id === workspace)); onChange({ workspace, ownCopy, mode: settleMode({ ...form, ownCopy }).mode }); }} />
+      <OwnCopy workspaceId={form.workspace} checked={form.ownCopy} onChange={(ownCopy) => { const { mode } = settleMode({ ...form, ownCopy }); onChange({ ownCopy, mode }); }} />
+      <ModeChoice modes={timed || form.ownCopy ? undefined : ["ask", "plan"]} value={form.mode} onChange={(mode) => onChange({ mode })} />
+      {!timed && !form.ownCopy && <p className="help">{words.copyNeeded}</p>}
       <Switch label={words.hosts} help={words.hostsHelp} needsServer={false} checked={form.hosts} onChange={(hosts) => onChange({ hosts })} />
       <LimitFields turns={form.turns} minutes={form.minutes} onChange={onChange} />
     </>

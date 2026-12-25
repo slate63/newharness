@@ -177,6 +177,20 @@ export class BringBack {
     });
   }
 
+  /** Lets `take` make a branch of everything in the copy, with nobody at work there. */
+  async asBranch<T>(space: UserSpace, id: string, stamp: string, take: (files: number) => Promise<T>): Promise<T> {
+    this.#originOf(space, id);
+    return this.#alone(space, id, "committing", async () => {
+      const found = await this.#look(space, id, "copy");
+      if (found.stamp !== stamp) throw lookedBefore();
+      const files = found.files.length + found.protected.length;
+      if (!files) throw new UserError("conflict", "There is nothing to bring back.");
+      const done = await take(files);
+      this.#hold(space, id, found.copy);
+      return done;
+    });
+  }
+
   /** Brings what changed in the original into the copy. Where both changed the same, both stand there with marks, and the agents of the copy are told. */
   async refresh(space: UserSpace, id: string, stamp?: string): Promise<{ files: number; conflicts: string[] }> {
     const { root } = this.#originOf(space, id);

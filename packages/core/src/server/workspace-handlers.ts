@@ -70,6 +70,20 @@ export function notPutBack(failed: readonly string[]): string[] {
 const mostEntries = 10_000;
 const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
 
+/** Deletes a workspace with everything that belongs to it. Refused while an agent works there. */
+export async function deleteWorkspace(s: Services, space: UserSpace, id: string): Promise<void> {
+  const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
+  if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
+  for (const conversation of using) await s.workspaces.close(conversation.id);
+  // A program of the workspace could otherwise write into the folder while it is being removed.
+  await s.connectors.stopOfWorkspace(space.id, id);
+  await s.workspaceManager.delete(space, id);
+  await forgetServers(s, space, id);
+  if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);
+  if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
+  if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
+}
+
 export const workspaceHandlers: Handlers = {
   "workspaces.list": { run: (_p, { space }, s) => s.workspaceManager.list(space) },
   "workspaces.create": {
@@ -146,19 +160,7 @@ export const workspaceHandlers: Handlers = {
     },
   },
   "workspaces.delete": {
-    run: async ({ id }, { space }, s) => {
-      const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
-      if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
-      for (const conversation of using) await s.workspaces.close(conversation.id);
-      // A program of the workspace could otherwise write into the folder while it is being removed.
-      await s.connectors.stopOfWorkspace(space.id, id);
-      await s.workspaceManager.delete(space, id);
-      await forgetServers(s, space, id);
-      if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);
-      if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
-      if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
-      return {};
-    },
+    run: async ({ id }, { space }, s) => { await deleteWorkspace(s, space, id); return {}; },
   },
 
   "changes.list": {

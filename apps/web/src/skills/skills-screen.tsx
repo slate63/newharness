@@ -16,7 +16,7 @@ import { NewSkillDialog } from "./new-skill.tsx";
 import { SkillDetail } from "./skill-detail.tsx";
 
 const words = strings.skills;
-const sources: Skill["source"][] = ["user", "project", "bundled"];
+const sources: Skill["source"][] = ["user", "project", "plugin", "bundled"];
 
 export function SkillsScreen({ id, projectId }: { id: string | null; projectId: string | null }) {
   const list = useSkillList(projectId);

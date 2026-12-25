@@ -15,7 +15,7 @@ import { branchOf, type GitCommit, type GitFile, type GitPlace, type GitState, t
 /** The way to the git host. `waits` is told when the job has to wait for others, and when that is over. */
 export type GitHost = { request: GitRequest; waits: (isWaiting: boolean) => void };
 /** Does one job in a process of its own, which can only ask for files below `root`, and for its git host if it is given one. It writes at most `mostWritten` bytes. */
-export type GitRunner = <Job extends GitJob>(place: { userId: string; root: Root; host?: GitHost; mostWritten?: number }, job: Job, signal?: AbortSignal) => Promise<GitResult<Job["do"]>>;
+export type GitRunner = <Job extends GitJob>(place: { userId: string; root: Root; /** Another folder, which a job may read as `/from`. */ from?: Root; host?: GitHost; mostWritten?: number }, job: Job, signal?: AbortSignal) => Promise<GitResult<Job["do"]>>;
 export type BuiltInGitServices = {
   run: GitRunner;
   /** The folder. It is asked each time, and throws when git may not write there, or when the folder may no longer be used. */
@@ -87,6 +87,13 @@ export class BuiltInGit implements GitWork {
   async branches(): Promise<{ name: string; local: boolean }[]> {
     needRepository(this.#place.folder);
     return (await this.#run({ do: "branches" })).filter(({ name }) => isBranchName(name));
+  }
+  async takeBranch({ folder }: Pick<GitPlace, "folder">, name: string): Promise<string> {
+    needRepository(this.#place.folder);
+    needRepository(folder);
+    needBranchName(name, true);
+    const from: Root = { inside: "/from", host: folder, writable: false };
+    return this.#s.run({ userId: this.#place.userId, root: { ...this.#s.root(true), writable: true }, from }, { do: "takeBranch", name, from: from.inside });
   }
   async switchTo(name: string, make: boolean, from?: { commit: string; known: string | null }): Promise<void> {
     needRepository(this.#place.folder);

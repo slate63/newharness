@@ -75,7 +75,7 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - name: TEMPORARY both sides
-        run: node tests/container/programs-proof.ts
+        run: node tests/container/programs-proof.ts && docker rm -f newharness newharness-runner
       - run: sh tests/security/run.sh
       - name: The commands in README.md start one container, also where the kernel can do less
         run: bash tests/container/readme-commands.sh

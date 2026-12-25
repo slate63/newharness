@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readConfig } from "../../apps/server/src/config.ts";
+import { enginesOf } from "../../packages/core/src/workspace/engines/engines.ts";
 import { builtInSource } from "../../packages/core/src/workspace/engines/built-in.ts";
 import type { EnginePlace } from "../../packages/core/src/workspace/engines/engine.ts";
+import { startTestServer } from "../fixtures/server.ts";
 
 const read = readConfig({});
 const config = (read.ok && read.config.core.engine) || { deno: "", folder: "", start: "" };
@@ -68,3 +71,67 @@ describe("the built-in shell in the image", () => {
     expect(left()).toEqual([]);
   });
 });
+
+it("a terminal takes one line at a time in the built-in shell, stops one, and reaches no more than a command", async () => {
+  const server = await startTestServer();
+  try {
+    const ada = await server.administrator();
+    const { spaces, workspaceManager } = server.core.services;
+    // This image has a sandbox, which would come first.
+    enginesOf({ spaces }).set("sandbox", { status: () => undefined, open: () => { throw new Error("There is none."); } });
+    enginesOf({ spaces }).set("built-in", source);
+    const space = spaces.get((await ada.call("server.info", {})).user.id);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const folder = workspaceManager.folder(space, workspaceId);
+    mkdirSync(join(folder, "src"));
+    const open = async () => {
+      const { id, kind } = await ada.call("terminals.open", { workspaceId, cols: 80, rows: 24 });
+      expect(kind).toBe("lines");
+      const { text, seq } = await ada.call("terminals.attach", { id });
+      const shown = () => stripVTControlCharacters(text + ada.events.flatMap((event) => (event.type === "terminal.output" && event.id === id && event.seq > seq ? [event.text] : [])).join(""));
+      const now = async () => (await ada.call("terminals.list", { workspaceId })).find((each) => each.id === id);
+      const type = (line: string) => ada.call("terminals.input", { id, text: line });
+      /** Runs a line and gives what is shown from it on, with the prompt that follows. */
+      const line = async (text: string) => {
+        const before = shown().length;
+        await type(text);
+        await expect.poll(async () => (await now())?.busy, { timeout: 60_000 }).toBe(false);
+        await expect.poll(() => shown().slice(before), { timeout: 5000 }).toMatch(/\$ $/);
+        return shown().slice(before);
+      };
+      return { id, shown, now, type, line };
+    };
+    const { shown, now, type, line } = await open();
+    await expect.poll(shown).toBe("/workspace $ ");
+    expect(await line("cd src")).toBe("cd src\r\n/workspace/src $ ");
+    expect(await line("pwd; export A=1")).toBe("pwd; export A=1\r\n/workspace/src\r\n/workspace/src $ ");
+    expect(await line("echo $A > a.txt; cat a.txt; cd ..; cd ..; ls /data; echo x > .mcp.json")).toMatch(/\r\n1\r\n[^]*No such file[^]*is protected and cannot be changed[^]*\r\n\/ \$ $/);
+    expect(existsSync(join(folder, ".mcp.json"))).toBe(false);
+    expect(readFileSync(join(folder, "src/a.txt"), "utf8")).toBe("1\n");
+    await type("sleep 60");
+    await expect(type("pwd")).rejects.toThrow("Wait until this line is done, or stop it.");
+    await expect.poll(() => left().length, { timeout: 10_000 }).toBe(1);
+    const before = Date.now();
+    await type("\u0003");
+    await expect.poll(async () => (await now())?.busy).toBe(false);
+    expect(Date.now() - before).toBeLessThan(1500);
+    expect(left()).toEqual([]);
+    // What went before the stopped line still holds.
+    expect(await line("echo $A")).toContain("\r\n1\r\n");
+    await type("exit 3");
+    await expect.poll(now).toMatchObject({ state: "ended", exitCode: 3, endedWhy: "" });
+
+    const rootFor = workspaceManager.rootFor.bind(workspaceManager);
+    workspaceManager.rootFor = (whose, which) => ({ ...rootFor(whose, which), commands: "read" });
+    const reading = await open();
+    expect(await reading.line("echo x > b.txt; cat src/a.txt")).toMatch(/b\.txt cannot be changed: this folder can only be read here\.[^]*\r\n1\r\n|\r\n1\r\n[^]*b\.txt cannot be changed: this folder can only be read here\./);
+    expect(reading.shown()).toMatch(/^This folder can only be read here\.\r\n/);
+    expect(existsSync(join(folder, "b.txt"))).toBe(false);
+    // With its workspace it ends, also while a line runs.
+    await reading.type("sleep 60");
+    await ada.call("workspaces.delete", { id: workspaceId });
+    expect(ada.events.findLast((event) => event.type === "terminal.changed")).toMatchObject({ terminal: { id: reading.id, state: "ended", endedWhy: "The workspace was deleted." } });
+    expect(left()).toEqual([]);
+    ada.close();
+  } finally { await server.stop(); }
+}, 180_000);

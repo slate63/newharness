@@ -24,7 +24,9 @@ Date: 2026-12-25
 
 People who work on code want to start a program, watch it and answer it, without a second way into the server.
 
-**It is a shell inside the command sandbox, never one of the server.** It has the same walls as a command of the assistant: the workspace, the allowed hosts, no other person's files. Where the sandbox cannot start there is no terminal. Turned down: a shell in the container, which would see everybody's data.
+**It is a shell inside the command sandbox, never one of the server.** It has the same walls as a command of the assistant: the workspace, the allowed hosts, no other person's files. Where the sandbox cannot start, the built-in shell takes its place, see below. Turned down: a shell in the container, which would see everybody's data.
+
+**Without the sandbox it takes one line at a time.** The built-in shell has no programs and no terminal device, so there is one field for a line and the output above it. Each line is one command there, with the same walls as a command of the assistant. The server remembers the folder and the variables between lines. The output of a line is shown when the line is done: what Python prints meanwhile may be meant for a file or a pipe, and only the end tells.
 
 **A small program of ours makes the screen.** `terminal.py` runs in the sandbox, starts the shell on a terminal device there, and speaks with the server in frames over its ordinary input and output. So the server needs no native library and holds no terminal device. The files a workspace or a person could plant to be read at the start of a shell are not read.
 

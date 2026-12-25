@@ -1,10 +1,10 @@
 import type { BackgroundCommand, Terminal } from "@newharness/protocol";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { OutputDialog } from "../agent/output-dialog.tsx";
 import { CommandRows } from "../agent/work-strip.tsx";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { LinkDialog } from "../conversation/link-dialog.tsx";
-import { attempt, explain } from "../state/calls.ts";
+import { attempt, call, explain } from "../state/calls.ts";
 import { conversations } from "../state/conversations.ts";
 import { addFiles } from "../state/drafts.ts";
 import { openConversation } from "../state/open-conversation.ts";
@@ -73,7 +73,8 @@ function Terminals({ workspaceId, conversationId }: { workspaceId: string; conve
 }
 
 function OneTerminal({ terminal, conversationId, isOnline, isAloud }: { terminal: Terminal; conversationId: string | null; isOnline: boolean; isAloud: boolean }) {
-  const { id, workspaceId, name, cols, rows, state, exitCode, endedWhy } = terminal;
+  const { id, workspaceId, name, kind, cols, rows, state, exitCode, endedWhy } = terminal;
+  const isLines = kind === "lines";
   const place = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<TerminalView | null>(null);
   const [selected, setSelected] = useState("");
@@ -81,7 +82,7 @@ function OneTerminal({ terminal, conversationId, isOnline, isAloud }: { terminal
   const [problem, setProblem] = useState("");
   const isDark = useDark();
   const isEnded = state === "ended";
-  const begin = useEffectEvent((draw: typeof drawTerminal, element: HTMLElement): TerminalView => draw(element, id, { cols, rows, label: words.screen(name), isAloud }, {
+  const begin = useEffectEvent((draw: typeof drawTerminal, element: HTMLElement): TerminalView => draw(element, id, { cols, rows, label: isLines ? words.output(name) : words.screen(name), isAloud, isLines }, {
     onSelect: setSelected, onLink: setAddress, onGone: () => void attempt(() => loadTerminals(workspaceId), setProblem), onProblem: (error) => setProblem(explain(error)),
   }));
   useEffect(() => {
@@ -91,15 +92,15 @@ function OneTerminal({ terminal, conversationId, isOnline, isAloud }: { terminal
       if (!wanted || !place.current) return;
       made = begin(loaded.drawTerminal, place.current);
       setView(made);
-      made.focus();
+      if (!isLines) made.focus();
     }, () => { if (wanted) setProblem(words.failed); });
     return () => {
       wanted = false;
       made?.dispose();
     };
-  }, [id]);
+  }, [id, isLines]);
   useEffect(() => { if (view && isOnline) view.attach(); }, [view, isOnline]);
-  useEffect(() => view?.setOpen(isOnline && !isEnded), [view, isOnline, isEnded]);
+  useEffect(() => view?.setOpen(isOnline && !isEnded && !isLines), [view, isOnline, isEnded, isLines]);
   useEffect(() => view?.setReadAloud(isAloud), [view, isAloud]);
   useEffect(() => view?.setColours(), [view, isDark]);
   useEffect(() => view?.resized({ cols, rows }), [view, cols, rows]);
@@ -113,14 +114,49 @@ function OneTerminal({ terminal, conversationId, isOnline, isAloud }: { terminal
       {problem && <Notice tone="error">{problem}</Notice>}
       <div className={isOnline ? "terminal-place" : "terminal-place terminal-away"} ref={place}>{!view && !problem && <Loading />}</div>
       {isEnded && <p className="item-note" role="status">{endedWhy || (exitCode === null ? words.over : words.exit(exitCode))}</p>}
+      {isLines && !isEnded && <LineInput terminal={terminal} isOnline={isOnline} onProblem={setProblem} />}
       <div className="terminal-foot">
         {selected && <CopyButton text={selected} label={words.copy} />}
         {selected && conversationId !== null && <Button small look="quiet" icon="clip" onClick={add}>{words.add}</Button>}
         <IconButton small icon="speaker" label={words.readAloud} aria-pressed={isAloud} onClick={() => setReadAloud(!isAloud)} />
-        <span className="help">{words.leave}</span>
+        {!isLines && <span className="help">{words.leave}</span>}
       </div>
       {address !== null && <LinkDialog address={address} why={words.link} onClose={() => setAddress(null)} />}
     </>
+  );
+}
+
+/** Where the built-in shell takes one line after the other. */
+function LineInput({ terminal: { id, busy }, isOnline, onProblem }: { terminal: Terminal; isOnline: boolean; onProblem: (problem: string) => void }) {
+  const [line, setLine] = useState("");
+  const [isSending, setSending] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => field.current?.focus(), []);
+  const send = (text: string, sent?: () => void): Promise<unknown> => attempt(async () => { await call("terminals.input", { id, text }); onProblem(""); sent?.(); }, onProblem);
+  const blocked = isOnline ? (busy || isSending ? words.waits : null) : words.offline;
+  const run = async (): Promise<void> => {
+    if (blocked !== null) return;
+    setSending(true);
+    // What was not taken stays to be sent again.
+    await send(line, () => setLine(""));
+    setSending(false);
+  };
+  const stop = (): Promise<unknown> => send("\u0003");
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    const { key, ctrlKey, shiftKey, nativeEvent: { isComposing }, currentTarget: { selectionStart, selectionEnd } } = event;
+    if (key === "Enter" && !shiftKey && !isComposing) { event.preventDefault(); void run(); }
+    // With a selection it copies, as everywhere.
+    if (key === "c" && ctrlKey && busy && selectionStart === selectionEnd) { event.preventDefault(); void stop(); }
+  };
+  return (
+    <div className="terminal-line">
+      <p className="help" id={`shell-${id}`}>{words.builtIn}</p>
+      <div>
+        <textarea ref={field} rows={1} value={line} maxLength={65_536} aria-label={words.line} aria-describedby={`shell-${id}`} placeholder={words.lineHint} autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+          onChange={({ target }) => setLine(target.value)} onKeyDown={onKeyDown} />
+        {busy ? <Button small needsServer icon="stop" onClick={() => void stop()}>{words.stop}</Button> : <Button small blocked={blocked} onClick={() => { void run(); field.current?.focus(); }}>{words.run}</Button>}
+      </div>
+    </div>
   );
 }
 

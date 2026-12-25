@@ -20,7 +20,7 @@ const frame = (kind: string, content: Uint8Array): Buffer => {
 };
 
 /** Keeps what comes before anybody listens. */
-class Told<T extends unknown[]> {
+export class Told<T extends unknown[]> {
   #waiting: T[] = [];
   #handler: ((...said: T) => void) | undefined;
   tell(...said: T): void { if (this.#handler) this.#handler(...said); else this.#waiting.push(said); }

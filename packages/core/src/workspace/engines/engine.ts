@@ -33,7 +33,13 @@ export type EnginePlace = {
   guard?: () => ProtectedGuard;
 };
 
-export type CommandOptions = { timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string>; /** With false it reaches no host, whatever the workspace allows. */ network?: false };
+export type CommandOptions = {
+  timeoutMs?: number; signal: AbortSignal; onOutput?: (text: string) => void; environment?: Record<string, string>;
+  /** Where it starts, as the command before it left it. Only the built-in shell can; elsewhere a command starts in the workspace folder. */
+  folder?: string;
+  /** With false it reaches no host, whatever the workspace allows. */
+  network?: false;
+};
 /** Who stopped a command before it ended by itself. */
 export type StoppedBy = "person" | "assistant";
 /** Once `running` is false, all that the command printed is at `outputPath`. */

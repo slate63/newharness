@@ -284,7 +284,7 @@ class BuiltInEngine implements CommandEngine {
     try {
       await child.limit({ mostMemory });
       const done: EngineDone = await child.send({
-        type: "start", role: "shell", command, folder: this.#place.folder, environment: { HOME: "/tmp", LANG: "C.UTF-8", ...options.environment }, limits: { ...limits, timeMs },
+        type: "start", role: "shell", command, folder: options.folder ?? this.#place.folder, environment: { HOME: "/tmp", LANG: "C.UTF-8", ...options.environment }, limits: { ...limits, timeMs },
       }, {
         ask: async (ask, bytes) => {
           if (ask.what === "program") return program(ask);

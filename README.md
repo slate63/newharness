@@ -190,6 +190,7 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - [Dictating](docs/guide/voice.md#dictating) into the message box, with a model for speech that your group runs. The sound is never kept.
 - Memory across conversations, kept only with your agreement unless you change that.
 - Several accounts on one server, by invitation, each with separate data.
+- [Helpers](docs/guide/helpers.md#offer-a-helper-to-others) and [skills](docs/guide/skills.md#offer-a-skill-to-others) that people offer to each other, once the administrator allows sharing.
 
 ## Limits to know about
 

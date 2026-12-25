@@ -324,3 +324,39 @@ describe("speech", () => {
     expect(checkWav(quietWav(28))).toEqual({ seconds: 28 });
   });
 });
+
+describe("a helper or a skill that somebody offers", () => {
+  it("is offered only while the administrator allows it, and what others added is theirs", async () => {
+    const server = await start();
+    const ada = await server.administrator();
+    const { code } = await ada.confirmed("users.invite", { role: "member" });
+    const ben = new TestClient(server.port);
+    await ben.signIn("invitation", { code, username: "ben", password: ben.password });
+    await ben.connect();
+    const file = (text: string, model = "inherit") => `---\nname: notes\ndescription: Writes notes\nmodel: ${model}\n---\n${text}`;
+    const { id } = await ben.call("helpers.save", { text: file("First.", "Office/x") });
+    await ben.call("helpers.update", { id, notes: "a private note" });
+    await expect(ben.call("offers.save", { kind: "helper", id, forAll: false })).rejects.toThrow("Sharing is switched off");
+    await expect(ben.call("offers.save", { kind: "helper", id, forAll: true })).rejects.toThrow("Only an administrator");
+    await ada.confirmed("server.updateSettings", { sharing: "people" });
+    const offer = await ben.call("offers.save", { kind: "helper", id, forAll: false });
+    const shown = await ada.call("offers.read", { id: offer.id });
+    expect(shown.text).toContain("model: inherit");
+    await ada.call("offers.add", { id: offer.id, hash: shown.hash });
+    await ben.call("helpers.save", { id, text: file("Second.") });
+    await ben.call("offers.save", { kind: "helper", id, forAll: false });
+    const copy = async () => { const [found] = await ada.call("helpers.list", {}); return { ...found, text: (await ada.call("helpers.read", { id: found?.id as string })).text }; };
+    expect(await copy()).toMatchObject({ notes: "", offer: { id: offer.id, newer: true }, text: shown.text });
+    // Only what was shown is added.
+    await expect(ada.call("offers.add", { id: offer.id, hash: shown.hash })).rejects.toThrow("Look at it again");
+    await ben.call("offers.withdraw", { id: offer.id });
+    expect(await copy()).toMatchObject({ offer: null, text: shown.text });
+
+    const skill = await ben.http("POST", "/api/skill?name=SKILL.md", "---\nname: tidy\ndescription: Tidies\n---\nTidy up.");
+    const installed = await ben.confirmed("skills.install", { stagingId: (JSON.parse(skill.body) as { stagingId: string }).stagingId });
+    const { id: offered, hash } = await ben.call("offers.save", { kind: "skill", id: installed.id, forAll: false });
+    await expect(ada.call("offers.add", { id: offered, hash })).rejects.toMatchObject({ code: "password-needed" });
+    await ada.confirmed("offers.add", { id: offered, hash });
+    expect((await ada.call("skills.list", {})).find(({ name }) => name === "tidy")).toMatchObject({ source: "user", offer: { newer: false } });
+  });
+});

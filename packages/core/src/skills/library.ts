@@ -39,9 +39,12 @@ export class SkillLibrary {
   readonly #parsed = new Map<string, { stamp: string; skill: ParsedSkill | string }>();
 
   readonly #brought: () => BroughtSkill[];
+  readonly #offered: (offerId: string) => string | undefined;
 
-  constructor(db: Database, userFolder: string, bundledFolder: string, brought: () => BroughtSkill[] = () => []) {
+  /** `offered` gives the hash of what is offered to this person now under an id. */
+  constructor(db: Database, userFolder: string, bundledFolder: string, brought: () => BroughtSkill[] = () => [], offered: (offerId: string) => string | undefined = () => undefined) {
     this.#brought = brought;
+    this.#offered = offered;
     this.#db = db;
     this.#folder = join(userFolder, "skills");
     this.#bundled = bundledFolder;
@@ -80,12 +83,13 @@ export class SkillLibrary {
       if (!shadowedBy && enabled) seen.set(parsed.header.name, source);
       const { mapped, missing } = mapTools(parsed.header.allowedTools);
       const loadCommands = loadTimeCommands(parsed.instructions);
+      const offeredNow = typeof row?.offer_id === "string" ? this.#offered(row.offer_id) : undefined;
       found.push({
         id: `${source}:${project ?? ""}:${name}`, name: parsed.header.name, description: parsed.header.description, source, projectId: project, enabled, pinned: row?.pinned === 1, shadowedBy,
         licence: parsed.header.license, compatibility: parsed.header.compatibility, argumentHint: parsed.header.argumentHint, tools: mapped, missingTools: missing, unsupported: parsed.header.unsupported,
         pathTriggers: parsed.header.pathTriggers, modelMayActivate: parsed.header.modelMayActivate, userMayActivate: parsed.header.userMayActivate, separateContext: parsed.header.separateContext,
         loadCommands, loadConsent: row?.load_consent === agreedTo(loadCommands, brought),
-        tokens: estimateTokens(parsed.instructions), warnings: parsed.warnings, folder, parsed, ...(brought && { brought }),
+        tokens: estimateTokens(parsed.instructions), warnings: parsed.warnings, offer: offeredNow === undefined ? null : { id: String(row?.offer_id), newer: offeredNow !== row?.offer_hash }, folder, parsed, ...(brought && { brought }),
       });
     };
     for (const [source, project] of places) {
@@ -108,12 +112,12 @@ export class SkillLibrary {
     if (!skill) throw notFound("skill");
     return skill;
   }
-  contents(id: string): { path: string; text: string | null }[] {
+  files(id: string): { path: string; bytes: Buffer }[] {
     const { folder, brought } = this.get(id);
-    return (brought?.files ?? files(folder).map((path) => ({ path, host: join(folder, path) }))).map(({ path, host }) => {
-      const bytes = readFileSync(host);
-      return { path, text: bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8") };
-    });
+    return (brought?.files ?? files(folder).map((path) => ({ path, host: join(folder, path) }))).map(({ path, host }) => ({ path, bytes: readFileSync(host) }));
+  }
+  contents(id: string): { path: string; text: string | null }[] {
+    return this.files(id).map(({ path, bytes }) => ({ path, text: bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8") }));
   }
 
   update(id: string, change: { enabled?: boolean | undefined; pinned?: boolean | undefined; loadConsent?: boolean | undefined }): LoadedSkill {
@@ -124,7 +128,7 @@ export class SkillLibrary {
   }
   #record(source: Source, projectId: string | null, name: string, hash: string, enabled: boolean, pinned: boolean, consent: string | null): void {
     this.#db.run(
-      `INSERT INTO skills VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, coalesce(project_id, ''), name)
+      `INSERT INTO skills (id, version, hash, updated_at, name, project_id, source, enabled, pinned, load_consent) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, coalesce(project_id, ''), name)
        DO UPDATE SET version = skills.version + 1, hash = excluded.hash, updated_at = excluded.updated_at, enabled = excluded.enabled, pinned = excluded.pinned, load_consent = excluded.load_consent`,
       newId(), hash, now(), name, projectId, source, enabled ? 1 : 0, pinned ? 1 : 0, consent);
   }
@@ -211,7 +215,33 @@ export class SkillLibrary {
     rmSync(staged, { recursive: true, force: true });
     // An update keeps the user's pin, but consent to load-time commands is given again if they changed.
     this.#record(source, projectId, parsed.header.name, contentHash(target), true, existing?.pinned ?? false, existing?.loadConsent && existing.loadCommands.join("\n") === loadTimeCommands(parsed.instructions).join("\n") ? sha256(existing.loadCommands.join("\n")) : null);
+    // Another content under this name is no copy of an offer any more. Whoever takes an offer notes it afterwards.
+    this.#db.run("UPDATE skills SET offer_id = NULL, offer_hash = NULL WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", source, projectId ?? "", parsed.header.name);
     return this.get(`${source}:${projectId ?? ""}:${folderName}`);
+  }
+  /** What is offered of a skill that the person has: all its files. */
+  offerable(id: string): { name: string; description: string; hash: string; folder: string; files: { path: string; bytes: Uint8Array }[] } {
+    const { source, name, description, folder } = this.get(id);
+    if (source !== "user" && source !== "project") throw new UserError("refused", "You did not add this skill, so you cannot offer it.");
+    return { name, description, hash: contentHash(folder), folder: basename(folder), files: this.files(id) };
+  }
+  /** The person's copy of an offer. */
+  copyOf(offerId: string): LoadedSkill | undefined {
+    const row = this.#db.get("SELECT source, project_id, name FROM skills WHERE offer_id = ? LIMIT 1", offerId);
+    return row && this.list(row.project_id === null ? null : String(row.project_id)).find((skill) => skill.source === row.source && skill.name === row.name);
+  }
+  /** Adds a copy of what is offered, or puts it in place of the copy that is there. Another skill of the same name is never replaced. */
+  takeOffer(offer: { id: string; hash: string }, archive: Uint8Array): void {
+    const copy = this.copyOf(offer.id);
+    const projectId = copy?.projectId ?? null;
+    const { stagingId, name } = this.stageArchive(archive, "skill.zip");
+    try {
+      if (this.list(projectId).some((skill) => skill.id !== copy?.id && skill.source === (projectId ? "project" : "user") && skill.name === name)) throw new UserError("conflict", `You already have a skill named ${name}. Uninstall it first.`);
+      if (copy && copy.name !== name) this.uninstall(copy.id);
+      const installed = this.install(stagingId, projectId);
+      if (copy && !copy.enabled) this.update(installed.id, { enabled: false });
+      this.#db.run("UPDATE skills SET offer_id = ?, offer_hash = ? WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", offer.id, offer.hash, installed.source, projectId ?? "", name);
+    } finally { this.discard(stagingId); }
   }
   discard(stagingId: string): void { if (/^\w+$/.test(stagingId)) rmSync(join(this.#folder, ".staged", stagingId), { recursive: true, force: true }); }
 

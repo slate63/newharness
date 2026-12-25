@@ -75,3 +75,16 @@ Such a helper cannot choose a connection. It takes the model of the work, the ma
 The one of a project goes before yours, and yours before one from a workspace. The other shows **Hidden by the one with the same name**. A helper that is switched off hides nobody.
 
 There is room for 50 helpers of your own, and for 50 in each project. A small model chooses worse among more than 8, so switch off those you do not need.
+
+## Offer a helper to others
+
+Once the administrator has switched on [sharing](shares.md), others on the server can add what you wrote.
+
+- **Offer to others**, in the menu of a helper, shows everybody here a copy of it as it is now. Its notes stay with you. What you change later stays with you too, until you choose **Change the offer**.
+- **Offered by others** lists what you can add. **Look at it** shows the whole file, and **Add a copy** makes one that is yours. It stays when the offer ends, and never changes by itself.
+- When the offer changes, your copy says **A newer version is offered**. **See what differs** shows the changes, and only **Take the newer version** replaces your copy, also what you changed in it. Its notes stay.
+- **What you offer** lists yours. **Withdraw** ends an offer. Copies that others added stay with them.
+
+A copy cannot name a connection, because others may have a different one of the same name. It takes the model of the work, and you can choose another in the form. What a helper from somebody else reports, and the notes it proposes, are treated like text from outside.
+
+An administrator can offer a helper to everybody, also while sharing is off. It then stands in everyone's list under **Offered to everyone**, switched off. Each person reads it before they switch it on, and when it changes it is off for them until they look again.

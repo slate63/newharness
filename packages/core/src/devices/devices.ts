@@ -280,7 +280,9 @@ export class Devices {
     accounts.audit(user.username, "made a command to add a computer");
     // Docker's own list of system calls stops the command sandbox. The image brings the list that lets it start, and nothing else is granted.
     const profile = "newharness-seccomp.json";
-    const command = `docker run --rm --entrypoint cat ${config.runnerImage} /app/apps/server/security/seccomp.json > ${profile} && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=${profile} -v newharness-runner:/data -e NH_ROLE=runner -e NH_RUNNER_NAME="$(hostname)" -e NH_JOIN=${text} ${config.runnerImage}`;
+    // This is the name of the machine that runs Docker. On Linux, Docker knows it only when it is told.
+    const machine = "host.docker.internal", named = new URL(address).hostname === machine ? ` --add-host ${machine}:host-gateway` : "";
+    const command = `docker run --rm --entrypoint cat ${config.runnerImage} /app/apps/server/security/seccomp.json > ${profile} && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=${profile}${named} -v newharness-runner:/data -e NH_ROLE=runner -e NH_RUNNER_NAME="$(hostname)" -e NH_JOIN=${text} ${config.runnerImage}`;
     return { text, command, address, expiresAt };
   }
   #whyNot(user: Pick<User, "id" | "role">): string | undefined {

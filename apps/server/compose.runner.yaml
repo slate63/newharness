@@ -26,6 +26,8 @@ services:
       - seccomp:./security/seccomp.json
       # On a host with AppArmor (Ubuntu, Debian), load the profile as docs/administration.md says, and take the # away here.
       # - apparmor:newharness
+    # For a server on this same computer that was opened under this name.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ${NH_DATA_FOLDER:-data}:/data
 volumes:

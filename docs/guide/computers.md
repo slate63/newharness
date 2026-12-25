@@ -128,7 +128,7 @@ docker stop newharness-runner && docker rm newharness-runner
 docker run --rm --entrypoint cat ghcr.io/slate63/newharness-server:edge /app/apps/server/security/seccomp.json > newharness-seccomp.json && docker run -d --name newharness-runner --restart unless-stopped --security-opt seccomp=newharness-seccomp.json -v newharness-runner:/data -e NH_ROLE=runner ghcr.io/slate63/newharness-server:edge
 ```
 
-It needs no new command from the page. The runner's key, its copies and what was installed there are in its Docker volume and stay. On a system with AppArmor, load the [profile](#ubuntu-debian-and-others-with-apparmor) again after the first line, and add `--security-opt apparmor=newharness` after `docker run -d` as before.
+It needs no new command from the page. The runner's key, its copies and what was installed there are in its Docker volume and stay. On a system with AppArmor, load the [profile](#ubuntu-debian-and-others-with-apparmor) again after the first line, and add `--security-opt apparmor=newharness` after `docker run -d` as before. If the command from the page held `--add-host host.docker.internal:host-gateway`, add that there too.
 
 ## Remove one
 

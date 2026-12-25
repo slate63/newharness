@@ -148,7 +148,7 @@ int main(void) {
   const char *role = getenv("NH_ROLE");
   find_user(&user, &group);
   hand_over_new_folders(user, group);
-  /* A runner calls its server and nothing else, so it asks for no other name. */
+  /* A runner calls its server and nothing else, so it asks for no other name. The command that adds it tells Docker this one where it is needed. */
   if (!role || strcmp(role, "runner") != 0) name_the_host();
   if ((role && *role) || !can_separate()) {
     become(user, group);

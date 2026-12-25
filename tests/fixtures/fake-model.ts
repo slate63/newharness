@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { ChatMessage, Fetch, ToolDefinition } from "../../packages/runtime/src/index.ts";
 
-export type FakeRequest = { messages: ChatMessage[]; tools?: ToolDefinition[]; max_tokens?: number; response_format?: unknown; model: string };
+export type FakeRequest = { messages: ChatMessage[]; tools?: ToolDefinition[]; max_tokens?: number; response_format?: unknown; chat_template_kwargs?: { enable_thinking: boolean }; reasoning_effort?: string; model: string };
 export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string }; delayMs?: number; /** What it says the request took, instead of an estimate. */ promptTokens?: number };
 export type Script = (request: FakeRequest, index: number) => FakeReply;
 

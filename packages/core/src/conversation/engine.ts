@@ -27,6 +27,7 @@ import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./pre
 import { filesIn, mayRefusePictures, newPictures, pictureRefused, refusedNotice } from "./refused-pictures.ts";
 import { blockCall, type ContentOf, isOnlyShown, leftOutOf, loadPictures, nextStep, render, type Rendered, sameModel } from "./render.ts";
 import { closedNotice, skillPart, skillTexts } from "./skill-texts.ts";
+import { spokenNotice, wasSpoken } from "./spoken.ts";
 import type { EventKind, EventOf, PrefixBody, StoredConversation } from "./store.ts";
 import { summaryMessages } from "./summary-messages.ts";
 import { capText, characters, estimateTokens, holdsPicture, learnRatio, messageTokens, pictureTokens, tokensFor } from "./tokens.ts";
@@ -1124,7 +1125,9 @@ export class Engine {
     const partial = { text: "", reasoning: "", tool: "" };
     run.partial = partial;
     const conversation = space.conversation(id);
-    const request = this.#requestOf(space, conversation, model, rendered, await loadPictures(messages), run.abort.signal);
+    // Whoever listens would wait in silence while the model thinks. The effort of the conversation stays as it is for what is typed.
+    const asked = wasSpoken(space.storeFor(id).path(id)) ? { ...conversation, effort: "off" as const } : conversation;
+    const request = this.#requestOf(space, asked, model, rendered, await loadPictures(messages), run.abort.signal);
     if (run.clock) run.clock.sent ??= performance.now();
     for await (const delta of streamChat(model.endpoint, request)) {
       taken();
@@ -1675,6 +1678,8 @@ export class Engine {
     // That a picture was refused was in the request, and its message says that it was not shown.
     const path = store.path(id);
     for (const event of path.slice(path.findIndex((entry) => entry.id === start) + 1)) if (event.kind === "notice" && event.body.label !== pictureRefused && !isOnlyShown(event.body)) this.append(space, id, "notice", event.body);
+    // The message goes along word for word, but what stood beside it does not.
+    if (carried.length && wasSpoken(path)) this.append(space, id, "notice", spokenNotice);
     // A skill closed while the summary was written is not carried on, but the summary may still speak of it.
     const { skills } = space.conversation(id);
     for (const skill of before) if (!skills.some((entry) => entry.name === skill.name)) this.append(space, id, "notice", closedNotice(skill.name));

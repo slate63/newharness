@@ -75,7 +75,7 @@ function addressesAt({ buffer: { active }, cols }: Screen, row: number, open: (a
 }
 
 /** Draws one terminal in `place`. Loaded when the first one is shown. */
-export function drawTerminal(place: HTMLElement, id: string, { cols, rows, label, isAloud }: Size & { label: string; isAloud: boolean }, events: ScreenEvents): TerminalView {
+export function drawTerminal(place: HTMLElement, id: string, { cols, rows, label, isAloud, isLines }: Size & { label: string; isAloud: boolean; /** It only shows what is printed. Lines are typed below it. */ isLines: boolean }, events: ScreenEvents): TerminalView {
   const screen = new Screen({
     cols, rows, scrollback: 5000, fontSize: 13, fontFamily: getComputedStyle(place).fontFamily, cursorBlink: false, screenReaderMode: isAloud, theme: coloursOf(place),
     // Programs choose colours for a dark screen. On a light one they stay readable.
@@ -195,7 +195,9 @@ export function drawTerminal(place: HTMLElement, id: string, { cols, rows, label
   screen.onData((data) => { typed += data; void send(); });
   screen.onSelectionChange(() => events.onSelect(screen.getSelection()));
   let wasEscape = false;
-  screen.attachCustomKeyEventHandler(({ type, key }) => {
+  screen.attachCustomKeyEventHandler(({ type, key, shiftKey }) => {
+    // Only the keys that scroll. All others stay with the browser, so that Tab goes on and Ctrl+C copies.
+    if (isLines) return shiftKey && /^(PageUp|PageDown|Home|End)$/.test(key);
     if (type !== "keydown" || key === "Shift") return true;
     const leaves = key === "Tab" && wasEscape;
     wasEscape = key === "Escape";

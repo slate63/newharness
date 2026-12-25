@@ -1,20 +1,23 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Terminal } from "@newharness/protocol";
+import type { CommandStatus, Terminal } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import { newId } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { enginesOf } from "../workspace/engines/engines.ts";
 import type { GitAuthor } from "../workspace/git/git-work.ts";
+import type { Root } from "../workspace/workspace.ts";
 import { OutputBuffer } from "./buffer.ts";
+import { openLines } from "./lines.ts";
 
-/** What stands behind a terminal: a program in the sandbox, or a test. A handler gets what came before it was set, too. */
+/** What stands behind a terminal: a program in the sandbox, the built-in shell, or a test. A handler gets what came before it was set, too. */
 export interface TerminalSource {
   onData(handler: (bytes: Uint8Array) => void): void;
   onBusy(handler: (busy: boolean) => void): void;
   /** `why` is empty when the shell ended by itself. */
   onEnd(handler: (code: number | null, why: string) => void): void;
+  /** In a terminal of lines this is one whole line, or the character U+0003 alone. Throws a UserError when it cannot be taken now. */
   write(bytes: Uint8Array): void;
   resize(cols: number, rows: number): void;
   pause(): void;
@@ -36,7 +39,7 @@ const onlyRead = "This folder can only be read here.";
 const pageKey = (id: string) => `terminal:${id}`;
 
 type Held = {
-  id: string; userId: string; workspaceId: string; name: string; cols: number; rows: number; state: Terminal["state"]; busy: boolean; exitCode: number | null; endedWhy: string;
+  id: string; userId: string; workspaceId: string; name: string; kind: Terminal["kind"]; cols: number; rows: number; state: Terminal["state"]; busy: boolean; exitCode: number | null; endedWhy: string;
   buffer: OutputBuffer; source?: TerminalSource;
   /** Looks for a page while the output waits. */
   waiting?: NodeJS.Timeout;
@@ -72,7 +75,7 @@ export class Terminals {
     const numbers = [...this.#open.values()].filter((held) => held.userId === space.id && held.workspaceId === workspaceId).map((held) => Number(held.name.split(" ").at(-1)));
     const { promise: over, resolve: isOver } = Promise.withResolvers<void>();
     const held: Held = {
-      id, userId: space.id, workspaceId, name: `Terminal ${Math.max(0, ...numbers) + 1}`, cols, rows, state: "starting", busy: false, exitCode: null, endedWhy: "", usedAt: Date.now(), over, isOver,
+      id, userId: space.id, workspaceId, name: `Terminal ${Math.max(0, ...numbers) + 1}`, kind: this.#engineOf(space, workspaceId) === "built-in" ? "lines" : "screen", cols, rows, state: "starting", busy: false, exitCode: null, endedWhy: "", usedAt: Date.now(), over, isOver,
       buffer: new OutputBuffer(({ seq, text }) => this.#s.bus.toOpen(space.id, pageKey(id), { type: "terminal.output", id, seq, text })),
     };
     // It counts from now on, so that several asked for at once stay within the limits.
@@ -174,22 +177,34 @@ export class Terminals {
   async #inEngine(space: UserSpace, workspaceId: string, id: string, { cols, rows }: { cols: number; rows: number }): Promise<TerminalSource> {
     const { workspaceManager: manager, workspaces } = this.#s;
     if (manager.doing(workspaceId) === "deleting") throw notFound("workspace");
-    const status = enginesOf(this.#s).status(space, { kind: "agent", workspaceId });
-    if (status.engine === "none") throw new UserError("unavailable", "Commands cannot run on this server, so there is no terminal.");
+    const place = this.#engineOf(space, workspaceId);
+    if (place === "none") throw new UserError("unavailable", "Commands cannot run on this server, so there is no terminal.");
     const folder = join(space.folder, "terminals", workspaceId);
     const temporary = join(folder, "tmp");
     mkdirSync(temporary, { recursive: true, mode: 0o700 });
+    const rootNow = (): Root => {
+      const root = manager.rootFor(space, workspaceId);
+      // The built-in shell has words for the assistant where commands only read. To a person it is a folder that nothing can be written in.
+      return place === "built-in" && root.commands === "read" ? { inside: root.inside, host: root.host, writable: false, refusal: "this folder can only be read here" } : root;
+    };
     const engine = enginesOf(this.#s).open(space, null, {
       userId: space.id, conversationId: null, workspaceId, folder: "/workspace", files: null, spillFolder: folder,
-      roots: () => [manager.rootFor(space, workspaceId), { inside: "/tmp", host: temporary, writable: true }, ...workspaces.alsoReads(space)],
+      roots: () => [rootNow(), { inside: "/tmp", host: temporary, writable: true }, ...workspaces.alsoReads(space)],
       egressSocket: () => manager.egressFor(space, workspaceId, pageKey(id)), refusedHosts: () => [], hosts: () => manager.hosts(space, workspaceId),
       author: () => this.#author(space), guard: () => manager.guard(space, workspaceId),
     });
-    if (!engine.openTerminal) throw new UserError("unavailable", "A terminal needs the command sandbox, which this server does not have.");
+    if (place === "built-in") {
+      // Asked again before each line: the folder can have changed hands, and nothing starts between the files of two branches.
+      const before = async (signal: AbortSignal) => { await manager.still(workspaceId, signal); manager.rootFor(space, workspaceId); };
+      return openLines({ engine, folder: "/workspace", before, log: this.#s.config.log });
+    }
+    if (!engine.openTerminal) throw new UserError("unavailable", "The commands of this workspace run on another computer. There is no terminal for that yet.");
     // Nothing starts between the files of two branches.
     await manager.still(workspaceId);
     return engine.openTerminal(id, cols, rows);
   }
+
+  #engineOf(space: UserSpace, workspaceId: string): CommandStatus["engine"] { return enginesOf(this.#s).status(space, { kind: "agent", workspaceId }).engine; }
 
   #printed(held: Held, bytes: Uint8Array): void {
     held.usedAt = Date.now();
@@ -233,8 +248,8 @@ export class Terminals {
     return held;
   }
   #tell(held: Held): void { this.#s.bus.toUser(held.userId, { type: "terminal.changed", terminal: this.#describe(held) }); }
-  #describe({ id, workspaceId, name, cols, rows, state, busy, exitCode, endedWhy }: Held): Terminal {
-    return { id, workspaceId, name, kind: "screen", cols, rows, state, busy, exitCode, endedWhy: state === "ended" ? endedWhy : "" };
+  #describe({ id, workspaceId, name, kind, cols, rows, state, busy, exitCode, endedWhy }: Held): Terminal {
+    return { id, workspaceId, name, kind, cols, rows, state, busy, exitCode, endedWhy: state === "ended" ? endedWhy : "" };
   }
 }
 

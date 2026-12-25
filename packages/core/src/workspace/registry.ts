@@ -6,6 +6,7 @@ import { writableFiles } from "../helpers/kinds.ts";
 import { rootOf } from "../online/root.ts";
 import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
+import type { Doors } from "./door.ts";
 import type { Engines } from "./engines/engines.ts";
 import { runsElsewhere } from "./engines/at-work.ts";
 import { runsInSandbox, terminalInSandbox } from "./engines/sandbox.ts";
@@ -39,6 +40,13 @@ export class Workspaces {
   beforeChange: <T>(space: UserSpace, conversation: StoredConversation, action: FileAction, work: (before: BeforeChange) => Promise<T>) => Promise<T> = (_space, _conversation, _action, work) => work({ undoable: false, why: "", done: () => {} });
   /** Told when a command that a conversation runs in the background has ended. */
   backgroundEnded: (space: UserSpace, conversationId: string) => void = () => {};
+  /**
+   * The way in to ports that commands of agent work open. Nothing in the server sets it, and no setting does: a preview of running programs has to be
+   * shown to be safe against a hostile page first. Without it no command gets a door.
+   */
+  doors: Doors | undefined;
+  /** Told when a command in the background has opened a port that its door leads to. */
+  portOpened: (space: UserSpace, conversationId: string, handle: string, port: number) => void = () => {};
 
   /** Told when a conversation is done with its workspace. */
   closed: (conversationId: string) => void = () => {};
@@ -72,7 +80,7 @@ export class Workspaces {
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
-      ended: () => this.backgroundEnded(space, conversation.id), author: () => this.authorFor(space),
+      ended: () => this.backgroundEnded(space, conversation.id), doors: () => this.doors, port: (handle, port) => this.portOpened(space, conversation.id, handle, port), author: () => this.authorFor(space),
       guard: () => (conversation.kind === "agent" && conversation.workspaceId ? this.guardFor(space, conversation.workspaceId) : noGuard()),
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },

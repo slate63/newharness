@@ -24,6 +24,8 @@ export interface GitWork {
   fetchRef(ref: string, as: string, o: { depth: number | null; signal: AbortSignal }): Promise<string>;
   /** Null without a repository, and when git cannot read it. */
   state(): Promise<GitState | null>;
+  /** Copies a branch with its commits out of the repository in another folder of the same person, and gives its newest commit. Refuses a name that exists. Files and the branch this one is on stay as they are. */
+  takeBranch(from: Pick<GitPlace, "folder">, name: string): Promise<string>;
   /** Newest work first. */
   branches(): Promise<{ name: string; local: boolean }[]>;
   /**

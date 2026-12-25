@@ -9,7 +9,7 @@ import { resolveWorkspace, usualWorkspace } from "../workspaces/workspace-select
 import { WorkFields, workLimits, workProblem, type Work } from "./work-fields.tsx";
 
 const words = strings.jobs;
-export const emptyWork = (): Work => ({ title: "", prompt: "", workspace: usualWorkspace(workspaces.get().list ?? []), mode: "ask", model: null, turns: "", minutes: "", web: false });
+export const emptyWork = (): Work => ({ title: "", prompt: "", workspace: usualWorkspace(workspaces.get().list ?? []), ownCopy: false, mode: "ask", model: null, turns: "", minutes: "", web: false });
 
 export function JobDialog({ onClose }: { onClose: () => void }) {
   const [work, setWork] = useState(emptyWork);
@@ -21,7 +21,7 @@ export function JobDialog({ onClose }: { onClose: () => void }) {
     const started = await attempt(async () => {
       const workspaceId = await resolveWorkspace(work.workspace);
       change({ workspace: workspaceId });
-      putJob(await call("jobs.create", { prompt: work.prompt, workspaceId, mode: work.mode, limits: workLimits(work), ...(work.title.trim() && { title: work.title.trim() }), ...(work.model && { model: work.model }), ...(work.web && { web: true }) }));
+      putJob(await call("jobs.create", { prompt: work.prompt, workspaceId, mode: work.mode, ...(work.ownCopy && { ownCopy: true }), limits: workLimits(work), ...(work.title.trim() && { title: work.title.trim() }), ...(work.model && { model: work.model }), ...(work.web && { web: true }) }));
       return true;
     });
     setBusy(false);

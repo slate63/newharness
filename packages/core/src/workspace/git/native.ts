@@ -63,7 +63,7 @@ export type NativeGitServices = {
   egressSocket: () => Promise<string | undefined>;
 };
 
-type HereOptions = { writable?: boolean; args?: string[]; environment?: Record<string, string>; maxBytes?: number };
+type HereOptions = { writable?: boolean; /** Mounted as well, only to be read. */ from?: Mount; args?: string[]; environment?: Record<string, string>; maxBytes?: number };
 
 /** The git program, always in the command sandbox: a repository can hold what makes git start other programs. */
 export class NativeGit implements GitWork {
@@ -94,10 +94,10 @@ export class NativeGit implements GitWork {
     } finally { rmSync(ask, { recursive: true, force: true }); }
   }
   /** On the files alone, without any network. */
-  async #here(script: string, { writable = false, args = [], environment = {}, maxBytes }: HereOptions = {}) {
+  async #here(script: string, { writable = false, from, args = [], environment = {}, maxBytes }: HereOptions = {}) {
     const mount = this.#s.mount(writable);
     // An offered folder can be a whole disk, and nobody waits minutes for the name of its branch.
-    return runConfined([mount], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`, ...(args.length ? ["git", ...args] : [])], { timeoutMs: mount.noLink ? 10_000 : 120_000, environment: { ...ownRepository, ...environment }, ...(maxBytes ? { maxBytes } : {}) });
+    return runConfined(from ? [mount, from] : [mount], ["/bin/bash", "-c", `g() { git ${gitOptions} "$@"; }; ${script}`, ...(args.length ? ["git", ...args] : [])], { timeoutMs: mount.noLink ? 10_000 : 120_000, environment: { ...ownRepository, ...environment }, ...(maxBytes ? { maxBytes } : {}) });
   }
   /** What git answers, without its warnings, which are only for the message when it fails. */
   async #says(command: string, options: HereOptions = {}): Promise<string> { return (await this.#answer(command, options)).output; }
@@ -155,6 +155,17 @@ export class NativeGit implements GitWork {
       else if (!found.has(name)) found.set(name, false);
     }
     return [...found].map(([name, local]) => ({ name, local }));
+  }
+
+  async takeBranch({ folder }: Pick<GitPlace, "folder">, name: string): Promise<string> {
+    needRepository(this.#place.folder);
+    needRepository(folder);
+    needBranchName(name, true);
+    if ((await this.branches()).some((branch) => branch.name === name)) throw new UserError("conflict", gitSays.taken(name));
+    const ref = `refs/heads/${name}`;
+    // Only this one fetch may come from a folder, and there is no way out for it.
+    await this.#says(`g -c protocol.file.allow=always fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --update-shallow /from/.git ${quote(`${ref}:${ref}`)}`, { writable: true, from: { host: folder, inside: "/from", writable: false } });
+    return this.#needCommit(ref);
   }
 
   async switchTo(branch: string, make: boolean, from?: { commit: string; known: string | null }): Promise<void> {

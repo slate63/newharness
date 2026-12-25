@@ -23,6 +23,7 @@ import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { Switch } from "../ui/field.tsx";
 import { Loading, Notice } from "../ui/parts.tsx";
+import { canCopy, OwnCopy } from "../workspaces/copies.tsx";
 import { BranchPicker, LocationPicker, ProjectPicker, WorkspacePicker } from "../workspaces/place.tsx";
 import { Busy, isUntrusted, TrustQuestion } from "../workspaces/workspaces-screen.tsx";
 import { newWorkspace, resolveWorkspace, usualWorkspace } from "../workspaces/workspace-select.tsx";
@@ -50,7 +51,8 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
   const [awaited, setAwaited] = useState(asked === first ? null : asked);
   // A folder of the server's machine that was just chosen, until the workspace that stands for it is there.
   const [awaitedFolder, setAwaitedFolder] = useState<string | null>(null);
-  const setWorkspace = (id: string): void => { setAwaited(null); setAwaitedFolder(null); setWanted(id); };
+  const [ownCopy, setOwnCopy] = useState(false);
+  const setWorkspace = (id: string): void => { if (id !== wanted) setOwnCopy(false); setAwaited(null); setAwaitedFolder(null); setWanted(id); };
   const arrived = useWorkspace(awaited);
   if (arrived) setWorkspace(arrived.id);
   const opened = useStore(workspaces, ({ list }) => (awaitedFolder === null ? undefined : list?.find((each) => each.offered?.name === awaitedFolder)?.id));
@@ -88,7 +90,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
     await attempt(async () => {
       const workspaceId = await resolveWorkspace(workspace);
       setWorkspace(workspaceId);
-      await startChat({ kind: "agent", workspaceId, mode, ...(helper ? { helper: helper.helper } : { model, effort }), ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
+      await startChat({ kind: "agent", workspaceId, mode, ...(ownCopy && !incognito && canCopy(chosen) && { ownCopy: true }), ...(helper ? { helper: helper.helper } : { model, effort }), ...(project && { projectId: project }), ...(incognito && { incognito }), ...web.params }, newAgent);
     });
     setStarting(false);
   };
@@ -116,6 +118,7 @@ function NewAgentForm({ main, first, firstProject, asked }: { main: ModelRef; fi
           {chosen && isUntrusted(chosen) && <TrustQuestion key={chosen.id} workspace={chosen} />}
           <div className="new-chat-options" role="group" aria-label={words.options}>
             <ModeChoice value={mode} onChange={setMode} />
+            {!incognito && <OwnCopy workspaceId={workspace} checked={ownCopy} onChange={setOwnCopy} />}
             <Switch label={strings.chat.incognito} help={words.incognitoHelp} needsServer={false} checked={incognito} onChange={setIncognito} />
           </div>
         </div>

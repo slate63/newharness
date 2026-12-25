@@ -14,7 +14,7 @@ export type StartForm = Pick<StartDraft, "name" | "enabled" | "prompt" | "ifStil
   repository: string; what: Watched[]; branch: string;
   accountId: string; folder: string; from: string; subject: string;
   /** The workspace whose files are watched. */ watched: string; pattern: string; settle: string;
-  does: "agent" | "chat" | "tell"; workspace: string; mode: PermissionMode; turns: string; minutes: string; hosts: boolean;
+  does: "agent" | "chat" | "tell"; workspace: string; mode: PermissionMode; ownCopy: boolean; turns: string; minutes: string; hosts: boolean;
   projectId: string; web: boolean; model: ModelRef | null;
 };
 
@@ -24,8 +24,10 @@ const usualEvery: Partial<Record<WhenKind, string>> = { feed: "60", git: "15", m
 export function changeWhen(form: StartForm, when: WhenKind): StartForm {
   const next = { ...form, when, every: usualEvery[when] ?? form.every };
   if (isTimed(when) === isTimed(form.when)) return next;
-  return { ...next, whenAsked: isTimed(when) ? "wait" : "refuse", mode: isTimed(when) || form.mode === "plan" ? form.mode : "ask" };
+  return settleMode({ ...next, whenAsked: isTimed(when) ? "wait" : "refuse" });
 }
+/** What comes from outside may change files unasked only in a copy. */
+export const settleMode = (form: StartForm): StartForm => (isTimed(form.when) || form.ownCopy || form.mode === "plan" ? form : { ...form, mode: "ask" });
 
 const two = (value: number): string => String(value).padStart(2, "0");
 const toLocal = (iso: string): string => { const at = new Date(iso); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`; };
@@ -37,13 +39,13 @@ export function formOf(start: Start | null, workspace: string, timeZone: string)
     when: "repeat", plan: { every: "weekday", time: "09:00" }, timeZone, at: "", check: "secret", perHour: "6", every: "60", url: "", repository: "", what: ["issues"], branch: "",
     accountId: "", folder: "INBOX", from: "", subject: "", watched: workspace, pattern: "", settle: "30",
     // As the server has them unless its administrator changed them, which it does not tell everyone.
-    does: "chat", workspace, mode: "ask", turns: "200", minutes: "240", hosts: true, projectId: "", web: false, model: null,
+    does: "chat", workspace, mode: "ask", ownCopy: false, turns: "200", minutes: "240", hosts: true, projectId: "", web: false, model: null,
   };
   if (!start) return fresh;
   const { name, enabled, prompt, ifStillGoing, withLast, tellMe, whenAsked, tools, model, does } = start;
   const form: StartForm = { ...fresh, ...whenFields(start.when), name, enabled, prompt, ifStillGoing, withLast, tellMe, whenAsked, tools, model };
   switch (does.kind) {
-    case "agent": return { ...form, does: "agent", workspace: does.workspaceId, mode: does.mode, turns: String(does.limits.turns), minutes: String(does.limits.minutes), web: does.web, hosts: does.hosts };
+    case "agent": return { ...form, does: "agent", workspace: does.workspaceId, mode: does.mode, ownCopy: does.ownCopy, turns: String(does.limits.turns), minutes: String(does.limits.minutes), web: does.web, hosts: does.hosts };
     case "chat": return { ...form, does: "chat", projectId: does.projectId ?? "", web: does.web };
     // No server can save research yet.
     case "research": case "tell": return { ...form, does: "tell" };
@@ -117,13 +119,13 @@ function whenOf(form: StartForm, hosts: readonly GitHost[]): StartWhen {
 }
 /** What is saved. `workspaceId` is where agent work happens, which may have been made just now. */
 export function draftOf(form: StartForm, workspaceId: string, hosts: readonly GitHost[]): StartDraft {
-  const { name, enabled, prompt, does, web, mode, hosts: reaches, turns, minutes, projectId, model, ifStillGoing, withLast, tellMe, whenAsked, tools } = form;
+  const { name, enabled, prompt, does, web, mode, ownCopy, hosts: reaches, turns, minutes, projectId, model, ifStillGoing, withLast, tellMe, whenAsked, tools } = form;
   const base = { name: name.trim(), enabled, when: whenOf(form, hosts), prompt, ifStillGoing, whenAsked };
   // It uses no model, so nothing else can be chosen for it.
   if (does === "tell") return { ...base, does: { kind: "tell" }, model: null, withLast: false, tellMe: "always", tools: [] };
   return {
     ...base, model, withLast, tellMe, tools,
-    does: does === "agent" ? { kind: "agent", workspaceId, ownCopy: false, mode, limits: { turns: Number(turns), minutes: Number(minutes) }, web, hosts: reaches } : { kind: "chat", projectId: projectId || null, web },
+    does: does === "agent" ? { kind: "agent", workspaceId, ownCopy, mode, limits: { turns: Number(turns), minutes: Number(minutes) }, web, hosts: reaches } : { kind: "chat", projectId: projectId || null, web },
   };
 }
 

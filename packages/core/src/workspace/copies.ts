@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationEvent, Workspace } from "@newharness/protocol";
@@ -7,6 +8,7 @@ import type { Services } from "../server/services.ts";
 import { folderBytes } from "../server/upkeep.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
+import { isRepository } from "./git/checks.ts";
 
 /** So many copies one workspace can have. A copy of a copy counts for the first original. */
 const mostCopies = 5;
@@ -15,6 +17,12 @@ const label = "copy";
 const halfMade = "The copy may hold half-made changes.";
 /** Why the state of a copy's files at the moment it was made is kept. */
 const whyKept = (id: string): string => `copy:${id}`;
+const inOriginal = "You work in the workspace itself again";
+/** A name for the branch of a copy that nobody has yet. */
+export function branchFor(title: string): string {
+  const name = title.normalize("NFKD").toLowerCase().replace(/[^a-z\d]+/g, "-").slice(0, 41).replace(/^-/, "").slice(0, 40).replace(/-$/, "");
+  return `work/${name || "copy"}-${randomInt(36 ** 4).toString(36).padStart(4, "0")}`;
+}
 
 /**
  * Copies of a workspace: each a workspace of its own with all the files, so that several agents can work on one repository without disturbing each other.
@@ -24,9 +32,9 @@ export class Copies {
   readonly #s: Services;
   /** Copies that are being made now, by the original they count for. */
   readonly #making = new Map<string, number>();
-  readonly #atWork: (space: UserSpace, workspaceId: string) => boolean;
-  /** `atWork`: whether an agent or a command works in a workspace now. */
-  constructor(services: Services, atWork: (space: UserSpace, workspaceId: string) => boolean) { this.#s = services; this.#atWork = atWork; }
+  readonly #atWork: (space: UserSpace, workspaceId: string, except?: string) => boolean;
+  /** `atWork`: whether an agent or a command works in a workspace now, apart from the conversation `except`. */
+  constructor(services: Services, atWork: (space: UserSpace, workspaceId: string, except?: string) => boolean) { this.#s = services; this.#atWork = atWork; }
 
   /** The workspace whose hosts, rules and sign-in count for this one: the original of a copy, or the workspace itself. */
   rootOf(space: UserSpace, id: string): string { return this.#s.workspaceManager.rootOf(space, id); }
@@ -35,23 +43,36 @@ export class Copies {
   /** The snapshot of a copy's files as they were when it was made, kept as long as the copy is there. Undefined for what is no copy. */
   held(space: UserSpace, id: string): string | undefined { return snapshotsOf(this.#s).pinned(space, id, whyKept(id))[0]; }
 
+  /** Takes another state for the one that the copy began with: what changes from then on is what can be brought back. */
+  hold(space: UserSpace, id: string, snapshot: string): void {
+    const snapshots = snapshotsOf(this.#s);
+    space.db.transaction(() => { snapshots.unpin(space, id, whyKept(id)); snapshots.pin(space, id, whyKept(id), snapshot); });
+  }
+
+  /** Throws when no copy can be made of this workspace, before anything is made or saved for it. `incognito`: it is for such a conversation. */
+  refuse(space: UserSpace, workspaceId: string, incognito = false): void {
+    const manager = this.#s.workspaceManager;
+    // Before anything else. It also fails for a workspace that is not this person's.
+    const refusal = manager.copyRefusal(space, workspaceId);
+    if (refusal) throw new UserError("refused", refusal);
+    // What such a conversation made goes when it is closed, and a copy would stay.
+    if (incognito) throw new UserError("invalid", "An incognito conversation cannot have a copy of a workspace.");
+    const root = manager.rootOf(space, workspaceId);
+    if (manager.copiesOf(space, root).length + (this.#making.get(root) ?? 0) >= mostCopies) {
+      throw new UserError("refused", `There are ${mostCopies} copies of ${manager.name(space, root)}. Bring one back or delete it first.`);
+    }
+    if (lstatSync(join(manager.folder(space, workspaceId), ".git"), { throwIfNoEntry: false })?.isFile()) throw new UserError("invalid", "This folder is a linked git worktree. Add the main repository instead.");
+  }
+
   /**
    * Makes a copy with everything the workspace holds, also what git ignores and installed packages. `conversationId` is the conversation it is for.
    * Agents in the original go on meanwhile. When the state of the copied files cannot be kept, there is no copy, because nothing could be brought back safely.
    */
   async make(space: UserSpace, workspaceId: string, conversationId: string | null): Promise<Workspace> {
     const { workspaceManager: manager, disk } = this.#s;
-    // Before anything else. It also fails for a workspace that is not this person's.
-    const refusal = manager.copyRefusal(space, workspaceId);
-    if (refusal) throw new UserError("refused", refusal);
-    // What such a conversation made goes when it is closed, and a copy would stay.
-    if (conversationId !== null && space.conversation(conversationId).incognito) throw new UserError("invalid", "An incognito conversation cannot have a copy of a workspace.");
+    this.refuse(space, workspaceId, conversationId !== null && space.conversation(conversationId).incognito);
     const root = manager.rootOf(space, workspaceId);
-    if (manager.copiesOf(space, root).length + (this.#making.get(root) ?? 0) >= mostCopies) {
-      throw new UserError("refused", `There are ${mostCopies} copies of ${manager.name(space, root)}. Bring one back or delete it first.`);
-    }
     const from = manager.folder(space, workspaceId);
-    if (lstatSync(join(from, ".git"), { throwIfNoEntry: false })?.isFile()) throw new UserError("invalid", "This folder is a linked git worktree. Add the main repository instead.");
     const busy = () => { const doing = manager.doing(workspaceId); if (doing) throw new UserError("conflict", `This workspace is busy: ${doing}.`); };
     busy();
 
@@ -62,7 +83,7 @@ export class Copies {
       await manager.noteInUse(space, workspaceId);
       release = await disk.ensureRoom(space.id, (await folderBytes(from)).bytes, 60_000);
       busy();
-      const notes = this.#atWork(space, workspaceId) ? [halfMade] : [];
+      const notes = this.#atWork(space, workspaceId, conversationId ?? undefined) ? [halfMade] : [];
       let snapshot = "";
       const id = await manager.copy(space, workspaceId, {
         conversationId, notes,
@@ -79,12 +100,24 @@ export class Copies {
       });
       snapshotsOf(this.#s).pin(space, id, whyKept(id), snapshot);
       await manager.measure(space, id);
+      await this.#ownBranch(space, id, (conversationId !== null && space.has(conversationId) && space.conversation(conversationId).title) || manager.name(space, root));
       return await manager.describe(space, id);
     } finally {
       release();
       const left = (this.#making.get(root) ?? 1) - 1;
       if (left > 0) this.#making.set(root, left); else this.#making.delete(root);
     }
+  }
+
+  /** Work in a copy begins on a branch of its own, where git works. Without one it goes on where the original stands. */
+  async #ownBranch(space: UserSpace, id: string, title: string): Promise<void> {
+    const manager = this.#s.workspaceManager;
+    if (!manager.hasGit || !isRepository(manager.folder(space, id))) return;
+    const name = branchFor(title);
+    try {
+      await manager.switchBranch(space, id, name, true, () => undefined);
+      manager.noteBranch(space, id, name);
+    } catch (error) { this.#s.config.log(`The branch of copy ${id}: ${error instanceof Error ? error.message : String(error)}`); }
   }
 
   /** Where the rules for commands of a workspace are kept: with the original of a copy. A workspace that is gone names itself. */
@@ -98,8 +131,14 @@ export class Copies {
     const manager = this.#s.workspaceManager;
     if (kind !== "agent" || !workspaceId || parentId || !manager.has(space, workspaceId)) return;
     const root = manager.rootOf(space, workspaceId);
-    if (root === workspaceId) return;
-    if (space.storeFor(id).path(id).some((event: ConversationEvent) => event.kind === "notice" && event.body.label === label)) return;
+    const told = space.storeFor(id).path(id).findLast((event): event is Extract<ConversationEvent, { kind: "notice" }> => event.kind === "notice" && event.body.label === label && event.body.text.startsWith("You work in"));
+    const isHome = told === undefined || told.body.text.startsWith(inOriginal);
+    if (root === workspaceId) {
+      // Its copy had nothing more to bring back and is gone.
+      if (!isHome) append({ label, text: `${inOriginal}, not in a copy. Its files may be different: read them again before you rely on them.` });
+      return;
+    }
+    if (!isHome) return;
     // A name can hold anything, also a new line or a quote that would end the sentence early.
     const name = manager.name(space, root).replace(/[\p{Cc}\u2028\u2029"]/gu, " ");
     append({ label, text: `You work in a copy of the workspace "${name}". Nothing here reaches it until the user brings it back.` });

@@ -28,6 +28,8 @@ export const GitJob = z.discriminatedUnion("do", [
   z.object({ do: z.literal("diff"), from: Refs, to: Refs.nullable(), fromAncestor: z.boolean() }),
   z.object({ do: z.literal("log"), limit: z.number().int().min(0) }),
   z.object({ do: z.literal("commit"), message: z.string(), author: z.object({ name: z.string(), email: z.string() }), paths: z.array(z.string()).min(1) }),
+  /** Copies a branch out of another repository of the same person, whose folder is `from`. */
+  z.object({ do: z.literal("takeBranch"), name: Refs, from: z.string() }),
   /** These three talk to the git host, through the core. `depth`: only so many of the newest commits. */
   z.object({ do: z.literal("clone"), branch: Refs.optional(), depth: z.number().int().min(1).nullable() }),
   z.object({ do: z.literal("remote"), action: z.enum(["fetch", "pull", "push"]), branch: Refs, all: z.boolean(), /** For a push: what goes to the host in place of the newest commit. */ commit: Commit.optional() }),
@@ -44,6 +46,7 @@ const count = z.number().int().min(0);
 export const gitResults = {
   state: z.object({ branch: z.string().max(1000), changed: count, ahead: count, behind: count, partial: z.boolean() }).nullable(),
   branches: z.array(z.object({ name: z.string().max(1000), local: z.boolean() })),
+  takeBranch: Commit,
   switchTo: z.null(),
   status: z.array(z.object({ path: z.string().min(1), state: z.enum(["new", "changed", "deleted"]) })),
   commitOf: Commit.nullable(),

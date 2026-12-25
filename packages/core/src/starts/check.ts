@@ -22,5 +22,5 @@ export function checkCopy({ when, does }: Pick<StartDraft, "when" | "does">, bro
   if (does.kind !== "agent") return;
   const outside = brought || (when.kind !== "repeat" && when.kind !== "once");
   if (outside && does.mode === "auto-run" && does.hosts) throw new UserError("refused", "Work that something from outside starts can run commands without asking only when they reach no host.");
-  if (does.ownCopy || (outside && (does.mode === "accept-edits" || does.mode === "auto-run"))) throw new UserError("unavailable", "This needs a copy of its own, which this server cannot make yet.");
+  if (outside && !does.ownCopy && (does.mode === "accept-edits" || does.mode === "auto-run")) throw new UserError("refused", "Work that something from outside starts can change files without asking only in a copy of its own.");
 }

@@ -113,6 +113,8 @@ export const coreMethods = {
     window: e.WindowName.optional(), effort: e.ReasoningEffort.optional(), mode: e.PermissionMode.optional(), instructions: z.string().max(20_000).optional(),
     /** Whether it may use the web. Left out, the person's setting for new chats counts. */
     web: z.boolean().optional(),
+    /** Agent work in a copy of the workspace, which is made for it. The first message waits until it is there. */
+    ownCopy: z.boolean().optional(),
     /** Agent work with a helper itself: one that can be used there, or the text of one that need not be kept. */
     helper: z.union([z.object({ id }), z.object({ text: z.string().max(32_768) })]).optional(),
   }), e.Conversation),
@@ -143,7 +145,7 @@ export const coreMethods = {
   /** Takes back a message that still waits. It may be repeated, and fails only when the message was read. */
   "conversations.unsend": method(z.object({ id, eventId: id }), done),
   /** A copy of the conversation as it stands, to go on in without touching the original, which may be at work. Agent work goes on in the same workspace. */
-  "conversations.fork": method(z.object({ id }), e.Conversation),
+  "conversations.fork": method(z.object({ id, /** Agent work goes on in a copy of the workspace. */ ownCopy: z.boolean().optional() }), e.Conversation),
   /** Answers an earlier user message again, as a branch; optionally with another model. */
   "conversations.regenerate": method(z.object({ id, eventId: id, model: e.ModelRef.optional() }), done),
   "conversations.selectBranch": method(z.object({ id, eventId: id }), z.object({ head: id })),
@@ -286,7 +288,7 @@ export const coreMethods = {
   "conversations.continueAsAgent": method(z.object({ id, workspaceId: id, files: z.boolean().optional() }), e.Conversation),
 
   "jobs.list": method(none, z.array(e.Job)),
-  "jobs.create": method(z.object({ prompt: z.string().min(1).max(100_000), title: z.string().max(200).optional(), workspaceId: id, model: e.ModelRef.optional(), mode: e.PermissionMode, limits: e.JobLimits.partial().optional(), web: z.boolean().optional() }), e.Job),
+  "jobs.create": method(z.object({ prompt: z.string().min(1).max(100_000), title: z.string().max(200).optional(), workspaceId: id, model: e.ModelRef.optional(), mode: e.PermissionMode, limits: e.JobLimits.partial().optional(), web: z.boolean().optional(), /** In a copy of the workspace, which is made for it. */ ownCopy: z.boolean().optional() }), e.Job),
   "jobs.pause": method(z.object({ id }), e.Job),
   "jobs.resume": method(z.object({ id }), e.Job),
   "jobs.cancel": method(z.object({ id }), e.Job),

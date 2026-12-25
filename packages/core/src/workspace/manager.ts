@@ -87,6 +87,8 @@ export class WorkspaceManager {
   readonly #gitHosts = new Map<string, string>();
   /** Only where the server's own git is used: asking the git program is quick. */
   readonly #gitStates = new GitStates();
+  /** How many files of each copy were not brought back. Counting them looks through the whole copy. */
+  readonly #changes = new GitStates<number>(20_000);
   /** Folders of workspaces whose files were opened for changes. */
   readonly #changed = new Map<string, string>();
   /** Workspaces counted within the last minute, and whether there was agent work since. */
@@ -96,6 +98,8 @@ export class WorkspaceManager {
   readonly #uploads = new Map<string, { userId: string; stop: AbortController; over: Promise<void> }>();
   /** Whether a command runs in the sandbox on this workspace now, in any conversation. */
   commandRuns: (workspaceId: string) => boolean = () => false;
+  /** How many files changed in a copy and were not brought back. Set by the feature `copies`. */
+  changesIn: (space: UserSpace, id: string) => Promise<number | null> = async () => null;
   /** The server's own git, for where there is no sandbox. */
   ownGit: () => GitRunner | undefined = () => undefined;
   /** The folders of the server's machine, and whom they are offered to; set by their feature. Without it none can be reached. */
@@ -169,6 +173,16 @@ export class WorkspaceManager {
     const root = this.rootOf(space, id);
     return space.db.all("SELECT id, body FROM workspaces ORDER BY created_at, id").filter(({ id: other, body }) => String(other) !== root && (JSON.parse(String(body)) as Stored).copyOf === root).map((row) => String(row.id));
   }
+  /** The ids of all copies of this person that still have their original. */
+  allCopies(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces ORDER BY id").map((row) => String(row.id)).filter((id) => this.rootOf(space, id) !== id); }
+  /** For whom and when a copy was made, and on which branch. Undefined for what is no copy. */
+  copyInfo(space: UserSpace, id: string): Stored["copy"] { return this.#stored(space, id).copy; }
+  noteBranch(space: UserSpace, id: string, branch: string): void {
+    const { copy } = this.#stored(space, id);
+    if (copy) this.#write(space, id, { copy: { ...copy, branch } });
+    this.#s.changed(space.id);
+  }
+  lastUsed(space: UserSpace, id: string): number { return Date.parse(String(this.#row(space, id).last_used_at)); }
   /** What is being done to all of its files now, or undefined. */
   doing(id: string): string | undefined { return this.#busy.get(id) ?? (this.#moving.has(id) ? "cloning" : undefined); }
   files(space: UserSpace, id: string): LocalWorkspace {
@@ -194,7 +208,7 @@ export class WorkspaceManager {
         // The right to an offered folder can have ended since these files were opened.
         const now = root.commands === "read" ? this.rootFor(space, id) : root;
         if (!now.writable) throw new FileError("EROFS", `This cannot be changed: ${onlyRead}.`);
-        this.#gitStates.changed(id);
+        this.#touched(id);
       },
       ...(root.refusal ? { refusal: root.refusal } : {}), ...(root.temporary ? { temporary: root.temporary } : {}), ...(root.commands === "read" && caller !== "person" && caller !== "model" ? { keepsAll: "Nothing is deleted in this folder." } : {}),
     });
@@ -206,8 +220,8 @@ export class WorkspaceManager {
     const { configHash: _hash, checkedStand: _checked, copy: _copy, ...shown } = stored;
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
-    // What counts for a copy is shown with it. How many files changed in it is counted by whoever compares.
-    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, changed: null } } : {};
+    // What counts for a copy is shown with it. How many files changed in it is not known until they were counted.
+    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, changed: this.rootOf(space, id) === id ? null : this.#changes.shown(id, () => this.changesIn(space, id), () => this.#s.changed(space.id)) } } : {};
     const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
     try {
       const files = this.files(space, id);
@@ -242,6 +256,9 @@ export class WorkspaceManager {
     return this.#stored(space, this.rootOf(space, id)).hosts.filter((host) => this.#s.mayReach(space.id, host));
   }
   allHosts(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces").flatMap((row) => this.hosts(space, String(row.id))); }
+  #touched(id: string): void { this.#gitStates.changed(id); this.#changes.changed(id); }
+  /** What changed in a copy is measured from another state now. The old number says nothing any more, so it is counted at once. */
+  recount(id: string): void { this.#changes.forget(id); }
   touch(space: UserSpace, id: string): void { space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", now(), id); }
 
   /** With an `id`, its folder is there already. */
@@ -347,7 +364,7 @@ export class WorkspaceManager {
       guarded: (doing, work) => this.#guarded(space, id, doing, work), minding: (work) => this.#noteInUse(space, id).then(() => this.#minding(space, id, work)),
     };
     if (run) return new BuiltInGit(place, { run, root: (writable) => {
-      if (writable) { this.#needOwn(space, id); this.#gitStates.changed(id); }
+      if (writable) { this.#needOwn(space, id); this.#touched(id); }
       return this.rootFor(space, id);
     }, fetch: this.#s.gitFetch(space.id), agent: `NewHarness/${this.#s.version}`, mostBytes: this.#s.limitBytes, waits: (isWaiting) => {
       const doing = this.#busy.get(id);
@@ -692,7 +709,7 @@ export class WorkspaceManager {
   }
   /** Counts it now, or a minute after the last count, so that a busy agent does not keep the disk at work and its last change is still counted. */
   measureAfterWork(space: UserSpace, id: string): void {
-    this.#gitStates.changed(id);
+    this.#touched(id);
     if (!this.has(space, id) || this.offeredName(space, id) !== undefined) return;
     const counting = this.#counting.get(id);
     if (counting) { counting.again = true; return; }
@@ -738,6 +755,22 @@ export class WorkspaceManager {
     new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(space, id, hash), hash);
     return { checkedStand: stand };
   }
+  /** Gives a copy what it shared with its original, which is about to go: from then on it is a workspace of its own. */
+  #setFree(space: UserSpace, id: string, copy: string): void {
+    const trusted = this.trusted(space, copy);
+    const { hosts } = this.#stored(space, id);
+    const git = this.#s.secrets.get(space.id, `workspace:${id}:git`);
+    if (git) this.#s.secrets.set(space.id, `workspace:${copy}:git`, git);
+    space.db.transaction(() => {
+      this.#write(space, copy, { hosts, copyOf: undefined, copy: undefined, ...(trusted ? {} : { trusted: false, checkedStand: null }) });
+      new Agreements(space.db).copyBelow(agreedInstructions, `${id}/`, `${copy}/`);
+      for (const { rule } of space.db.all("SELECT rule FROM approval_rules WHERE workspace_id = ?", id)) {
+        space.db.run("INSERT INTO approval_rules (id, version, hash, updated_at, workspace_id, rule) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT DO NOTHING", newId(), sha256(String(rule)), now(), copy, String(rule));
+      }
+      space.db.run("DELETE FROM snapshot_pins WHERE workspace_id = ? AND why = ?", copy, `copy:${copy}`);
+    });
+    this.#changes.forget(copy);
+  }
   /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
   async delete(space: UserSpace, id: string): Promise<void> {
     const kind = this.kind(space, id);
@@ -748,7 +781,7 @@ export class WorkspaceManager {
       for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
     } finally { this.#busy.delete(id); }
     // A copy that is left stands for itself from now on, so what the original's lost trust kept from it is written down in the copy first.
-    for (const copy of this.#copiesBelow(space, id)) if (this.#stored(space, copy).trusted && !this.trusted(space, copy)) this.#write(space, copy, { trusted: false, checkedStand: null });
+    for (const copy of this.#copiesBelow(space, id)) this.#setFree(space, id, copy);
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     // Under its own id: what a copy shares with its original is kept there and stays.
@@ -756,6 +789,7 @@ export class WorkspaceManager {
     this.#s.secrets.delete(space.id, `workspace:${id}:git`);
     this.#changed.delete(id);
     this.#gitStates.forget(id);
+    this.#changes.forget(id);
     const own = resolve(this.#s.root, space.id);
     const folder = resolve(own, id);
     if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });

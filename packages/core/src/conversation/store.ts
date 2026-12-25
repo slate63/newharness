@@ -29,6 +29,8 @@ export type StoredConversation = Omit<Conversation, "activity" | "commands" | "g
   hostsClosed?: boolean;
   /** The person wrote here in a browser, after it was begun for them. Asked with `present` in `starts/present.ts`. */
   attended?: boolean;
+  /** It wants a copy of its workspace for itself and has none yet. Its work waits until there is one. */
+  ownCopy?: boolean | undefined;
   /** Set on the one that holds the items of the library. It is never shown as a conversation. */
   shelf?: boolean;
 };

@@ -22,7 +22,7 @@ export function WorkspaceSelect({ value, onChange }: { value: string; onChange: 
 }
 
 /** What work starts in unless something else is chosen. Never a folder of the server's machine: people's own files are changed only where somebody said so. */
-export const usualWorkspace = (list: readonly Workspace[]): string => list.find((each) => !each.offered)?.id ?? newWorkspace;
+export const usualWorkspace = (list: readonly Workspace[]): string => list.find((each) => !each.offered && !each.copyOf)?.id ?? newWorkspace;
 
 /** The chosen workspace, made first when a new one was asked for. */
 export async function resolveWorkspace(id: string): Promise<string> {

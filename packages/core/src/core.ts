@@ -43,6 +43,7 @@ import { delegateTool } from "./tools/delegate.ts";
 import { editTool, searchTool, writeTool } from "./tools/files.ts";
 import { todoOn, todoTool } from "./tools/todo.ts";
 import { atMessage, atTurn, isMarked } from "./server/session-place.ts";
+import { copyWork } from "./workspace/copy-work.ts";
 import { workspaceHandlers, workspaceUpload } from "./server/workspace-handlers.ts";
 import { writeInstructions } from "./workspace/instruction-files.ts";
 import { WorkspaceManager } from "./workspace/manager.ts";
@@ -225,7 +226,11 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       tools: (space, conversation, held) => toolset.map((tool) => (typeof tool === "function" ? tool(space, conversation) : tool)).filter((tool) => tool.kinds.includes(conversation.kind) && (tool.name !== "run" || held?.includes("run") || commandsFor(space, conversation).engine !== "none") && mayUse(conversation, tool.name)),
       commands: commandsFor,
       work: (space, conversation) => ({ ...work(space, conversation), jobId: conversation.incognito ? null : (jobs.forConversation(space, conversation.id)?.id ?? null) }),
-      still: async ({ workspaceId }, signal) => { if (workspaceId) await workspaceManager.still(workspaceId, signal); },
+      still: async (space, conversation, signal) => {
+        await copyWork(services).ready(space, conversation, signal);
+        const { workspaceId } = space.conversation(conversation.id);
+        if (workspaceId) await workspaceManager.still(workspaceId, signal);
+      },
       beforeTurn: async (space, conversation, event, append) => { await atMessage(services, space, conversation, event, append); await features.hooks.beforeTurn(space, conversation, event, append); },
       beforeAgain: async (space, conversation, event, append) => { if (!isMarked(space, conversation.id, event.id)) await atMessage(services, space, conversation, event, append); },
       atTurn: async (space, conversation, own, append) => { await atTurn(services, space, conversation, own, append); await features.hooks.atTurn(space, conversation, own, append); },
@@ -301,7 +306,7 @@ export async function startCore(given: CoreConfig, modules: readonly FeatureModu
       if (!model) throw new UserError("unavailable", "There is no model yet, so nothing can run.");
       if (input.workspaceId !== null) workspaceManager.touch(space, input.workspaceId);
       const kind = input.workspaceId === null ? "chat" : "agent";
-      return space.createConversation({ kind, pinned: false, incognito: false, projectId: input.projectId, workspaceId: input.workspaceId, model, window: kind, effort: "medium", mode: input.mode, instructions: "", title: input.title, ...(input.hostsClosed ? { hostsClosed: true } : {}) });
+      return space.createConversation({ kind, pinned: false, incognito: false, projectId: input.projectId, workspaceId: input.workspaceId, model, window: kind, effort: "medium", mode: input.mode, instructions: "", title: input.title, ...(input.ownCopy ? { ownCopy: true } : {}), ...(input.hostsClosed ? { hostsClosed: true } : {}) });
     },
   });
   const services: Services = {

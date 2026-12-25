@@ -319,13 +319,13 @@ describe("what a page in a preview reports", () => {
     const body = await work.does(call("read", { path: where }));
     const notices = () => space().storeFor(work.id).path(work.id).flatMap((event) => (event.kind === "notice" && event.body.label.startsWith("preview:") ? [event.body.text] : []));
     expect(notices()).toEqual([`The preview of site/index.html reported 2 errors. Read them at ${where}.`]);
-    expect(body.content).toMatch(/^<source name="preview of site\/index\.html">[\s\S]*error: one[\s\S]*warning: \/a\.js is slow[\s\S]*Hello\n<\/source>/);
-    expect(body.content.match(/<\/source>|<notice>/g)).toHaveLength(1);
+    expect(body.text).toMatch(/^<source name="preview of site\/index\.html">[\s\S]*error: one[\s\S]*warning: \/a\.js is slow[\s\S]*Hello\n<\/source>/);
+    expect(body.text.match(/<\/source>|<notice>/g)).toHaveLength(1);
     expect(JSON.stringify(space().storeFor(work.id).path(work.id))).not.toContain(token);
     await ada.call("previews.report", { id, entries: entries.slice(2) });
     await work.does();
     expect(notices()).toHaveLength(1);
-    expect((await other.does(call("read", { path: where }))).content).toBe("These reports are no longer kept. Ask the user to open the preview again.");
+    expect((await other.does(call("read", { path: where }))).text).toBe("These reports are no longer kept. Ask the user to open the preview again.");
   });
 });
 

@@ -12,6 +12,7 @@ import { strings } from "../strings.ts";
 import { type Cut, Cutter } from "./cut.ts";
 import { deviceVoice } from "./device-voice.ts";
 import { finish as finishDictating, hear, loudness } from "./dictate.ts";
+import { Interruption } from "./interrupt.ts";
 import { certainPieces, guessLanguage, type Piece, piecesOf } from "./pieces.ts";
 import { type Speaker, stop as stopReading } from "./player.ts";
 import { record } from "./recorder.ts";
@@ -68,6 +69,10 @@ let closeMicrophone: (() => void) | null = null;
 let awake: WakeLockSentinel | null = null;
 /** Another number with every piece and every stop, so that what an earlier piece still reports counts no more. */
 let speech = 0;
+/** Whether the voice can be heard at the moment. */
+let sounding = false;
+/** Listens for the person while the assistant speaks, if they chose that. */
+let interruption: Interruption | null = null;
 let toneTimer: ReturnType<typeof setTimeout> | undefined;
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -108,15 +113,17 @@ function halt(event: "hidden" | "card" | "failed" | "end", problem = ""): void {
   step(event);
 }
 
-// Listening. Sound that comes in any other state is thrown away, so the voice is never taken for the person. Talking over it would begin in `onSound`.
+// Listening. Sound that comes in any other state is thrown away, so the voice is never taken for the person. Who chose to talk over it is listened for in `overheard`.
 
 function listen(after = 0): void {
+  interruption = null;
   cutter = null;
   heard = [];
   listensFrom = performance.now() + after;
 }
 
 function onSound(samples: Float32Array, rate: number): void {
+  if (talk.get().state === "speaking") return overheard(samples, rate);
   const now = performance.now();
   if (talk.get().state !== "listening" || now < listensFrom) return;
   cutter ??= new Cutter(rate);
@@ -135,6 +142,17 @@ function onSound(samples: Float32Array, rate: number): void {
     take(cutter.end());
     void understand(heard);
   } else if (!hasSpoken && cutter.quietFor >= longestQuiet) blank();
+}
+
+/** The sound goes nowhere unless it is somebody talking over the voice. Then it is the beginning of their turn. */
+function overheard(samples: Float32Array, rate: number): void {
+  if (!voice()?.interrupt) return;
+  interruption ??= new Interruption(rate);
+  const said = interruption.add(samples, sounding);
+  if (!said) return;
+  tap();
+  listensFrom = performance.now();
+  onSound(said, rate);
 }
 
 /** Speech models write such things for noise: "[BLANK_AUDIO]", "(music)", "...". */
@@ -256,9 +274,11 @@ function speak(): void {
   const [piece] = queue;
   if (!piece) return;
   talk.set((now) => ({ ...now, last: piece.text }));
-  speaker.say(piece, { language, voice: voice()?.voice ?? "", speed: voice()?.speed ?? 1 }).then(
+  const onStart = (): void => { if (mine === speech) sounding = true; };
+  speaker.say(piece, { language, voice: voice()?.voice ?? "", speed: voice()?.speed ?? 1, onStart }).then(
     () => {
       if (mine !== speech) return;
+      sounding = false;
       queue.shift();
       step("spoken");
     },
@@ -274,6 +294,7 @@ function speak(): void {
 }
 function hush(): void {
   speech++;
+  sounding = false;
   speaker.stop();
 }
 
@@ -371,6 +392,7 @@ export function end(): void {
   blanks = 0;
   language = "";
   halt("end");
+  interruption = null;
   cutter = null;
   heard = [];
   talk.set(none);

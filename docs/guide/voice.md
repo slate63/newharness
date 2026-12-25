@@ -81,13 +81,15 @@ In a chat that has begun, **Talk** stands below the message box. It opens a view
 | **Speaking** | The answer is spoken from its first sentence on, while the rest is still being written |
 | **Paused** | The microphone is off |
 
-Tap the large sign while it speaks or thinks, and it listens to you again. What it had not said yet stays in the chat. **Pause** turns the microphone off, **End** closes the view. While it speaks, nothing you say is heard.
+Tap the large sign while it speaks or thinks, and it listens to you again. What it had not said yet stays in the chat. **Pause** turns the microphone off, **End** closes the view. While it speaks, nothing you say is heard, unless you turn on **Talk over the voice**.
 
 The assistant is asked to answer in one to three short sentences and does not think at length first.
 
 It needs a safe address and a model for listening, as dictating does. It speaks with the voice you chose for reading aloud: one of this device, or the server's. If you chose recognition on the device for dictating, talking cannot be used, because it needs the server's model. If you hid the microphone, **Talk** is hidden too.
 
 How long you have to be quiet is set under **Settings**, **General**, **Speaking and listening**: **End of what you say**, from 0.6 to 2 seconds. Choose more if it interrupts you, less if it answers too slowly. After two minutes without any quiet, what was said so far is sent.
+
+**Talk over the voice** is in the same place and off at first. With it, you can simply begin to speak while the assistant does: it stops, and your first words count. It works best with headphones. With a loudspeaker the microphone hears the assistant too, so you have to be clearly louder than what it hears of it. In the first second of an answer it is still measuring that, and only a tap stops it. If it stops by itself, turn the setting off or use headphones. The sound is compared on your device, and what you do not say over the voice goes nowhere.
 
 Nothing is allowed or answered by voice. When the assistant needs a decision, it goes silent and shows the card. Decide on the screen, then tap **Go on**. Talking works only in chats, not in agent work.
 

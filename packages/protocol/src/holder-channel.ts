@@ -62,7 +62,7 @@ export function keyWords(key: string): string {
 
 const signed = (who: "server" | "device", h1: string, h2: string): Buffer => Buffer.concat([Buffer.from(`newharness holder 1 ${who}\n`), sha256(h1), sha256(h2)]);
 /** What the server signs of its greeting: all fields but the signature, in one order that both sides write in the same way. */
-const unsigned = ({ version, key, ephemeral, nonce }: Omit<ServerHello, "signature">): string =>
+const unsigned = ({ version, key, ephemeral, nonce }: Pick<ServerHello, "version" | "key" | "ephemeral" | "nonce">): string =>
   JSON.stringify({ type: "hello", version: { major: version.major, minor: version.minor }, key, ephemeral, nonce });
 
 async function greeting<Shape extends z.ZodType>(wire: Wire, shape: Shape): Promise<{ text: string; value: z.infer<Shape> }> {

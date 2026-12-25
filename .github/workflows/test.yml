@@ -89,10 +89,10 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @newharness/desktop electron:get
-      - run: pnpm build && pnpm --filter @newharness/desktop build && pnpm --filter @newharness/desktop exec vite build --config ../../tests/desktop/own/vite.config.ts
+      - run: pnpm build && pnpm --filter @newharness/desktop build && pnpm --filter @newharness/desktop exec vite build --config vite.own.config.ts
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && sudo apt-get update -q && sudo apt-get install -yq xvfb openbox xdotool imagemagick && (pnpm exec playwright install-deps chromium || true)
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "openbox & sleep 1; exec \"\$@\"" x' || '' }} pnpm exec playwright test -c tests/desktop/playwright.config.ts own window server
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: "pictures-${{ matrix.os }}", path: test-results }

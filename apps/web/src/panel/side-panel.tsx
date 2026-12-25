@@ -14,6 +14,7 @@ import { ChangesPanel } from "./changes-panel.tsx";
 import { FilePanel } from "./file-panel.tsx";
 import { ItemPanel } from "./item-panel.tsx";
 import { PreviewPanel } from "./preview-panel.tsx";
+import { TerminalPanel } from "./terminal-panel.tsx";
 import { clampPanel, largestPanel, resizeByKey, smallestPanel } from "./size.ts";
 
 const words = strings.panel;
@@ -27,6 +28,7 @@ const panels: Record<PanelKind, (props: { conversationId: string }) => ReactNode
   pull: PullPanel,
   preview: PreviewPanel,
   review: ReviewPanel,
+  terminal: TerminalPanel,
 };
 
 /** The place beside the conversation. On a phone it covers the page, so the focus moves into it. */
@@ -39,7 +41,7 @@ export function SidePanel({ kind, conversationId, sheet, inert }: { kind: PanelK
   return (
     <aside
       ref={element} className="panel" tabIndex={-1} aria-label={words.label} inert={inert}
-      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[popover], dialog, .text-editor")) closePanel(); }}
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("[popover], dialog, .text-editor, .terminal-place")) closePanel(); }}
     >
       {!sheet && <Divider panel={element} />}
       {sheet && <Toasts />}

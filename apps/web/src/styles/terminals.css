@@ -1,0 +1,20 @@
+.terminals { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.terminals > .notice { flex: none; border-radius: 0; }
+.terminals > .item-note { flex: none; margin: 0; }
+.terminal-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.5rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--line); }
+.terminal-busy { flex: none; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--accent); }
+.terminal-none { padding: 1rem 1.25rem; color: var(--muted); }
+/* The screen measures its place, so nothing in here may make the place larger. */
+.terminal-place { position: relative; flex: 1; min-height: 6rem; overflow: hidden; padding: 0.4rem 0 0.2rem 0.6rem; background: var(--page); color: var(--text); font-family: var(--mono); direction: ltr; }
+.terminal-place .xterm { height: 100%; }
+/* It is black by itself, and shows below the last whole row. */
+.terminal-place .xterm .xterm-viewport { background: transparent; }
+/* Over the screen, which would cover an outline. */
+.terminal-place:focus-within::after { content: ""; position: absolute; inset: 0; z-index: 20; border: 2px solid var(--accent); pointer-events: none; }
+.terminal-away { opacity: 0.5; }
+.terminal-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.5rem; min-height: 2.25rem; padding: 0.2rem 0.75rem; border-top: 1px solid var(--line); }
+.terminal-foot .help { margin-inline-start: auto; }
+.terminal-foot [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.terminal-commands { flex: none; max-height: 35%; overflow-y: auto; border-top: 1px solid var(--line); font-size: var(--small); }
+.terminal-commands h3 { padding: 0.5rem 0.8rem 0.1rem; font-size: var(--small); }
+.terminal-commands .commands { max-height: none; }

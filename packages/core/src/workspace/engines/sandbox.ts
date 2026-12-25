@@ -7,10 +7,17 @@ import { type Mount, runSandboxed, type SandboxPolicy, type SandboxStatus, spawn
 import { UserError } from "../../errors.ts";
 import { limitOf, mayWrite, mayWriteAll, mayWriteBelow } from "../../helpers/scope.ts";
 import { now } from "../../storage/ids.ts";
+import type { TerminalSource } from "../../terminals/terminals.ts";
+import type { By } from "../../workfiles/kept.ts";
 import { isProtected, namesInside, protectedNames, quiet } from "../files.ts";
+import { noGuard, protectedNow, removeMade } from "../protected.ts";
+import { openSandboxed } from "../terminal-source.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 import { type BackgroundState, cannotRun, type CommandEngine, type CommandOptions, type CommandsOf, type EnginePlace, type StoppedBy } from "./engine.ts";
 
+/** So that programs draw as they do on any other terminal. Commands of the assistant keep a plain one. */
+const screen = { TERM: "xterm-256color", COLORTERM: "truecolor" };
+const removedLine = (paths: readonly string[]) => `Removed because it is protected: ${paths.join(", ")}`;
 const largestBackgroundOutput = 200 * 1024 * 1024;
 
 /** The most single files a helper's commands can be given; any beyond that stay read-only for commands. */
@@ -29,6 +36,9 @@ export const isMounted = (host: string): boolean => mounted.has(host);
 /** Workspaces in which a command runs now, in the foreground or in the background, whichever conversation started it. */
 const busy = new Held();
 export const runsInSandbox = (workspaceId: string): boolean => busy.has(workspaceId);
+/** Workspaces in which a person has a terminal open, also one where only the shell waits. */
+const shells = new Held();
+export const terminalInSandbox = (workspaceId: string): boolean => shells.has(workspaceId);
 
 const rootIn = (place: EnginePlace, roots: readonly Root[]) => roots.find((entry) => entry.inside === place.folder);
 /** What a command gets in place of the system's words, when it tried to write where commands only read. */
@@ -91,13 +101,13 @@ class SandboxEngine implements CommandEngine {
    * Until `release` is called, the workspace counts as one in which a command runs, and the files the command has mounted by name are written
    * in place: a new file in their place would not be the one it sees. `before` are the protected files that were there already.
    */
-  async #prepare(environment?: Record<string, string>, network = true): Promise<{ policy: SandboxPolicy; root: Root | undefined; before: Set<string>; release: () => void }> {
+  async #prepare(environment?: Record<string, string>, network = true, as: Held = busy): Promise<{ policy: SandboxPolicy; root: Root | undefined; before: Set<string>; release: () => void }> {
     const root = rootIn(this.#place, this.#place.roots());
     const held: (() => void)[] = [];
     const hold = (what: Held, name: string) => { what.add(name); held.push(() => what.drop(name)); };
     const release = () => { for (const drop of held.splice(0)) drop(); };
     try {
-      if (this.#place.workspaceId !== null) hold(busy, this.#place.workspaceId);
+      if (this.#place.workspaceId !== null) hold(as, this.#place.workspaceId);
       // What a person was still allowed to save is on the disk first. Otherwise it could take the place of a mounted file, or count as made by the command.
       if (root) await quiet(root.host);
       const before = this.#protectedNow(root);
@@ -120,6 +130,19 @@ class SandboxEngine implements CommandEngine {
     return made;
   }
 
+  /**
+   * The same for what can run for hours, while others put protected files there too. What this gives is asked once it has ended, and names what was
+   * removed. A limited helper removes nothing.
+   */
+  async #watch(root: Root | undefined, by: By): Promise<() => Promise<string[]>> {
+    if (!root || root.commands === "read" || !root.writable || this.#place.files) return async () => [];
+    const guard = (this.#place.guard ?? noGuard)();
+    try {
+      const before = await protectedNow(root.host);
+      return async () => { try { return await removeMade(root.host, before, guard, by); } finally { guard.end(); } };
+    } catch (error) { guard.end(); throw error; }
+  }
+
   async run(command: string, options: CommandOptions): Promise<CommandResult> {
     this.#refuseWithoutSandbox();
     const { files } = this.#place;
@@ -130,7 +153,7 @@ class SandboxEngine implements CommandEngine {
       const removed = files ? [] : this.#removeNewProtected(root, before);
       const isRead = root?.commands === "read" && refusedWrite.test(result.output);
       const blocked = root?.commands !== "read" && files && result.exitCode !== 0 && /Read-only file system|EROFS|Device or resource busy|EBUSY/i.test(result.output);
-      const note = isRead ? `\n${onlyReads}` : removed.length ? `\n[Removed because it is protected: ${removed.join(", ")}]` : blocked ? `\n[${limitOf(files)} Commands can also write in /tmp.${files.length ? " Use write to make a file or to replace one." : ""}]` : "";
+      const note = isRead ? `\n${onlyReads}` : removed.length ? `\n[${removedLine(removed)}]` : blocked ? `\n[${limitOf(files)} Commands can also write in /tmp.${files.length ? " Use write to make a file or to replace one." : ""}]` : "";
       return { exitCode: result.exitCode, output: result.output + (result.truncated ? "\n[Output stopped being recorded after 8 MB]" : "") + note, timedOut: result.timedOut, stopped: options.signal.aborted };
     } finally { release(); }
   }
@@ -144,15 +167,20 @@ class SandboxEngine implements CommandEngine {
     const file = createWriteStream(join(this.#place.spillFolder, `${handle}.txt`));
     // Listened to from the start: a full disk costs the output, not the server.
     const saved = finished(file).catch(() => undefined);
-    const { policy, release } = await this.#prepare();
+    const { policy, root, release } = await this.#prepare();
     let child: ChildProcess;
-    try { child = spawnSandboxed(policy, ["/bin/bash", "-c", command]); } catch (error) { release(); throw error; }
+    let removeNew: () => Promise<string[]> = async () => [];
+    try {
+      removeNew = await this.#watch(root, { who: "assistant", conversationId: this.#place.conversationId });
+      child = spawnSandboxed(policy, ["/bin/bash", "-c", command]);
+    } catch (error) { await removeNew(); release(); file.end(); throw error; }
     const over = new Promise<void>((resolve) => {
-      child.once("close", (code) => {
-        release();
+      child.once("close", async (code) => {
         entry.exitCode = code;
         entry.endedAt = now();
-        file.end();
+        const removed = await removeNew().catch(() => []);
+        release();
+        file.end(removed.length ? `\n[${removedLine(removed)}]\n` : "");
         // Whoever learns that it has ended reads its output next.
         void saved.then(() => { entry.running = false; resolve(); this.#place.ended?.(); });
       });
@@ -173,6 +201,15 @@ class SandboxEngine implements CommandEngine {
     if (stops) { entry.stoppedBy = by; entry.child.kill("SIGKILL"); }
     await entry.over;
     return stops;
+  }
+  async openTerminal(_id: string, cols: number, rows: number): Promise<TerminalSource> {
+    this.#refuseWithoutSandbox();
+    const { policy, root, release } = await this.#prepare(screen, true, shells);
+    let removeNew: () => Promise<string[]>;
+    try { removeNew = await this.#watch(root, { who: "person", conversationId: null }); } catch (error) { release(); throw error; }
+    return openSandboxed(policy, { cols, rows }, async () => {
+      try { const removed = await removeNew(); return removed.length ? removedLine(removed) : ""; } finally { release(); }
+    });
   }
   background(): BackgroundState[] { return [...this.#background].map(([handle, { child: _child, over: _over, ...entry }]) => ({ handle, ...entry })); }
   async close(): Promise<void> { await Promise.all([...this.#background.keys()].map((handle) => this.stopBackground(handle))); }

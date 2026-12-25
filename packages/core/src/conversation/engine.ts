@@ -182,7 +182,7 @@ export type EngineHooks = {
   /** Once a reply would end the work of a conversation that is no helper's. With `goOn`, whose label begins with `go-on:`, the model goes on. */
   atEnd: (space: UserSpace, conversation: StoredConversation, context: Pick<ToolContext, "conversation" | "signal" | "outputCap" | "ask">) => Promise<{ goOn?: EventOf<"notice">["body"] }>;
   /** Waits until the files it works on stand still, or until it is stopped. */
-  still: (conversation: StoredConversation, signal: AbortSignal) => Promise<void>;
+  still: (space: UserSpace, conversation: StoredConversation, signal: AbortSignal) => Promise<void>;
   /** After the conversation comes to rest. */
   settled: (space: UserSpace, conversation: StoredConversation, model: ResolvedModel | undefined) => void;
 };
@@ -462,7 +462,7 @@ export class Engine {
         this.#moveModels(space, id, shown);
       }
       this.closeOpenCalls(space, id, "Not run: the conversation moved on.");
-      await this.#hooks.still(store.get(id), run.abort.signal);
+      await this.#hooks.still(space, store.get(id), run.abort.signal);
       if (run.abort.signal.aborted) throw new UserError("conflict", "Stopped before the message was sent.");
       await this.#ensurePrefix(space, id, body.text, [...earlier.flatMap((message) => message.body.attachments), ...body.attachments]);
       this.#refuseIfTooLong(space, id, body.text);
@@ -538,7 +538,7 @@ export class Engine {
     run.quiet = quiet;
     let carried: Run["notes"] = [];
     try {
-      await this.#hooks.still(store.get(id), run.abort.signal);
+      await this.#hooks.still(space, store.get(id), run.abort.signal);
       const shown = model ?? this.shownModel(space, id);
       const goal = goalOn(store.path(id));
       store.setHead(id, eventId);
@@ -855,7 +855,7 @@ export class Engine {
     let mayChange = true;
     /** Messages that `atMessage` was told of. */
     const met = new Set<string>();
-    await this.#hooks.still(store.get(id), signal);
+    await this.#hooks.still(space, store.get(id), signal);
     if (run.again && !signal.aborted) {
       run.again = false;
       await this.#markUnanswered(space, id);

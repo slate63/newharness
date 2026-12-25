@@ -22,7 +22,7 @@ export const starts = {
   chooseWorkspace: "Choose a workspace", noWorkspace: "You have no workspace yet.", watchedWorkspace: "Workspace to watch", pattern: "Which files", patternHelp: "Such as *.pdf or invoices/**. Leave empty for all of them, at most 20,000.",
   filesHere: "Here only what you change in NewHarness yourself counts: files you write, add, rename or delete under Workspaces. What the assistant, its commands, git or an MCP server writes there starts nothing.", filesOffered: "What you and other programs write there counts. What the assistant writes there starts nothing.",
   project: "Project", noProject: "No project",
-  copyNeeded: "What comes from outside may change files without asking only in a copy of its own, which this server cannot make yet. So only these two can be chosen.",
+  copyNeeded: "What comes from outside may change files without asking only in a copy of its own. Without one only these two can be chosen.",
   hosts: "Let its commands reach the network", hostsHelp: "Only the hosts that its workspace allows.",
   webPrivate: "What starts it is private, so searching needs your yes.",
   stillGoing: "If the last run still goes", going: { skip: "Leave this one out", after: "Start it afterwards" }, withLast: "Give it the answer of the last run",

@@ -63,7 +63,7 @@
 .dialog-head .button { flex: none; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }
 .dialog form, .dialog { overflow-wrap: anywhere; }
-.dialog form, .dialog[open] { display: grid; gap: 0.9rem; align-content: start; }
+.dialog form, .dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; align-content: start; }
 .dialog-head { margin-bottom: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.35rem; }
 

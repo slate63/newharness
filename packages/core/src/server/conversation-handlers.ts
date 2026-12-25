@@ -21,6 +21,8 @@ import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Handlers, Services } from "./services.ts";
 import { wentBack } from "./workspace-handlers.ts";
+import { workspaceCopies } from "../workspace/copies.ts";
+import { copyWork } from "../workspace/copy-work.ts";
 
 const planNotice = "Plan mode is on. Look and think, but change nothing: no edits and no commands. When you know enough, reply with a plan: what you will change, file by file, and how you will check it. The user will then approve it or ask for changes.";
 export const modeNotice = (mode: PermissionMode) => ({ label: "mode", text: mode === "plan" ? planNotice : `The permission mode is now "${mode}".` });
@@ -64,6 +66,12 @@ export function newConversation(s: Services, user: User, space: UserSpace, input
   });
 }
 
+/** Refuses work in a copy of its own where there can be none, before anything is made. */
+export function needCopy(s: Services, space: UserSpace, kind: StoredConversation["kind"], workspaceId: string | null, incognito = false): void {
+  if (kind !== "agent" || !workspaceId) throw new UserError("invalid", "Only agent work in a workspace can have a copy of its own.");
+  workspaceCopies(s).refuse(space, workspaceId, incognito);
+}
+
 export const conversationHandlers: Handlers = {
   "conversations.list": {
     run: ({ archived, projectId }, { space }, s) => {
@@ -77,7 +85,10 @@ export const conversationHandlers: Handlers = {
   "conversations.create": {
     sensitive: ({ mode, kind }) => kind === "agent" && mode === "auto-run",
     run: async (input, { user, space }, s) => {
-      const conversation = newConversation(s, user, space, input, input.helper && (await helperFor(s, space, input, input.helper)));
+      const own = input.helper && (await helperFor(s, space, input, input.helper));
+      if (input.ownCopy) needCopy(s, space, input.kind, input.workspaceId ?? null, input.incognito);
+      const conversation = newConversation(s, user, space, input, own);
+      if (input.ownCopy) copyWork(s).begin(space, conversation.id);
       s.engine.announce(space, conversation.id);
       return s.engine.withActivity(space, conversation);
     },
@@ -167,8 +178,11 @@ export const conversationHandlers: Handlers = {
   "conversations.fork": {
     // As for a new conversation in that mode.
     sensitive: ({ id }, { space }) => { const { kind, mode } = space.conversation(id); return kind === "agent" && mode === "auto-run"; },
-    run: async ({ id }, { space }, s) => {
+    run: async ({ id, ownCopy }, { space }, s) => {
+      const { kind, workspaceId, incognito } = space.conversation(id);
+      if (ownCopy) needCopy(s, space, kind, workspaceId, incognito);
       const fork = await forkConversation(space, id, (bytes) => s.disk.ensureRoom(space.id, bytes));
+      if (ownCopy) copyWork(s).begin(space, fork.id);
       s.engine.announce(space, fork.id);
       return s.engine.withActivity(space, fork);
     },

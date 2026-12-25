@@ -6,12 +6,13 @@ import { useStore } from "../state/store.ts";
 import { useWebReady, webStatus } from "../state/web.ts";
 import { strings } from "../strings.ts";
 import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
+import { OwnCopy } from "../workspaces/copies.tsx";
 import { WorkspaceSelect } from "../workspaces/workspace-select.tsx";
 
 const words = strings.jobs;
 
 /** What a job is begun with. Limits are text while they are typed; empty means the server's own. */
-export type Work = { title: string; prompt: string; workspace: string; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string; web: boolean };
+export type Work = { title: string; prompt: string; workspace: string; ownCopy: boolean; mode: PermissionMode; model: ModelRef | null; turns: string; minutes: string; web: boolean };
 const highest: JobLimits = { turns: 1000, minutes: 10_000 };
 
 const limitProblem = (text: string, most: number): string | null => {
@@ -63,7 +64,8 @@ export function WorkFields({ work, titleLabel, titleHelp, onChange }: { work: Wo
     <>
       <TextArea label={words.prompt} help={words.promptHelp} rows={5} maxLength={100_000} value={work.prompt} onChange={(prompt) => onChange({ prompt })} />
       <TextField label={titleLabel} help={titleHelp} value={work.title} onChange={(title) => onChange({ title })} maxLength={120} />
-      <WorkspaceSelect value={work.workspace} onChange={(workspace) => onChange({ workspace })} />
+      <WorkspaceSelect value={work.workspace} onChange={(workspace) => onChange({ workspace, ownCopy: false })} />
+      <OwnCopy workspaceId={work.workspace} checked={work.ownCopy} onChange={(ownCopy) => onChange({ ownCopy })} />
       <ModeChoice value={work.mode} onChange={(mode) => onChange({ mode })} />
       <p className="help">{words.modeNote}</p>
       <WebChoice on={work.web} onChange={(web) => onChange({ web })} />

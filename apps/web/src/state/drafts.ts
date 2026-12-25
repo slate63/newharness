@@ -150,7 +150,7 @@ async function sendNow(id: string, draft: Draft, comments: string[] = []): Promi
 
 export const startChat = (options: Params<"conversations.create">, from: string = newChat): Promise<void> => sendIn(from, () => call("conversations.create", options));
 /** Sends the draft to a copy of the conversation and goes there. The original stays as it is, also when it is at work. */
-export const sendToFork = (id: string): Promise<void> => sendIn(id, () => call("conversations.fork", { id }));
+export const sendToFork = (id: string, ownCopy = false): Promise<void> => sendIn(id, () => call("conversations.fork", { id, ...(ownCopy && { ownCopy }) }));
 
 /** Moves the files of a chat that did not exist yet to the one that does now, where they wait for the next message. */
 export function moveFiles(from: string, to: string): void {

@@ -7,7 +7,7 @@ import { checkHash, DamagedContent, type FolderEntry, type Objects, readFolder }
 import type { WorkspaceSnapshots } from "./snapshots.ts";
 import { damagedAt, goneState, type Place, type States } from "./states.ts";
 
-export type StateAsk = { do: "take"; git: boolean; also?: readonly string[] } | { do: "changes"; from: string; to?: string } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
+export type StateAsk = { do: "take"; git: boolean; also?: readonly string[] } | { do: "changes"; from: string; to?: string } | { do: "ignored"; most: number } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
 /** What the thread sends. It waits for an answer after `room`. */
 export type StateMessage = { alive: true } | { room: number } | { done: unknown } | { wrong: { code: ErrorCode; message: string } };
 type Answers = { [Do in StateAsk["do"]]: Awaited<ReturnType<States[Do]>> };
@@ -42,7 +42,7 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
   if (!/^[\w-]{1,100}$/.test(place.workspaceId)) throw new UserError("invalid", "That is not the id of a workspace.");
   const run = <Do extends StateAsk["do"]>(ask: Extract<StateAsk, { do: Do }>, options?: Options) => inUse(() => inThread(place, ask, options) as Promise<Answers[Do]>);
   /** What a state has under this path. */
-  const entryAt = async (snapshot: string, path: string): Promise<FolderEntry | undefined> => {
+  const anyAt = async (snapshot: string, path: string): Promise<FolderEntry | undefined> => {
     let entry: FolderEntry | undefined;
     let hash = checkHash(snapshot);
     for (const step of path.split("/")) {
@@ -55,8 +55,9 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
       if (!entry) return undefined;
       hash = entry.hash;
     }
-    return entry?.kind === "file" || entry?.kind === "run" ? entry : undefined;
+    return entry;
   };
+  const entryAt = async (snapshot: string, path: string): Promise<FolderEntry | undefined> => { const entry = await anyAt(snapshot, path); return entry?.kind === "file" || entry?.kind === "run" ? entry : undefined; };
   return {
     async take({ git = false, also = [], ...options } = {}) {
       try { return await run({ do: "take", git, also }, options); }
@@ -71,6 +72,8 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
       return bytes;
     }),
     hashOf: (snapshot, path) => inUse(async () => (await entryAt(snapshot, path))?.hash),
+    entryOf: (snapshot, path) => inUse(async () => { const entry = await anyAt(snapshot, path); return entry && { kind: entry.kind, hash: entry.hash, size: entry.size }; }),
+    ignored: async (most) => run({ do: "ignored", most }),
     restore: async (snapshot) => run({ do: "restore", snapshot: checkHash(snapshot) }),
     restoreFile: async (snapshot, path) => run({ do: "restoreFile", snapshot: checkHash(snapshot), path }),
     forget: () => inUse(async () => rmSync(join(place.store, "index", place.workspaceId), { force: true })),

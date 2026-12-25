@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { blockCall } from "../../../packages/core/src/conversation/render.ts";
+import { spokenNotice } from "../../../packages/core/src/conversation/spoken.ts";
 import { helperBrief, type Helper } from "../../../packages/core/src/helpers/kinds.ts";
 import { UserSpaces } from "../../../packages/core/src/users/space.ts";
 import { defineTool } from "../../../packages/core/src/tools/tool.ts";
@@ -39,6 +40,20 @@ describe("the turn loop", () => {
       expect(requests[i]?.tools).toEqual(before?.tools);
     }
     expect(h.reply(id)?.body).toMatchObject({ text: "Again.", usage: { cachedTokens: expect.any(Number) } });
+  });
+
+  it("asks for a short answer without reasoning to what was said aloud, and changes nothing else", async () => {
+    const h = await createHarness();
+    const { id } = h.create({ effort: "high" });
+    await h.say(id, "typed");
+    await (await h.engine.send(h.ada, id, { text: "said", attachments: [] }, { notices: [spokenNotice] })).finished;
+    await h.say(id, "typed again");
+    const { requests } = h.model;
+    expect(requests.map((request) => [request.chat_template_kwargs?.enable_thinking, request.reasoning_effort])).toEqual([[true, "high"], [false, undefined], [true, "high"]]);
+    expect(texts(requests[1] as never).slice(1)).toEqual(["typed", "Hello.", `said\n\n<notice>${spokenNotice.text}</notice>`]);
+    for (const [i, before] of requests.slice(0, -1).entries()) expect(requests[i + 1]?.messages.slice(0, before.messages.length)).toEqual(before.messages);
+    expect(h.ada.conversation(id).effort).toBe("high");
+    expect(h.ada.conversations.path(id).filter((event) => event.kind === "prefix")).toHaveLength(1);
   });
 
   it("writes down how long a reply waited for the model, read and wrote, also when it was stopped", async () => {

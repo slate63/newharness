@@ -305,6 +305,15 @@ describe("speech", () => {
     expect(server.model.heard[0]?.includes(piece)).toBe(true);
     await ada.settled(id);
 
+    // A message that was said aloud says so to the model, once. Agent work takes none.
+    server.model.script = () => ({ text: "Yes." });
+    await ada.say(id, "Are you there?", { spoken: true });
+    expect(JSON.stringify(server.model.requests.at(-1)?.messages).split("This is spoken.")).toHaveLength(2);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "Garden", kind: "scratch" });
+    const work = await ada.call("conversations.create", { kind: "agent", workspaceId });
+    await expect(ada.call("conversations.send", { id: work.id, text: "go", spoken: true })).rejects.toThrow("Talking works only in a chat.");
+    expect((await ada.call("conversations.open", { id: work.id })).events).toEqual([]);
+
     const spoken = await send("speak", JSON.stringify({ text: "A quokka speaks.", voice: "" }), { "content-type": "application/json" });
     expect(spoken).toMatchObject({ status: 200, headers: { "content-type": "audio/wav", "cache-control": "no-store" } });
     expect(server.model.spoken).toEqual([expect.objectContaining({ input: "A quokka speaks.", voice: "anna", speed: 1 })]);

@@ -171,7 +171,8 @@ llama.cpp uses port 8080 unless told otherwise, which is also this server's port
 - A meter for the model's window, with a warning before it fills. Auto-compact replaces earlier messages with a summary for the model at a level you choose in the meter, and `/compact` does it at once.
 - Projects with their own instructions, notes and reference files.
 - A side panel for documents, pages, drawings and diagrams the model makes, shown in an isolated frame. You can [write in them yourself](docs/guide/items.md), and it saves as you type.
-- Skills in the open Agent Skills format (`SKILL.md`), and MCP servers, which give the assistant tools through the open Model Context Protocol.
+- [Skills](docs/guide/skills.md) in the open Agent Skills format (`SKILL.md`). A short list of good ones is in the app, and any repository of skills can be added by its address. You read a skill before you add it.
+- MCP servers, which give the assistant tools through the open Model Context Protocol.
 - [Web search and web pages](docs/guide/web.md), off until the administrator chooses a service and you press the globe. Answers name the pages they come from. Pages that try to give the assistant orders were the main concern in building it.
 - [Research](docs/guide/research.md): a report on a larger question, made from up to 50 web pages while you do something else. You see the plan first, and statements that the pages do not support are taken out.
 - Help with its own setup: once a model works, **Set up with the assistant** goes through the rest in a chat, one step at a time. The assistant has a built-in MCP server for NewHarness itself, and shows you every change before it makes it.

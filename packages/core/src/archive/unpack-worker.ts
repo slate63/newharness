@@ -18,7 +18,8 @@ const port = parentPort as MessagePort;
 const send = (message: UnpackMessage) => port.postMessage(message);
 const roomAtOnce = 64 * 1024 * 1024;
 
-const done: Unpacked = { files: 0, bytes: 0, leftOut: 0 };
+const done: Unpacked = { files: 0, bytes: 0, leftOut: 0, names: [] };
+const leaveOut = (path: string) => { done.leftOut++; done.names.push(path); };
 /** Entries read, and things made for them. A folder that is only named again makes nothing, but reading its name takes time all the same. */
 let read = 0;
 let made = 0;
@@ -102,11 +103,11 @@ async function place(found: Found): Promise<void> {
   const steps = stepsOf(found.name);
   if (steps.some(ofMac)) return;
   // No tool shows such a file, so nothing may come in by that name.
-  if (found.kind === "other" || steps.some(isTemporary)) { done.leftOut++; return; }
+  if (found.kind === "other" || steps.some(isTemporary)) { leaveOut(steps.join("/")); return; }
   if (!steps.length) return;
   if (found.kind === "folder") { await enter(steps, true); return; }
   // Too long to be read, or nothing that could be a link.
-  if (found.kind === "link" && (!found.target || found.target.includes("\0") || Buffer.byteLength(found.target) > longestName)) { done.leftOut++; return; }
+  if (found.kind === "link" && (!found.target || found.target.includes("\0") || Buffer.byteLength(found.target) > longestName)) { leaveOut(steps.join("/")); return; }
   most(++made);
   const at = await enter(steps.slice(0, -1), true) as string;
   const path = steps.join("/");
@@ -131,14 +132,14 @@ async function unwrap(): Promise<boolean> {
 async function makeLinks(unwrapped: boolean): Promise<void> {
   for (const [before, target] of links) {
     const path = unwrapped ? before.slice(before.indexOf("/") + 1) : before;
-    if (!staysInside(Buffer.from(path), target)) { done.leftOut++; continue; }
+    if (!staysInside(Buffer.from(path), target)) { leaveOut(before); continue; }
     const steps = path.split("/");
     // Something else took the place of its folder later on.
     const at = await enter(steps.slice(0, -1), false);
     if (at === undefined) continue;
     try { symlinkSync(target, `${at}/${steps.at(-1)}`); }
     // On a disk that does not tell the two names apart, the other one is there already.
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; done.leftOut++; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; leaveOut(before); }
   }
   await leave();
 }

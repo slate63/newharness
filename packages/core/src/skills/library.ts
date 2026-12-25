@@ -1,6 +1,6 @@
 import { closeSync, cpSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import type { Skill, SkillScan } from "@newharness/protocol";
+import type { Skill, SkillOrigin, SkillScan } from "@newharness/protocol";
 import { unzipSync } from "fflate";
 import { estimateTokens } from "../conversation/tokens.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -14,6 +14,10 @@ const mostFiles = 2000;
 const longInstructions = 5000;
 type Source = "bundled" | "user" | "project";
 export type LoadedSkill = Skill & { folder: string; parsed: ParsedSkill };
+/** What is known of a skill that comes from a repository. `hash` is of the author's own files, without a licence that was added. `updates`: the id of the skill it is a newer version of. */
+export type Fetched = { origin: SkillOrigin; hash: string; licence: "own" | "added" | "none"; updates: string | null };
+/** A fetched skill that is installed, and what is needed to look for a newer version. */
+export type Followed = { skill: LoadedSkill; origin: SkillOrigin; hash: string; seen: string };
 
 function files(folder: string): string[] {
   return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => relative(folder, join(entry.parentPath, entry.name))).sort();
@@ -21,7 +25,21 @@ function files(folder: string): string[] {
 function contentHash(folder: string): string {
   return sha256(files(folder).map((file) => `${file}\0${sha256(readFileSync(join(folder, file)))}`).join("\n"));
 }
+/** The same for files that are not on the disk. */
+export const filesHash = (entries: Record<string, Uint8Array>): string => sha256(Object.keys(entries).sort().map((file) => `${file}\0${sha256(entries[file] as Uint8Array)}`).join("\n"));
+/** Null for what is no text, or too long to show. */
+const shownText = (bytes: Buffer): string | null => (bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8"));
 const isScript = (file: string) => /\.(py|js|mjs|cjs|ts|sh|bash|zsh|rb|pl|php|ps1|bat|cmd|exe|bin|so|dylib)$/i.test(file);
+
+/** What a skill in `after` changes about the one in `before`. */
+function changesOf(before: string, after: string): { path: string; state: "new" | "changed" | "removed" }[] {
+  const [old, now] = [new Set(files(before)), new Set(files(after))];
+  return [...new Set([...old, ...now])].sort().flatMap((path) => {
+    if (!old.has(path)) return [{ path, state: "new" as const }];
+    if (!now.has(path)) return [{ path, state: "removed" as const }];
+    return readFileSync(join(before, path)).equals(readFileSync(join(after, path))) ? [] : [{ path, state: "changed" as const }];
+  });
+}
 
 /** One person's skills: the ones they added, and the ones bundled with the app. Nothing else is ever read. */
 export class SkillLibrary {
@@ -29,6 +47,8 @@ export class SkillLibrary {
   readonly #folder: string;
   readonly #bundled: string;
   readonly #parsed = new Map<string, { stamp: string; skill: ParsedSkill | string }>();
+  /** By staging id: where it was fetched from, and the skill it would replace. Staged files do not outlive this object either. */
+  readonly #staged = new Map<string, { fetched: Fetched | undefined; replaces: string | null }>();
 
   constructor(db: Database, userFolder: string, bundledFolder: string) {
     this.#db = db;
@@ -61,6 +81,7 @@ export class SkillLibrary {
   list(projectId: string | null): LoadedSkill[] {
     const found: LoadedSkill[] = [];
     const seen = new Map<string, string>();
+    const origins = new Map(this.#db.all("SELECT * FROM skill_origins").map((row) => [`${row.source}:${row.project_id ?? ""}:${row.name}`, row]));
     const places: [Source, string | null][] = [...(projectId ? [["project", projectId] as [Source, string]] : []), ["user", null], ["bundled", null]];
     for (const [source, project] of places) {
       const place = this.#place(source, project);
@@ -74,12 +95,14 @@ export class SkillLibrary {
         const enabled = row ? row.enabled === 1 : source === "bundled";
         if (!shadowedBy && enabled) seen.set(parsed.header.name, source);
         const { mapped, missing } = mapTools(parsed.header.allowedTools);
+        const origin = origins.get(`${source}:${project ?? ""}:${parsed.header.name}`);
         found.push({
           id: `${source}:${project ?? ""}:${name}`, name: parsed.header.name, description: parsed.header.description, source, projectId: project, enabled, pinned: row?.pinned === 1, shadowedBy,
           licence: parsed.header.license, compatibility: parsed.header.compatibility, argumentHint: parsed.header.argumentHint, tools: mapped, missingTools: missing, unsupported: parsed.header.unsupported,
           pathTriggers: parsed.header.pathTriggers, modelMayActivate: parsed.header.modelMayActivate, userMayActivate: parsed.header.userMayActivate, separateContext: parsed.header.separateContext,
           loadCommands: loadTimeCommands(parsed.instructions), loadConsent: row?.load_consent === sha256(loadTimeCommands(parsed.instructions).join("\n")),
           tokens: estimateTokens(parsed.instructions), warnings: parsed.warnings, folder, parsed,
+          origin: origin ? (JSON.parse(String(origin.body)) as SkillOrigin) : null, newer: origin?.newer === 1,
         });
       }
     }
@@ -95,10 +118,7 @@ export class SkillLibrary {
   }
   contents(id: string): { path: string; text: string | null }[] {
     const { folder } = this.get(id);
-    return files(folder).map((path) => {
-      const bytes = readFileSync(join(folder, path));
-      return { path, text: bytes.length > 200_000 || bytes.subarray(0, 4000).includes(0) ? null : bytes.toString("utf8") };
-    });
+    return files(folder).map((path) => ({ path, text: shownText(readFileSync(join(folder, path))) }));
   }
 
   update(id: string, change: { enabled?: boolean | undefined; pinned?: boolean | undefined; loadConsent?: boolean | undefined }): LoadedSkill {
@@ -118,10 +138,28 @@ export class SkillLibrary {
     if (skill.source === "bundled") throw new UserError("refused", "Bundled skills cannot be removed. You can switch it off.");
     rmSync(skill.folder, { recursive: true, force: true });
     this.#db.run("DELETE FROM skills WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", skill.source, skill.projectId ?? "", skill.name);
+    this.#forgetOrigin(skill.source, skill.projectId, skill.name);
   }
   removeProject(projectId: string): void {
     rmSync(join(this.#folder, "projects", projectId), { recursive: true, force: true });
     this.#db.run("DELETE FROM skills WHERE project_id = ?", projectId);
+    this.#db.run("DELETE FROM skill_origins WHERE project_id = ?", projectId);
+  }
+
+  // Where fetched skills came from.
+
+  #forgetOrigin(source: Source, projectId: string | null, name: string): void { this.#db.run("DELETE FROM skill_origins WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", source, projectId ?? "", name); }
+  /** Every fetched skill, those of projects among them. */
+  followed(): Followed[] {
+    const rows = this.#db.all("SELECT * FROM skill_origins ORDER BY id");
+    return [...new Set(rows.map((row) => (row.project_id === null ? null : String(row.project_id))))].flatMap((projectId) => this.list(projectId).flatMap((skill) => {
+      const row = skill.projectId === projectId && skill.source !== "bundled" ? rows.find((each) => each.source === skill.source && (each.project_id ?? null) === projectId && each.name === skill.name) : undefined;
+      return row && skill.origin ? [{ skill, origin: skill.origin, hash: String(row.hash), seen: String(row.seen) }] : [];
+    }));
+  }
+  /** Notes what a look for newer versions found. */
+  noteSeen({ skill }: Followed, seen: string, newer: boolean): void {
+    this.#db.run("UPDATE skill_origins SET version = version + 1, updated_at = ?, seen = ?, newer = ? WHERE source = ? AND coalesce(project_id, '') = ? AND name = ?", now(), seen, newer ? 1 : 0, skill.source, skill.projectId ?? "", skill.name);
   }
 
   // Adding: everything is staged and scanned first; nothing is installed until the user confirms the scan.
@@ -144,7 +182,7 @@ export class SkillLibrary {
     }
     return this.stageFiles(entries, basename(fileName).replace(/\.(zip|skill|md)$/i, ""));
   }
-  stageFiles(entries: Record<string, Uint8Array>, fallbackName: string): SkillScan {
+  stageFiles(entries: Record<string, Uint8Array>, fallbackName: string, fetched?: Fetched): SkillScan {
     const manifests = Object.keys(entries).filter((path) => /(^|\/)SKILL\.md$/i.test(path)).sort((a, b) => a.split("/").length - b.split("/").length);
     const manifest = manifests[0];
     if (!manifest) throw new UserError("invalid", "There is no SKILL.md in what you uploaded.");
@@ -161,41 +199,68 @@ export class SkillLibrary {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
-    return this.#scan(stagingId, folder);
+    return this.#scan(stagingId, folder, fetched);
   }
-  #scan(stagingId: string, folder: string): SkillScan {
+  #scan(stagingId: string, folder: string, fetched: Fetched | undefined): SkillScan {
     const parsed = this.#parse(folder);
-    if (typeof parsed === "string") { rmSync(dirname(folder), { recursive: true, force: true }); throw new UserError("invalid", parsed); }
+    const refuse = (problem: UserError): never => { rmSync(dirname(folder), { recursive: true, force: true }); throw problem; };
+    if (typeof parsed === "string") return refuse(new UserError("invalid", parsed));
+    const { name, license } = parsed.header, replaced = this.list(null).find((skill) => skill.source === "user" && skill.name === name), before = fetched?.updates ? this.get(fetched.updates) : replaced;
+    if (fetched?.updates && before?.name !== name) return refuse(new UserError("conflict", `Its author calls this skill "${name}" now. Add it by its address, and then uninstall this one.`));
+    this.#staged.set(stagingId, { fetched, replaces: before?.id ?? null });
     const all = files(folder);
     const { mapped, missing } = mapTools(parsed.header.allowedTools);
     const tokens = estimateTokens(parsed.instructions);
     return {
       stagingId, name: parsed.header.name, description: parsed.header.description, licence: parsed.header.license, files: all, scripts: all.filter(isScript), loadCommands: loadTimeCommands(parsed.instructions),
       tools: mapped, missingTools: missing, unsupported: parsed.header.unsupported, tokens, instructions: parsed.instructions,
-      warnings: [...parsed.warnings, ...(tokens > longInstructions ? [`The instructions are about ${tokens} tokens; the specification asks for under ${longInstructions}. They will take a large share of a small window.`] : [])],
-      replaces: this.list(null).some((skill) => skill.source === "user" && skill.name === parsed.header.name),
+      warnings: [...parsed.warnings, ...(tokens > longInstructions ? [`The instructions are about ${tokens} tokens; the specification asks for under ${longInstructions}. They will take a large share of a small window.`] : []),
+        ...(fetched?.licence === "none" && !license ? ["No licence was found. You may not be allowed to share this skill."] : [])],
+      replaces: before !== undefined, origin: fetched?.origin ?? null, updates: fetched?.updates ?? null, replacedOrigin: before?.origin ?? null, changes: before ? changesOf(before.folder, folder) : null,
+      licenceAdded: fetched?.licence === "added",
     };
+  }
+  /** A file of what is staged, and of the skill it would replace. */
+  stagedFile(stagingId: string, path: string): { text: string | null; before: string | null } {
+    const replaces = this.#staged.get(stagingId)?.replaces ?? null;
+    const old = replaces === null ? undefined : this.list(replaces.startsWith("project:") ? (replaces.split(":")[1] as string) : null).find((skill) => skill.id === replaces);
+    // Only what is on the list of files is opened, so the path cannot lead anywhere else.
+    const [now, before] = [this.#stagedFolder(stagingId), old?.folder].map((folder) => (folder !== undefined && files(folder).includes(path) ? readFileSync(join(folder, path)) : undefined));
+    if (!now && !before) throw notFound("file");
+    return { text: now ? shownText(now) : null, before: before ? shownText(before) : null };
+  }
+  /** What was fetched, if this was. */
+  fetched(stagingId: string): Fetched | undefined { return this.#staged.get(stagingId)?.fetched; }
+  #stagedFolder(stagingId: string): string {
+    const staged = join(this.#folder, ".staged", stagingId), name = /^\w+$/.test(stagingId) && existsSync(staged) ? readdirSync(staged)[0] : undefined;
+    if (!name) throw new UserError("not-found", "This has expired. Upload the skill or open it again.");
+    return join(staged, name);
   }
   /** Installs what was scanned, byte for byte. */
   install(stagingId: string, projectId: string | null): LoadedSkill {
-    const staged = join(this.#folder, ".staged", stagingId);
-    const folderName = /^[\w]+$/.test(stagingId) && existsSync(staged) ? readdirSync(staged)[0] : undefined;
-    if (!folderName) throw new UserError("not-found", "That upload has expired. Upload the skill again.");
-    const parsed = this.#parse(join(staged, folderName));
+    const stagedFolder = this.#stagedFolder(stagingId), staged = dirname(stagedFolder), folderName = basename(stagedFolder);
+    const parsed = this.#parse(stagedFolder);
     if (typeof parsed === "string") throw new UserError("invalid", parsed);
-    const source = projectId ? "project" : "user";
+    const source = projectId ? "project" : "user", fetched = this.fetched(stagingId);
+    // A newer version takes the place of the skill it was compared with, and of no other.
+    const updated = fetched?.updates ? this.get(fetched.updates) : undefined;
+    if (updated && (updated.source !== source || updated.projectId !== projectId)) throw new UserError("invalid", "A newer version goes where the skill is now.");
     const existing = this.list(projectId).find((skill) => skill.source === source && skill.name === parsed.header.name);
-    if (existing) rmSync(existing.folder, { recursive: true, force: true });
     const target = join(this.#place(source, projectId), folderName);
+    // Looked at first, so that a refusal does not cost the skill that is there.
+    if (existsSync(target) && existing?.folder !== target) throw new UserError("conflict", `Another skill already uses the folder "${folderName}". Rename one of them.`);
+    if (existing) rmSync(existing.folder, { recursive: true, force: true });
     mkdirSync(dirname(target), { recursive: true });
-    if (existsSync(target)) throw new UserError("conflict", `Another skill already uses the folder "${folderName}". Rename one of them.`);
     renameSync(join(staged, folderName), target);
     rmSync(staged, { recursive: true, force: true });
     // An update keeps the user's pin, but consent to load-time commands is given again if they changed.
-    this.#record(source, projectId, parsed.header.name, target, true, existing?.pinned ?? false, existing?.loadConsent && existing.loadCommands.join("\n") === loadTimeCommands(parsed.instructions).join("\n") ? sha256(existing.loadCommands.join("\n")) : null);
+    this.#record(source, projectId, parsed.header.name, target, updated?.enabled ?? true, existing?.pinned ?? false, existing?.loadConsent && existing.loadCommands.join("\n") === loadTimeCommands(parsed.instructions).join("\n") ? sha256(existing.loadCommands.join("\n")) : null);
+    this.#forgetOrigin(source, projectId, parsed.header.name);
+    if (fetched) this.#db.run("INSERT INTO skill_origins VALUES (?, 1, ?, ?, ?, ?, ?, ?, 0, ?)", newId(), fetched.hash, now(), source, projectId, parsed.header.name, fetched.origin.commit, JSON.stringify(fetched.origin));
+    this.#staged.delete(stagingId);
     return this.get(`${source}:${projectId ?? ""}:${folderName}`);
   }
-  discard(stagingId: string): void { if (/^\w+$/.test(stagingId)) rmSync(join(this.#folder, ".staged", stagingId), { recursive: true, force: true }); }
+  discard(stagingId: string): void { this.#staged.delete(stagingId); if (/^\w+$/.test(stagingId)) rmSync(join(this.#folder, ".staged", stagingId), { recursive: true, force: true }); }
 
   createFromTemplate(name: string, description: string): SkillScan {
     const body = `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${name}\n\nSay what to do, step by step.\n\n1. First step.\n2. Second step.\n\nMention any files in this folder and when to read or run them.\n`;

@@ -294,6 +294,14 @@ export const ContextLists = z.object({
 export type ContextLists = z.infer<typeof ContextLists>;
 
 
+/** Where a skill was fetched from. */
+export const SkillOrigin = z.object({
+  /** Of the git host, such as https://github.com. */ address: z.string(), repository: z.string(), /** Empty for the repository itself. */ folder: z.string(),
+  /** The branch or tag it follows; null for the default branch. */ ref: z.string().nullable(), commit: z.string(), at: time,
+  /** Its name on the list that ships with the app, while it follows that list. */ picked: z.string().nullable(),
+});
+export type SkillOrigin = z.infer<typeof SkillOrigin>;
+
 const skillFacts = {
   name: z.string(), description: z.string(), licence: z.string(), loadCommands: z.array(z.string()), tools: z.array(z.string()),
   /** Tools the skill asks for that this app does not have. */
@@ -302,10 +310,16 @@ const skillFacts = {
 export const Skill = z.object({
   ...skillFacts, id: z.string(), source: z.enum(["bundled", "user", "project"]), projectId: id.nullable(), enabled: z.boolean(), pinned: z.boolean(), shadowedBy: z.string().nullable(),
   compatibility: z.string(), argumentHint: z.string(), pathTriggers: z.array(z.string()), modelMayActivate: z.boolean(), userMayActivate: z.boolean(), separateContext: z.boolean(), loadConsent: z.boolean(),
+  /** Null for a skill that was not fetched. */ origin: SkillOrigin.nullable(), /** Whether a newer version was there when the person last asked. */ newer: z.boolean(),
 });
 export type Skill = z.infer<typeof Skill>;
-/** What an upload contains, shown before anything is installed. */
-export const SkillScan = z.object({ ...skillFacts, stagingId: z.string(), files: z.array(z.string()), scripts: z.array(z.string()), instructions: z.string(), replaces: z.boolean() });
+/** What an upload or a fetched skill contains, shown before anything is installed. */
+export const SkillScan = z.object({
+  ...skillFacts, stagingId: z.string(), files: z.array(z.string()), scripts: z.array(z.string()), instructions: z.string(), replaces: z.boolean(),
+  origin: SkillOrigin.nullable(), /** The id of the skill this is a newer version of. */ updates: z.string().nullable(), /** Where the skill that would be replaced came from. */ replacedOrigin: SkillOrigin.nullable(),
+  /** Against the skill that would be replaced; null without one. */ changes: z.array(z.object({ path: z.string(), state: z.enum(["new", "changed", "removed"]) })).nullable(),
+  /** The licence of the repository was added, because the skill has none of its own. */ licenceAdded: z.boolean(),
+});
 export type SkillScan = z.infer<typeof SkillScan>;
 /** "Always allow" for one command in one workspace. */
 export const ApprovalRule = z.object({ id, workspaceId: id.nullable(), workspace: z.string(), rule: z.string(), createdAt: time });

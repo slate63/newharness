@@ -11,8 +11,10 @@ export function archiveKind(fileName: string): ArchiveKind | "tar.bz2" | "tar.xz
 }
 /** `entries`: entries and the folders made for them, together. `bytes`: what is written, counted while it is written. */
 export type UnpackLimits = { entries: number; bytes: number; ms: number };
-/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like. */
-export type Unpacked = { files: number; bytes: number; leftOut: number };
+/** `files` and `bytes` are what was written. `leftOut` counts devices, hard links, links that lead out and the like; `names` are their paths as the archive has them. */
+export type Unpacked = { files: number; bytes: number; leftOut: number; names: string[] };
+/** The archive holds more than was allowed. */
+export class TooLarge extends UserError {}
 
 export type UnpackAsk = { archive: string; kind: ArchiveKind; into: string; entries: number; bytes: number };
 /** What the thread sends. It waits for an answer after `room`. */
@@ -25,8 +27,8 @@ function refusal(why: Why, name: string, limits: UnpackLimits): UserError {
   switch (why) {
     case "outside": return new UserError("invalid", `This archive holds a file that would land outside the workspace (${name}), so nothing was unpacked.`);
     case "name": return new UserError("invalid", `This archive holds a name that cannot be used here (${name}), so nothing was unpacked.`);
-    case "entries": return new UserError("invalid", `This archive holds more than ${limits.entries.toLocaleString("en-US")} files. Leave out folders such as node_modules and try again.`);
-    case "bytes": return new UserError("invalid", `Unpacked, that is larger than a workspace may be (${(limits.bytes / 1e9).toFixed(1)} GB).`);
+    case "entries": return new TooLarge("invalid", `This archive holds more than ${limits.entries.toLocaleString("en-US")} files. Leave out folders such as node_modules and try again.`);
+    case "bytes": return new TooLarge("invalid", `Unpacked, that is larger than a workspace may be (${(limits.bytes / 1e9).toFixed(1)} GB).`);
     case "record": return new UserError("invalid", "This archive says more than 1 MB about one of its files, so nothing was unpacked.");
     case "password": return new UserError("invalid", "This .zip has a password. Unpack it and upload it without one.");
     case "method": return new UserError("invalid", "This .zip is packed in a way that cannot be opened here. Pack it again as an ordinary .zip or a .tar.gz file.");

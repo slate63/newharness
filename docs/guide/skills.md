@@ -2,6 +2,34 @@
 
 A skill holds instructions for one kind of task. The assistant loads one when it fits, or you start it by typing `/` and its name.
 
+## Finding skills
+
+**Skills**, **Discover** lists skills that other people wrote. The list ships with the app, so opening it asks nobody. The skills themselves belong to their authors and come from their repositories. Being listed is no guarantee.
+
+1. Press **Look**. Now the server fetches the skill from its git host and shows all of it: every file, the repository, the version and the licence.
+2. Read it. The assistant will do what the skill says.
+3. Choose whether it is for all conversations or for one project, and press **Install**. This needs your password. You get exactly the files you saw, also when the author changed them meanwhile.
+
+A listed skill is one exact version that we read. A change by its author reaches you through this list only with a new version of the app.
+
+**From an address** takes any repository on GitHub, GitLab, Forgejo or Gitea, a folder in one such as `https://github.com/owner/name/tree/main/skills`, or the address of a `SKILL.md`. If the repository has several skills, you choose. **Keep as a source** remembers it under **Your sources**, up to 50. Only you see them. For a private repository, save the git host in the settings first.
+
+The administrator decides which git hosts members can reach, with the list of hosts in the server settings. Adding and updating fetched skills is written to the audit log, with the repository and the version.
+
+What is not opened:
+
+- a repository over 100 MB, or with more than 20,000 files. Download the skill's folder and upload it instead;
+- a skill that holds a link to another file, because part of it could be missing;
+- folders whose names begin with a dot, unless you give their address.
+
+If the skill has no licence of its own, that of its repository is added to it. If there is none at all, a warning says so.
+
+### Newer versions
+
+**Look for newer versions** on **Your skills** asks the git hosts about every skill you fetched, those of your projects too. Nothing looks by itself. A skill with a newer version gets a badge, and **See the newer version** on its page shows what is new, changed or removed, with both texts. Your copy stays as it is until you press **Update**.
+
+A skill from our list follows the list. **Follow the author's newest version instead** changes that, and then you read the author's changes yourself. Uploading a skill of the same name ends it: the app forgets where the old one came from.
+
 ## Skills that run apart
 
 Some skills say `context: fork` at the top of their `SKILL.md`. In agent work a helper does such a skill. The helper sees the skill's instructions, what you wrote after its name and your last message, and nothing else of the conversation. The conversation gets only its report, so a long task does not fill the model's window.

@@ -145,7 +145,7 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "new": return <><UpdateQuestion /><NewChat projectId={current.projectId ?? null} /></>;
     case "conversation": return <ConversationScreen id={current.id} eventId={current.eventId} />;
     case "project": return <ProjectScreen id={current.id} />;
-    case "skills": return <SkillsScreen id={current.id} projectId={current.projectId ?? null} />;
+    case "skills": return <SkillsScreen id={current.id} projectId={current.projectId ?? null} discover={current.discover === true} />;
     case "memory": return <MemoryScreen />;
     case "library": return <LibraryScreen />;
     case "agent": return <NewAgent key={`${current.workspaceId} ${current.projectId}`} workspaceId={current.workspaceId ?? null} projectId={current.projectId ?? null} />;

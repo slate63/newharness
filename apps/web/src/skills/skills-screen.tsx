@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { attempt } from "../state/calls.ts";
+import { lookForNewer } from "../state/catalogues.ts";
 import { routeAddress } from "../state/route.ts";
 import { reviewFile, reviewFolder, updateSkill, useSkillList } from "../state/skills.ts";
 import { strings } from "../strings.ts";
@@ -11,21 +12,29 @@ import { Switch } from "../ui/field.tsx";
 import { formatTokens } from "../ui/format.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading } from "../ui/parts.tsx";
+import { Discover } from "./discover.tsx";
 import { useCommandsProblem } from "./facts.tsx";
+import { AddressDialog, Problems } from "./from-address.tsx";
 import { NewSkillDialog } from "./new-skill.tsx";
 import { SkillDetail } from "./skill-detail.tsx";
 
-const words = strings.skills;
+const words = strings.skills, more = strings.catalogues;
 const sources: Skill["source"][] = ["user", "project", "bundled"];
 
-export function SkillsScreen({ id, projectId }: { id: string | null; projectId: string | null }) {
+export function SkillsScreen({ id, projectId, discover }: { id: string | null; projectId: string | null; discover: boolean }) {
   const list = useSkillList(projectId);
   const skill = list?.find((each) => each.id === id);
   return (
     <>
       <ScreenHead title={skill?.name ?? words.title}>{id !== null && <a className="button button-quiet button-small" href={routeAddress(projectId === null ? { screen: "skills", id: null } : { screen: "project", id: projectId })}><Icon name="chevronLeft" size={16} />{projectId === null ? words.back : strings.projects.title}</a>}</ScreenHead>
       <div className="screen-body">
-        {!list ? <Loading /> : id === null ? <SkillList list={list} /> : skill ? <SkillDetail key={skill.id} skill={skill} /> : <p>{words.gone}</p>}
+        {id === null && (
+          <nav className="segments" aria-label={more.tabs}>
+            <a className="button button-plain button-small" href={routeAddress({ screen: "skills", id: null })} aria-current={discover ? undefined : "page"}>{more.own}</a>
+            <a className="button button-plain button-small" href={routeAddress({ screen: "skills", id: null, discover: true })} aria-current={discover ? "page" : undefined}>{more.discover}</a>
+          </nav>
+        )}
+        {discover ? <Discover /> : !list ? <Loading /> : id === null ? <SkillList list={list} /> : skill ? <SkillDetail key={skill.id} skill={skill} /> : <p>{words.gone}</p>}
       </div>
     </>
   );
@@ -33,6 +42,7 @@ export function SkillsScreen({ id, projectId }: { id: string | null; projectId: 
 
 function SkillList({ list }: { list: Skill[] }) {
   const [query, setQuery] = useState("");
+  const [problems, setProblems] = useState<{ name: string; text: string }[]>([]);
   const noCommands = useCommandsProblem();
   const wanted = query.trim().toLowerCase();
   const found = wanted ? list.filter((skill) => `${skill.name} ${skill.description}`.toLowerCase().includes(wanted)) : list;
@@ -42,8 +52,10 @@ function SkillList({ list }: { list: Skill[] }) {
       {noCommands && <p className="help">{noCommands}</p>}
       <div className="skill-actions">
         <AddSkill projectId={null} />
+        {list.some(({ origin }) => origin) && <ActionButton icon="retry" busyLabel={more.lookingForNewer} action={() => attempt(async () => { setProblems([]); setProblems(await lookForNewer()); })}>{more.lookForNewer}</ActionButton>}
         <div className="search"><Icon name="search" size={16} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={words.search} placeholder={words.search} /></div>
       </div>
+      <Problems list={problems} />
       <p className="visually-hidden" role="status">{wanted ? strings.menu.hits(found.length) : ""}</p>
       {wanted && found.length === 0 && <p className="empty">{words.noHits}</p>}
       {sources.map((source) => {
@@ -60,9 +72,10 @@ function SkillList({ list }: { list: Skill[] }) {
   );
 }
 
-/** The three ways to add a skill, to all conversations or to one project. */
+/** The ways to add a skill, to all conversations or to one project. */
 export function AddSkill({ projectId }: { projectId: string | null }) {
   const [writing, setWriting] = useState(false);
+  const [asking, setAsking] = useState(false);
   const noFile = useHostBlock("pick-file");
   const noFolder = useHostBlock("pick-folder");
   const pickFile = async (): Promise<void> => {
@@ -74,20 +87,23 @@ export function AddSkill({ projectId }: { projectId: string | null }) {
       <Button look={projectId === null ? "primary" : "plain"} icon="plus" needsServer onClick={() => setWriting(true)}>{words.create}</Button>
       <ActionButton icon="up" hint={words.uploadHint} blocked={noFile} action={pickFile}>{words.uploadFile}</ActionButton>
       <ActionButton icon="up" blocked={noFolder} action={async () => reviewFolder(await pickFiles({ folder: true }), projectId)}>{words.uploadFolder}</ActionButton>
+      <Button icon="link" needsServer onClick={() => setAsking(true)}>{more.fromAddress}</Button>
+      {asking && <AddressDialog projectId={projectId} onClose={() => setAsking(false)} />}
       {writing && <NewSkillDialog projectId={projectId} onClose={() => setWriting(false)} />}
     </>
   );
 }
 
 export function SkillRow({ skill }: { skill: Skill }) {
-  const { id, name, description, enabled, pinned, shadowedBy, tokens, missingTools, warnings, licence } = skill;
+  const { id, name, description, enabled, pinned, shadowedBy, tokens, missingTools, warnings, licence, origin, newer } = skill;
   return (
     <li className="row-card">
       <div className="row-main">
         <h3><a href={routeAddress({ screen: "skills", id, ...(skill.projectId !== null && { projectId: skill.projectId }) })}>{name}</a></h3>
         <p className="skill-text">{description}</p>
-        <p className="facts"><span>{words.tokens(formatTokens(tokens))}</span>{licence && <span>{licence}</span>}{skill.pathTriggers.length > 0 && <span>{words.pathTriggers} <code>{skill.pathTriggers.join(", ")}</code></span>}</p>
+        <p className="facts"><span>{words.tokens(formatTokens(tokens))}</span>{licence && <span>{licence}</span>}{origin && <span>{origin.repository}</span>}{skill.pathTriggers.length > 0 && <span>{words.pathTriggers} <code>{skill.pathTriggers.join(", ")}</code></span>}</p>
         <p className="badges">
+          {newer && <Badge tone="accent">{more.newer}</Badge>}
           {pinned && <Badge tone="accent">{words.pinned}</Badge>}
           {shadowedBy && <Badge tone="warn">{words.shadowed(groupName(shadowedBy))}</Badge>}
           {warnings.length > 0 && <Badge tone="warn">{words.warningCount(warnings.length)}</Badge>}

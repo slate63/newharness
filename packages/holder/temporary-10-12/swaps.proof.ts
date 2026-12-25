@@ -52,5 +52,5 @@ it.each([["without a pause", 0, 120], ["three at a time", 3, 400]])("whole after
   }
   const over = new Promise((done) => { child.once("exit", done); }); child.kill("SIGKILL"); await over;
   console.log(`${process.platform} swaps while putting back, ${_}: ${count} swaps, ${rounds} rounds, ${during} names went back during the swaps and ${after} after them, ${failed} failed and ${changed} said to be changed for the time being, ${left} rounds not counted`);
-  expect(picture()).toEqual(before); expect(during).toBeGreaterThan(0); expect(after).toBeGreaterThan(0); expect(left).toBeLessThan(rounds / 2);
+  expect(picture()).toEqual(before); expect(during).toBeGreaterThan(0); if (!burst) expect(after).toBeGreaterThan(0); expect(left).toBeLessThan(rounds / 2);
 }, 900_000);

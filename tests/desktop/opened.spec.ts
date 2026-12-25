@@ -26,7 +26,7 @@ const fronts = (running: ElectronApplication) => running.evaluate(() => (globalT
 const sayHash = (page: Page, to: string) => page.evaluate((hash) => { (globalThis as unknown as { location: { hash: string } }).location.hash = hash; }, to);
 const take = (page: Page) => page.evaluate(async () => {
   const { newharnessDesktop: app } = globalThis as unknown as { newharnessDesktop: { call(name: string): Promise<Record<string, unknown> | null> } };
-  try { const got = await app.call("take"); return got && { ...got, ...(got.bytes ? { bytes: (got.bytes as Uint8Array).length, sort: Object.prototype.toString.call(got.bytes) } : {}) }; } catch (error) { return String((error as Error).message); }
+  try { const got = await app.call("take"); return got && <Record<string, unknown>> { ...got, ...(got.bytes ? { bytes: (got.bytes as Uint8Array).length, sort: Object.prototype.toString.call(got.bytes) } : {}) }; } catch (error) { return String((error as Error).message); }
 });
 async function begin(words: string[] = []) {
   const model = new FakeModel(() => ({ text: "Hello from the model." }));
@@ -87,7 +87,32 @@ test("what the page gets of a file, and that every byte is right", async () => {
   console.log("BYTES", process.platform, JSON.stringify(got), Date.now() - begun, "ms", createHash("sha256").update(bytes).digest("hex").slice(0, 8));
   expect(got).toEqual({ rest: { kind: "file", name: "bytes.bin" }, sum, length: bytes.length, names: ["kind", "name"] });
   expect(await take(page)).toBeNull();
+  await openFiles(running, [path]);
+  expect(await page.evaluate(() => (globalThis as unknown as { newharnessDesktop: { call(name: string, args: string): Promise<unknown> } }).newharnessDesktop.call("take", "nothing"))).toBeNull();
+  expect(await take(page)).toBeNull();
   await quit(running); server.stop();
+});
+
+test("signing out, and somebody else after it", async () => {
+  const place = folder(), path = join(place, "after.txt"); writeFileSync(path, "after");
+  const { server, running, page, stop } = await begin([text("for ada")]);
+  await signUp(running, page, server.setupCode());
+  await expect(box(page)).toHaveValue("for ada");
+  await sayHash(page, "#/settings/account");
+  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await expect(page.getByLabel(/^username/i)).toBeVisible();
+  await page.evaluate(() => { const world = globalThis as unknown as { heard: unknown[]; newharnessDesktop: { on(name: string, act: (value: unknown) => void): void } }; world.heard = []; world.newharnessDesktop.on("compose", (value) => world.heard.push(value)); });
+  await openFiles(running, [path]);
+  await expect(page.getByText("Sign in to go on with what you opened.")).toBeVisible();
+  // All that a signed-out page hears is that something waits.
+  expect(await page.evaluate(() => (globalThis as unknown as { heard: unknown[] }).heard)).toEqual([{}]);
+  await page.getByLabel(/^username/i).fill("ada");
+  await page.locator("input[type=password]").first().fill("correct horse battery");
+  await page.keyboard.press("Enter");
+  await sayHash(page, "#/new");
+  await expect(chips(page)).toContainText("after.txt");
+  await expect(box(page)).toHaveValue("");
+  await stop();
 });
 
 test("a text of a link is a draft, and no key sends it", async () => {

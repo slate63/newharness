@@ -41,5 +41,5 @@ test("wrong things in the bridge's place are no bridge, and wrong answers are no
   await page.getByRole("button", { name: "Folders on this computer" }).click();
   await expect(page.getByText("The app could not do that.").first()).toBeVisible();
   await expect(page.getByText("somebody")).toHaveCount(0);
-  expect(await page.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)).toEqual(["state", "chooseFolder", "openFolders"]);
+  expect(await page.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)).toEqual(["state", "take", "chooseFolder", "openFolders"]);
 });

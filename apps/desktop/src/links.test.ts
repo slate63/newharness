@@ -143,6 +143,14 @@ describe("the inbox", () => {
     add({ link: "newharness://connect?join=nhj1.d" });
     expect(told.joins).toEqual(["nhj1.b"]);
   });
+  test("once it is emptied nothing is given, not even what is being read", async () => {
+    const { inbox, start, all, add } = open(); start();
+    const large = file(); truncateSync(large, 60_000_000);
+    add({ files: [large, large] }); add(text(1));
+    const first = inbox.take(); inbox.empty();
+    expect([await first, await all()]).toEqual([null, []]);
+    add(text(2)); expect(await all()).toEqual([{ kind: "text", text: "text2" }]);
+  });
   test("what came first is kept until there is a window; limits on number, size and time", async () => {
     const { told, start, all, add } = open(), path = file();
     add({ files: Array.from({ length: 25 }, () => path) }); add(text(1));

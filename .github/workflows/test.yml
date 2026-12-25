@@ -21,9 +21,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm build
+      - name: Temporary, not merged. All at once, so that one run shows every problem
+        run: |
+          set +e
+          pnpm exec tsc -p tsconfig.json --noEmit > 1.txt 2>&1 & a=$!
+          pnpm exec tsc -p apps/web/tsconfig.json --noEmit > 2.txt 2>&1 & b=$!
+          pnpm exec tsc -p apps/web/tsconfig.worker.json --noEmit > 3.txt 2>&1 & c=$!
+          pnpm lint > 4.txt 2>&1 & d=$!
+          pnpm build > 5.txt 2>&1 & e=$!
+          bad=0; for p in $a $b $c $d $e; do wait $p || bad=1; done
+          for f in 1 2 3 4 5; do echo "=== $f"; tail -c 20000 $f.txt; done
+          exit $bad
 
   unit:
     # The core tests only. docs/decisions/0051-a-small-core-of-tests.md says what belongs to them.

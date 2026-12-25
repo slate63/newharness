@@ -30,4 +30,18 @@ Paths that begin with `/` mean the folder of the page. The server makes them fit
 - IndexedDB, service workers, and frames inside the page.
 - What a page keeps in `localStorage` or in cookies lasts until it is loaded anew.
 
-A page that needs a program of its own, such as a development server, cannot be previewed yet.
+## A program on a port
+
+A development server that the assistant runs in the background, or that you start in a terminal, can be shown the same way. The server passes each request on to it, and what it may do in your browser is what any previewed page may do.
+
+- The program has to listen on `localhost`, on a port from 1024 to 65535. Port 3128 is taken.
+- The preview ends when the program stops, and then shows the last lines that it printed.
+- WebSockets work, so a page can be loaded anew by the development server itself.
+- To another port of the same program lead addresses that begin with `/~` and its number, such as `/~8080/api`.
+
+What does not work:
+
+- A redirect to another host or port. The preview says so.
+- An `Authorization` header that the page sets does not reach the program.
+- The program keeps its cookies, but a script in the page cannot read them.
+- Pictures that a program sends as an endless row of single ones.

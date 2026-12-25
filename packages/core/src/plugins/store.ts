@@ -38,6 +38,9 @@ export type Staged = { id: string; folder: string; info: StagedInfo; content: Pl
 /** What a version is called where somebody reads it. */
 export const versionName = ({ pluginVersion, commit, hash }: Pick<Version, "pluginVersion" | "commit" | "hash">): string => pluginVersion || (commit ?? hash).slice(0, 7);
 
+/** What an archive is called, without its ending and where it lies. */
+const nameOfFile = (from: string): string => (from.replace(/[?#].*$/s, "").split("/").at(-1) ?? "").replace(/\.(zip|tar|tar\.gz|tgz)$/i, "");
+
 export class Plugins {
   readonly #s: Services;
   readonly #shared: string;
@@ -119,7 +122,7 @@ export class Plugins {
       }
       renameSync(from, files);
       rmSync(all, { recursive: true, force: true });
-      const content = readPlugin(files, name || (isPart ? "" : (only ?? "")) || "plugin");
+      const content = readPlugin(files, name || (isPart ? "" : (only ?? "")) || nameOfFile(origin.from) || "plugin");
       const info: StagedInfo = { ...origin, name: content.name, at: Date.now(), hash: content.hash };
       writeFileSync(join(home, "info.json"), JSON.stringify(info), { mode: 0o600 });
       return { id, folder: files, info, content };

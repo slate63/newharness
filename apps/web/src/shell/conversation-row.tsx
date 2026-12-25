@@ -32,7 +32,7 @@ export function ConversationRow({ conversation, dated = false }: { conversation:
     <li className="row">
       <a href={routeAddress({ screen: "conversation", id })} aria-current={current ? "page" : undefined} title={title}>
         {conversation.kind === "agent" && <span className="row-kind" title={strings.agent.kind}><Icon name="agent" size={14} /><span className="visually-hidden">{strings.agent.kind}: </span></span>}
-        <span className="row-title">{title}</span>
+        <span className="row-title" dir="auto">{title}</span>
         {dated && <small>{formatWhen(conversation.updatedAt)}</small>}
         {working && <span className={`activity activity-${activity}`} title={working}><span className="visually-hidden">{working}</span></span>}
         {unread && !working && <span className="unread" title={strings.notices.unread}><span className="visually-hidden">{strings.notices.unread}</span></span>}

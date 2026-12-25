@@ -34,6 +34,7 @@
 .switch span { display: block; width: 1.08rem; height: 1.08rem; border-radius: 50%; background: var(--edge); transition: transform 0.12s; }
 .switch[aria-checked="true"] { background: var(--accent-strong); border-color: var(--accent-strong); }
 .switch[aria-checked="true"] span { transform: translateX(1rem); background: var(--accent-text); }
+[dir="rtl"] .switch[aria-checked="true"] span { transform: translateX(-1rem); }
 .switch[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 
 .auto-compact { display: grid; gap: 0.8rem; width: 100%; max-width: 36rem; }
@@ -45,6 +46,8 @@
 /* Each engine drops a whole rule that names the other's parts, so these are written twice. */
 .level input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
 .level input::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
+[dir="rtl"] .level input::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
+[dir="rtl"] .level input::-moz-range-track { background: linear-gradient(to left, var(--accent) var(--chosen), var(--edge) var(--chosen)); }
 .level input::-webkit-slider-thumb { appearance: none; width: 1.15rem; height: 1.15rem; margin-top: calc(3px - 0.575rem); border: 3px solid var(--page); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .level input::-moz-range-thumb { box-sizing: border-box; width: 1.15rem; height: 1.15rem; border: 3px solid var(--page); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .level input:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -56,7 +59,7 @@
 .dialog { scroll-padding-block: 1rem 5rem; }
 .dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .dialog-wide { width: min(46rem, calc(100vw - 2rem - var(--bar-left) - var(--bar-right))); }
-.dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: -0.25rem -0.25rem 0.75rem 0; }
+.dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-block: -0.25rem 0.75rem; margin-inline: 0 -0.25rem; }
 .dialog-head .button { flex: none; }
 .dialog-head h2 { font-size: 1.125rem; padding-top: 0.35rem; }
 .dialog form, .dialog { overflow-wrap: anywhere; }
@@ -92,13 +95,15 @@ a.menu-item { text-decoration: none; }
 .notice-error { background: var(--danger-soft); }
 .notice-error > .icon { color: var(--danger); }
 .loading { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem; color: var(--muted); }
+/* An arrow that means back, next or folded points the other way where writing runs from right to left. */
+[dir="rtl"] .icon-turns { transform: scaleX(-1); }
 .spinner { flex: none; width: 0.85rem; height: 0.85rem; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 0.9s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .empty { padding: 0.5rem 0.6rem; color: var(--muted); font-size: var(--small); }
 
 .toasts { flex: none; }
 .toasts-floating { position: fixed; inset: calc(1rem + var(--bar-top)) calc(1rem + var(--bar-right)) auto calc(1rem + var(--bar-left)); z-index: 20; max-width: 26rem; margin-inline: auto; }
-.toast { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.4rem 0.75rem 0.4rem 1.1rem; border-inline-start: 3px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: var(--small); overflow-wrap: anywhere; }
+.toast { display: flex; align-items: flex-start; gap: 0.6rem; padding-block: 0.4rem; padding-inline: 1.1rem 0.75rem; border-inline-start: 3px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--accent-soft); font-size: var(--small); overflow-wrap: anywhere; }
 .toast > span { flex: 1; min-width: 0; align-self: center; }
 .toast-error { border-inline-start-color: var(--danger); background: var(--danger-soft); }
 .toast-error > .icon { color: var(--danger); margin-top: 0.3rem; }

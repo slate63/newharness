@@ -65,11 +65,11 @@ export const UserMessage = memo(function UserMessage({ id, item, busy, onRewind 
       <header className="message-head"><strong>{words.you}</strong><time dateTime={event.at}>{formatWhen(event.at)}</time></header>
       {event.body.skill && <p className="started"><Icon name="skill" size={14} />{strings.skills.startedWith(event.body.skill)}</p>}
       {event.body.about && !editing && <AboutLine about={event.body.about} />}
-      {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text"><WithChatLinks text={text} /></p>}
+      {editing ? <EditMessage id={id} event={event} busy={busy} onClose={() => setEditing(false)} /> : <p className="user-text" dir="auto"><WithChatLinks text={text} /></p>}
       <MessagePictures id={id} files={attachments} />
       {attachments.length > 0 && (
         <ul className="chips" aria-label={strings.attachments.list}>
-          {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name">{file.name}</span><small>{refused.has(file.id) ? strings.attachments.refused : strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
+          {attachments.map((file) => <li key={file.id} className="chip" title={file.note}><Icon name="clip" size={14} /><span className="chip-name" dir="auto">{file.name}</span><small>{refused.has(file.id) ? strings.attachments.refused : strings.attachments.delivery[file.delivery]}{file.private && `, ${strings.attachments.makePrivate.toLowerCase()}`}</small></li>)}
         </ul>
       )}
       {event.body.swarm?.atOnce === 1 && <p className="quiet-note" role="note">{strings.agent.oneAtATime}</p>}
@@ -113,7 +113,7 @@ function EditMessage({ id, event, busy, onClose }: { id: string; event: EventOf<
   return (
     <div className="edit">
       {about && <AboutLine about={about} onRemove={() => setIsAbout(false)} />}
-      <textarea value={text} rows={Math.min(12, text.split("\n").length + 1)} aria-label={words.editMessage} autoFocus onChange={(change) => setText(change.target.value)} onKeyDown={(key) => key.key === "Escape" && onClose()} />
+      <textarea dir="auto" value={text} rows={Math.min(12, text.split("\n").length + 1)} aria-label={words.editMessage} autoFocus onChange={(change) => setText(change.target.value)} onKeyDown={(key) => key.key === "Escape" && onClose()} />
       <p className="help">{words.editHelp}{comments > 0 && ` ${strings.comments.notSentAgain(comments)}`}</p>
       <div className="card-actions">
         <ActionButton small look="primary" blocked={busy ? words.busy : text.trim() ? null : words.empty} busyLabel={words.sending} action={send}>{words.sendEdited}</ActionButton>
@@ -236,7 +236,7 @@ export function LiveReply({ partial, waiting, showHead, model }: { partial: Part
       {reasoning && <Reasoning text={reasoning} live={!text && !tool} />}
       {text && <Markdown text={text} streaming />}
       {tool && <p className="live-line"><span className="spinner" aria-hidden="true" />{words.preparingTool("")}</p>}
-      {output && <div className="live-output" tabIndex={0} role="region" aria-label={strings.tools.output}><pre><code>{output}</code></pre></div>}
+      {output && <div className="live-output" dir="ltr" tabIndex={0} role="region" aria-label={strings.tools.output}><pre><code>{output}</code></pre></div>}
       {nothing && <p className="live-line"><span className="spinner" aria-hidden="true" />{waiting}</p>}
     </article>
   );

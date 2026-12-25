@@ -60,10 +60,12 @@ const paths = {
   link: "M8.5 11.5l3-3M9 6.5l1.5-1.5a3 3 0 0 1 4.3 4.3L13.5 11M11 13.5 9.5 15a3 3 0 0 1-4.3-4.3L6.5 9",
 } as const;
 export type IconName = keyof typeof paths;
+/** Arrows that mean back, next or folded. They point the other way where writing runs from right to left. */
+const turning: ReadonlySet<IconName> = new Set<IconName>(["chevronLeft", "chevronRight"]);
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+    <svg className={turning.has(name) ? "icon icon-turns" : "icon"} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
       <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" ? 2.6 : 1.6} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

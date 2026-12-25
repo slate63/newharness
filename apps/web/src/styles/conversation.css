@@ -10,7 +10,7 @@
 .message-reply .message-head strong { color: var(--accent); }
 .message-user { padding: 0.7rem 0.95rem 0.45rem; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); }
 .user-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.message-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 0.15rem; min-height: 1.75rem; margin: 0.3rem 0 0 -0.4rem; }
+.message-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 0.15rem; min-height: 1.75rem; margin-block: 0.3rem 0; margin-inline: -0.4rem 0; }
 .message-facts { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; margin-inline-start: auto; }
 .switcher { display: inline-flex; align-items: center; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
 .edit { display: grid; gap: 0.5rem; padding-bottom: 0.35rem; }
@@ -51,7 +51,7 @@
 .helper > * + * { margin-top: 0.15rem; }
 .helper .help, .helper strong { overflow-wrap: anywhere; }
 .helper-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem 0.55rem; min-height: 1.75rem; }
-.helper-toggle { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: 1.75rem; margin-inline-start: -0.2rem; padding: 0 0.3rem 0 0.1rem; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.helper-toggle { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: 1.75rem; margin-inline-start: -0.2rem; padding-block: 0; padding-inline: 0.1rem 0.3rem; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .helper-toggle:hover { background: var(--hover); }
 .helper-toggle .icon { color: var(--muted); }
 .helper-time { font-variant-numeric: tabular-nums; }
@@ -94,15 +94,15 @@
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 /* The send button stays beside the first line, however long the message grows. */
 .composer-line { display: flex; align-items: flex-start; }
-.composer-line > .button-plain { flex: none; margin: 0.45rem 0 0 0.5rem; border-radius: 8px; }
+.composer-line > .button-plain { flex: none; margin-block: 0.45rem 0; margin-inline: 0.5rem 0; border-radius: 8px; }
 .queued { list-style: none; margin: 0; padding: 0; }
 .message-queued { border-style: dashed; }
-.message-queued .message-foot { justify-content: space-between; margin-left: 0; color: var(--muted); font-size: 0.8125rem; }
-.composer-line > .send { flex: none; margin: 0.45rem 0.5rem 0 0; }
+.message-queued .message-foot { justify-content: space-between; margin-inline-start: 0; color: var(--muted); font-size: 0.8125rem; }
+.composer-line > .send { flex: none; margin-block: 0.45rem 0; margin-inline: 0 0.5rem; }
 /* A long press opens its menu, not the phone's own. */
 .send > .button-primary { border-radius: 8px; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.composer-line > .button-plain + :is(.send, .button-primary) { margin-left: 0.4rem; }
-.composer-line > .button-primary { flex: none; margin: 0.45rem 0.5rem 0 0; border-radius: 8px; }
+.composer-line > .button-plain + :is(.send, .button-primary) { margin-inline-start: 0.4rem; }
+.composer-line > .button-primary { flex: none; margin-block: 0.45rem 0; margin-inline: 0 0.5rem; border-radius: 8px; }
 .composer textarea { display: block; flex: 1; min-width: 0; max-height: 40dvh; padding: 0.75rem 0.95rem 0.25rem; border: 0; background: none; resize: none; outline: none; line-height: 1.5; overflow-y: auto; }
 .composer textarea::placeholder { color: var(--muted); opacity: 1; }
 .composer-row { display: flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.5rem 0.5rem; }
@@ -154,7 +154,8 @@
 .context-lists summary { display: flex; align-items: center; gap: 0.75rem; min-height: 1.9rem; color: var(--muted); list-style: none; border-radius: var(--radius); }
 .context-lists summary::-webkit-details-marker { display: none; }
 .context-lists summary::before { content: ""; flex: none; width: 0.4rem; height: 0.4rem; margin-inline: 0.1rem 0.25rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.context-lists [open] > summary::before { transform: rotate(45deg); }
+[dir="rtl"] .context-lists summary::before { transform: rotate(135deg); }
+.context-lists [open] > summary::before, [dir="rtl"] .context-lists [open] > summary::before { transform: rotate(45deg); }
 .context-lists summary span:last-child { margin-inline-start: auto; }
 .context-lists summary:hover { color: var(--text); }
 .context-lists ul { max-height: 14rem; overflow-y: auto; margin: 0 0 0.4rem; padding-inline-start: 1.5rem; }
@@ -245,7 +246,7 @@
 .slash-note { border-top: 1px solid var(--line); }
 .slash-hint { padding-bottom: 0; }
 
-.file-chip { display: grid; align-content: start; gap: 0.2rem; width: min(17rem, 100%); padding: 0.35rem 0.35rem 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
+.file-chip { display: grid; align-content: start; gap: 0.2rem; width: min(17rem, 100%); padding-block: 0.35rem 0.45rem; padding-inline: 0.6rem 0.35rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); font-size: var(--small); }
 .file-chip-head { display: flex; align-items: center; gap: 0.4rem; }
 .file-chip-head .chip-name { flex: 1; min-width: 0; }
 .file-chip small { color: var(--muted); }
@@ -268,7 +269,7 @@
   .change-lines > div { grid-template-columns: minmax(0, 1fr); }
 }
 
-.setup-offer { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 0.6rem 0.8rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.setup-offer { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding-block: 0.8rem; padding-inline: 1rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
 .setup-offer-text { flex: 1; min-width: 0; }
 .setup-offer .button { flex: none; }
 .settings-body > .setup-offer { margin-bottom: 1.25rem; }

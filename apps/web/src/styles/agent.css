@@ -32,7 +32,8 @@
 .work-strip .live-line { min-height: 2rem; margin: 0; padding: 0.2rem 0.8rem; }
 .work-strip summary { display: flex; align-items: center; gap: 0.75rem; min-height: 2rem; padding: 0.2rem 0.8rem; }
 .work-strip summary::before { content: ""; flex: none; width: 0.35rem; height: 0.35rem; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-.work-strip [open] > summary::before { transform: rotate(45deg); }
+[dir="rtl"] .work-strip summary::before { transform: rotate(135deg); }
+.work-strip [open] > summary::before, [dir="rtl"] .work-strip [open] > summary::before { transform: rotate(45deg); }
 .work-strip summary strong { flex: none; font-weight: 600; }
 .work-strip .one-line { flex: 1; min-width: 0; max-width: none; color: var(--muted); }
 .tasks, .commands { max-height: 30dvh; overflow-y: auto; margin: 0; padding: 0.2rem 0.8rem 0.6rem; list-style: none; }
@@ -44,7 +45,7 @@
 .task-done .task-mark { border-color: var(--ok); color: var(--ok); }
 .commands li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; padding: 0.2rem 0; }
 .commands li > code { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
-.command-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+.command-actions { display: flex; align-items: center; gap: 0.5rem; margin-inline-start: auto; }
 .command-output { max-height: 60dvh; margin: 0.6rem 0; }
 
 .changes { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.6rem; }
@@ -70,7 +71,7 @@
 .file-entry .icon, .file-entry small { color: var(--muted); }
 .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .file-view { border: 1px solid var(--line); border-radius: var(--radius); }
-.file-view header { display: flex; align-items: center; gap: 0.75rem; min-height: 2.4rem; padding: 0.25rem 0.4rem 0.25rem 0.8rem; border-bottom: 1px solid var(--line); }
+.file-view header { display: flex; align-items: center; gap: 0.75rem; min-height: 2.4rem; padding-block: 0.25rem; padding-inline: 0.8rem 0.4rem; border-bottom: 1px solid var(--line); }
 .file-view header small { color: var(--muted); white-space: nowrap; }
 .file-view .subject { max-height: 32rem; border-radius: 0 0 var(--radius) var(--radius); white-space: pre; font-size: 0.8125rem; }
 .host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.2rem 1rem; width: 100%; }

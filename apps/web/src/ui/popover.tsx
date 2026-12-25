@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, type ButtonProps } from "./button.tsx";
+import { isRightToLeft } from "./direction.ts";
 import { Icon, type IconName } from "./icons.tsx";
 
 const gap = 6;
@@ -64,7 +65,10 @@ export function place(trigger: HTMLElement | null, element: HTMLElement | null):
   const anchor = trigger.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = element;
   const below = anchor.bottom + gap + height <= innerHeight || anchor.top < innerHeight - anchor.bottom;
-  const left = anchor.left + width <= innerWidth - gap ? anchor.left : anchor.right - width;
+  // It begins where its button begins, by the direction of writing, and at the other edge when it does not fit there.
+  const atLeft = anchor.left + width <= innerWidth - gap;
+  const atRight = anchor.right - width >= gap;
+  const left = (isRightToLeft() ? !atRight : atLeft) ? anchor.left : anchor.right - width;
   element.style.left = `${Math.max(gap, Math.min(left, innerWidth - width - gap))}px`;
   // Above its button a box is held by its lower edge, so that it stays there when its content changes.
   // Below it, a box that does not fit moves up over the button rather than off the screen.

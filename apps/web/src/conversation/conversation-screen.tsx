@@ -72,7 +72,7 @@ export function ScreenHead({ title, projectId = null, workspaceId = null, childr
       <IconButton icon="menu" className="only-narrow" label={strings.menu.open} onClick={() => setMenuOpen(true)} />
       <ProjectLink id={projectId} />
       <WorkspaceLink id={workspaceId} />
-      <h1 title={title}>{title}</h1>
+      <h1 title={title} dir="auto">{title}</h1>
       {children}
     </header>
   );
@@ -167,7 +167,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       <ScreenHead title={conversation.title || strings.menu.untitled} projectId={conversation.projectId} workspaceId={conversation.workspaceId}>
         {conversation.instructions && (
           <Popover label={words.instructionsShown} button={{ look: "quiet", small: true, children: words.instructions, className: "only-wide" }}>
-            {() => <p className="pre-line">{conversation.instructions}</p>}
+            {() => <p className="pre-line" dir="auto">{conversation.instructions}</p>}
           </Popover>
         )}
         {items.length > 0 && <Button look="quiet" small icon="panel" aria-expanded={open === "items"} hint={strings.panel.openHint} aria-label={`${strings.panel.label}: ${strings.panel.open(items.length)}`} onClick={toggle("items")}><span className="only-wide">{strings.panel.open(items.length)}</span></Button>}
@@ -189,7 +189,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
               {queued.map((message) => (
                 <li key={message.id} className="message message-user message-queued">
                   {message.about && <AboutLine about={message.about} />}
-                  <p className="user-text"><WithChatLinks text={message.text} /></p>
+                  <p className="user-text" dir="auto"><WithChatLinks text={message.text} /></p>
                   {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
                   <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message, items)}>{words.takeBack}</Button>}</footer>
                 </li>

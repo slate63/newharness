@@ -79,7 +79,7 @@ function ProjectList() {
       {list?.length === 0 && <p className="empty">{strings.projects.empty}</p>}
       <ul>
         {list?.map((project) => (
-          <li key={project.id}><a className="side-link" href={routeAddress({ screen: "project", id: project.id })} aria-current={project.id === current ? "page" : undefined} title={project.name}><Icon name="folder" size={16} /><span className="row-title">{project.name}</span></a></li>
+          <li key={project.id}><a className="side-link" href={routeAddress({ screen: "project", id: project.id })} aria-current={project.id === current ? "page" : undefined} title={project.name}><Icon name="folder" size={16} /><span className="row-title" dir="auto">{project.name}</span></a></li>
         ))}
       </ul>
       {naming && <ProjectNameDialog onClose={() => setNaming(false)} />}
@@ -143,8 +143,8 @@ function SearchResults({ query }: { query: string }) {
         {state.hits.map((hit) => (
           <li key={`${hit.conversationId}-${hit.eventId}`} className="hit">
             <a href={routeAddress({ screen: "conversation", id: hit.conversationId, ...(hit.eventId !== null && { eventId: hit.eventId }) })} onClick={() => setMenuOpen(false)}>
-              <span className="row-title">{hit.title || words.untitled}</span>
-              <span className="hit-text">{hit.excerpt}</span>
+              <span className="row-title" dir="auto">{hit.title || words.untitled}</span>
+              <span className="hit-text" dir="auto">{hit.excerpt}</span>
               <small>{formatWhen(hit.at)}</small>
             </a>
           </li>

@@ -69,6 +69,12 @@ export const items = {
     present: "Present", presentHint: "Opens in a new tab. Go on with the arrow keys or a tap; N shows the notes.",
     copied: (chat: string) => `Copied to “${chat}”.`, copiedNew: "Copied to a new chat.",
   },
+  /** What a person enters in a page. */
+  entered: {
+    noPassword: "Made by the assistant. Never type a password here.", tooMuch: "This page saves too much. Saving is off until you reload it.",
+    askSheet: "Ask for a sheet", askSheetText: "Make this page as a sheet instead, so that I can fill it in.",
+    download: "Download what was entered", clear: "Clear what was entered", clearTitle: "Clear what was entered?", clearText: (title: string) => `Everything that was entered in “${title}” goes, on all your devices. The page itself stays.`, clearAction: "Clear",
+  },
   sheet: { more: (shown: number, all: number) => `The first ${shown.toLocaleString("en-US")} of ${all.toLocaleString("en-US")} rows are shown. The download has all of them.` },
   slides: {
     slide: (number: number, count: number) => `Slide ${number} of ${count}`, number: (number: number, count: number) => `${number} / ${count}`, notes: "Notes", noNotes: "This slide has no notes.",

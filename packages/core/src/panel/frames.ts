@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import type { PanelType } from "@newharness/protocol";
+import type { Entry } from "../items/page-data.ts";
 import type { Route } from "../server/http.ts";
 import type { Services } from "../server/services.ts";
 import { originsOf } from "../web/origin.ts";
@@ -10,10 +11,15 @@ import { pageScriptsAllowed, panelHeaders } from "../web/policies.ts";
 const life = 10 * 60_000;
 /** What the address is for. */
 export type FrameMode = "show" | "point" | "print" | "present";
-type Shown = { type: PanelType; title: string; language: string; content: string };
+/** What a page kept, for its script. `keeps`: whether what is entered from now on is kept too. */
+export type Entered = { values: Entry[]; revision: number; keeps: boolean };
+type Shown = { type: PanelType; title: string; language: string; content: string; entered?: Entered };
 /** `load` is asked each time the address is opened, and answers nothing when there is nothing to see any more. With `scripts: false` a page's own script never runs; otherwise the browser decides. */
 type Frame = { theme: "light" | "dark"; mode: FrameMode; scripts?: boolean; load: () => Shown | undefined; expires: number };
-export const scriptsOffReason = "This browser cannot stop a page's script from sending data to other hosts, so the page is shown without script. Chrome, Edge and other Chromium browsers (version 161 or later) can.";
+const cannotStop = "This browser cannot stop a page's script from sending data away, so the page is shown without it.";
+export const scriptsOffReason = `${cannotStop} Chrome, Edge and other Chromium browsers (version 161 or later) can.`;
+/** For the person whose item it is, who can ask for something else instead. */
+export const askForSheetReason = `${cannotStop} A sheet works in every browser.`;
 
 /** Addresses for the isolated frame. A frame's request carries no session, so the address itself is the permission: unguessable and short-lived. No text is held here. */
 export class PanelFrames {
@@ -37,11 +43,16 @@ function viewerPage({ type, title, language, content }: Shown, { theme, mode }: 
 }
 /** What may stand before the first line of a page. Written so that a text of many such pieces is read only once. */
 const beginning = /^(?:\s|<!--(?:(?!-->)[\s\S])*-->)*<!doctype[^>]*>/i;
-/** A model's page with the app's own file that says which part of it was tapped. It stands first, so it hears of a tap before the page does. */
-function pointPage(content: string, origin: string): string {
-  const at = beginning.exec(content)?.[0].length ?? 0;
-  return `${content.slice(0, at)}<script src="${origin}/panel-lib/point.js"></script>${content.slice(at)}`;
+/** A model's page with files of the app before everything else in it, so that they run before its own script. */
+function pageAfter(files: string, content: string): string {
+  const at = files ? (beginning.exec(content)?.[0].length ?? 0) : 0;
+  return `${content.slice(0, at)}${files}${content.slice(at)}`;
 }
+/** Says which part was tapped. It hears of a tap before the page does. */
+const pointFile = (origin: string): string => `<script src="${origin}/panel-lib/point.js"></script>`;
+/** Stands in for `localStorage`, which a page without an origin does not have. Without `entered` it forgets everything on a reload. */
+const storageFile = (entered: Entered | undefined, origin: string): string =>
+  `<script type="application/json">${json(entered ?? { values: [], revision: 0, keeps: false })}</script><script src="${origin}/panel-lib/page-storage.js"></script>`;
 const libraryTypes: Record<string, string> = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
 
 /** `/panel/<token>` and `/panel-lib/`: the only paths a frame may load. */
@@ -76,6 +87,6 @@ export const panelRoutes = (s: Services, frames: PanelFrames): Route => async (r
   const isPointed = isPage && frame.mode === "point";
   const scripts = frame.mode === "print" ? "print" : !isPage ? "viewer" : frame.scripts !== false && pageScriptsAllowed(String(request.headers["user-agent"] ?? "")) ? "page" : isPointed ? "point" : "none";
   response.writeHead(200, { ...panelHeaders({ origin, panelOrigin, scripts }), "content-type": "text/html; charset=utf-8" });
-  response.end(isPointed ? pointPage(shown.content, panelOrigin) : isPage ? shown.content : viewerPage(shown, frame, panelOrigin));
+  response.end(isPage ? pageAfter(`${isPointed ? pointFile(panelOrigin) : ""}${scripts === "page" ? storageFile(shown.entered, panelOrigin) : ""}`, shown.content) : viewerPage(shown, frame, panelOrigin));
   return true;
 };

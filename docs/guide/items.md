@@ -20,7 +20,7 @@ You can show the assistant which part you mean instead of describing it.
 2. Press **Ask for a change**. A line such as "About: The budget is 900 euros." appears above the message box.
 3. Write what you want, and send it. The passage goes with this one message. **Remove**, the cross in that line, takes it away again.
 
-**Point at a part**, the button with the arrow, is another way. In a document or slides, tap a paragraph; with Shift you take all from the last one on. In a page, tap a heading, a picture or anything else. The page is loaded again for this, so what you entered in it is gone. With the keyboard, use Tab in a document, the up and down arrows in a page, and Enter to choose. Escape or **Cancel** ends it.
+**Point at a part**, the button with the arrow, is another way. In a document or slides, tap a paragraph; with Shift you take all from the last one on. In a page, tap a heading, a picture or anything else. The page is loaded again for this. What you entered in it is there again afterwards, if the page keeps it. With the keyboard, use Tab in a document, the up and down arrows in a page, and Enter to choose. Escape or **Cancel** ends it.
 
 **Edit here** opens only the marked passage of a document or slides below it, to change it yourself. It is saved like everything else.
 
@@ -121,6 +121,20 @@ Links do not open while you present. The tab goes on without a connection, but i
 ## Sheets
 
 An earlier version of a sheet is shown as a table with the results of its formulas. What the sheet cannot read is named above the table.
+
+## Pages you enter something in
+
+A page can hold a list to tick off, a form or a small game. What you enter is kept with the page, if the page is written to keep it, and is there again on all your devices. It is saved about two seconds after you entered it. If the page is open in two places, each shows what was entered in the other. Where both changed the same entry, the later one counts.
+
+Never type a password into a page that the assistant made. Pages with a password field keep nothing.
+
+- **Only in some browsers.** Pages work in Chrome, Edge and other Chromium browsers from version 161. Other browsers cannot stop a page from sending data away, so they show it without its scripts. Press **Ask for a sheet** there to have a sheet instead, which works everywhere.
+- **An earlier version** shows what was entered, but keeps nothing new. **Make this the newest** changes that.
+- **How much:** 100 entries of at most 100,000 characters each, and 256,000 characters in one page.
+- "This page saves too much. Saving is off until you reload it." means that the page has an error. Reload it, and tell the assistant if it comes back.
+- **Web page** under **Download** takes along what was entered.
+
+The menu of the page has two entries for this. **Download what was entered** gives a file in the format JSON. **Clear what was entered** begins anew. It cannot be undone.
 
 ## The library
 

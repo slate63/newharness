@@ -192,7 +192,9 @@ export const coreMethods = {
   "panel.frame": method(z.object({ conversationId: id, id, version: z.number().int().optional(), theme: z.enum(["light", "dark"]), mode: z.enum(["show", "point", "print", "present"]).optional() }), z.object({
     url: z.string(),
     /** False when this browser cannot stop a page's script from reaching other hosts, so the page is shown without script. */
-    scripts: z.boolean(), reason: z.string(),
+    scripts: z.boolean(),
+    /** Whether what the person enters in a page is kept. */
+    keeps: z.boolean(), /** Why a page's script does not run, or why nothing is kept. */ reason: z.string(),
   })),
   /** Steps back: an earlier version becomes the newest. */
   "panel.restore": method(z.object({ conversationId: id, id, version: z.number().int() }), e.PanelItem),

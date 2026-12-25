@@ -532,6 +532,7 @@ it("on a runner that everyone here may use, a program and a terminal answer only
 
     // The second person has everything there is to know. The server refuses them, and so does the runner when it is asked past the server's own lists.
     const { handle: theirs } = await bobs.mine.workspace.runInBackground("sleep 100");
+    expect(theirs).toBe(handle);
     const { id: other } = await bob.call("terminals.open", { workspaceId: bobs.workspaceId, cols: 80, rows: 24 });
     for (const workspaceId of [adas.workspaceId, bobs.workspaceId]) {
       for (const params of [{ conversationId: adas.mine.id, handle }, { conversationId: adas.mine.id, handle: terminal }, { handle }, { handle: terminal }]) {

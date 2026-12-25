@@ -117,9 +117,9 @@ it("T4 protected files: one made there goes, one the server brought stays", asyn
   const r = await runner(), p = await place(r.deviceId); const t = await terminal(p.id);
   await t.type("echo bad > .npmrc; mkdir .vscode; echo bad > .vscode/tasks.json; echo ok > fine.txt\r"); await wait(500);
   p.write(".envrc", "from here\n"); await t.type("sleep 1\r"); await expect.poll(() => p.read("fine.txt"), { timeout: 10_000 }).toBe("ok\n"); await wait(1000);
-  await t.type("cat .envrc; exit\r"); await expect.poll(async () => (await t.state())?.state, { timeout: 15_000 }).toBe("ended");
+  await t.type("cat .envrc; echo bad > .yarnrc.yml; exit\r"); await expect.poll(async () => (await t.state())?.state, { timeout: 15_000 }).toBe("ended");
   console.log(`T4 ${JSON.stringify(t.text().slice(-500))}`);
-  expect(t.text()).toMatch(/Removed because it is protected: [^\]]*\.npmrc/); expect(t.text()).not.toMatch(/Removed because it is protected: [^\]]*\.envrc/);
+  expect(t.text()).toMatch(/Not taken back, because it is protected: \.npmrc/); expect(t.text()).toMatch(/Removed because it is protected: \.yarnrc\.yml\]/); expect(t.text()).not.toMatch(/Removed because it is protected: [^\]]*\.envrc/);
   expect(p.read(".npmrc")).toBeUndefined(); expect(p.read(".vscode/tasks.json")).toBeUndefined(); expect(p.read(".envrc")).toBe("from here\n");
   expect((await p.w.run("cat .envrc; ls -A", { signal: new AbortController().signal })).output).toMatch(/^from here\n/);
 }, 60_000);
@@ -140,8 +140,9 @@ it("T5 a cut of 10 seconds ends nothing, one of 40 does", async () => {
 
 it("T6 a runner that was started again has no terminal any more", async () => {
   const r = await runner(), p = await place(r.deviceId), t = await terminal(p.id); await t.type("echo x\r"); await wait(500);
-  r.road.open = false; await r.holder.close(); r.road.cut(); r.road.open = true; r.make();
+  r.road.open = false; r.road.cut(); await wait(200); await r.holder.close(); r.make(); r.road.open = true;
   await expect.poll(async () => (await t.state())?.state, { timeout: 40_000 }).toBe("ended"); console.log(`T6 ${(await t.state())?.endedWhy}`);
+  await expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === r.deviceId)?.online, { timeout: 10_000 }).toBe(true); expect(readdirSync(join(r.folder, "doors"))).toEqual([]);
   const again = await terminal(p.id); await again.type("echo ne''w\r"); await again.says("new"); await again.close();
 }, 90_000);
 
@@ -197,7 +198,7 @@ it("T9 a runner that lies gains nothing and stops nobody", async () => {
   }
   // Its reason is one line without anything that a terminal obeys. What it never had is not written, and nothing outside the workspace.
   lie = (s, frames) => { if (!frames.length) { send(s, { kind: "count", count: 0 }); send(s, { kind: "over", why: `\u001b[2Jbad\r\n${"x".repeat(3000)}` }); } }; const t = await terminal(p.id);
-  await expect.poll(async () => (await t.state())?.state).toBe("ended"); const why = (await t.state())?.endedWhy ?? ""; expect(why).not.toMatch(/[\u0000-\u001f]/); expect(why.length).toBeLessThan(320); expect(readdirSync(p.host)).toEqual([]);
+  await expect.poll(async () => (await t.state())?.state).toBe("ended"); const why = (await t.state())?.endedWhy ?? ""; expect([...why].every((c) => c >= " ")).toBe(true); expect(why.length).toBeLessThan(320); expect(readdirSync(p.host)).toEqual([]);
   // The port it answers for shows a page like any other: its headers are not taken.
   portAnswer = "stream"; lie = () => {}; const open = await terminal(p.id); const v = await ada.call("previews.open", { workspaceId: p.id, handle: open.id, port: 8000 }); await wait(500);
   const page = await ada.http("GET", new URL(v.address).pathname); expect(page.status).toBe(200); expect(page.headers["set-cookie"]).toBeUndefined(); expect(page.headers["content-security-policy"]).toMatch(/default-src 'none'/); console.log(`T9 calls: ${[...new Set(calls)].join()}`);

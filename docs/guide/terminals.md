@@ -44,6 +44,7 @@ When the commands of a workspace run on [another computer](computers.md), its te
 
 - What you change comes back when a program ends, such as an editor, every 30 seconds while one goes on, and when the terminal ends. What changed on the server is brought at the same moments.
 - When both sides changed a file, the one on the server stays. The terminal names it.
+- A new settings file of another tool is taken away at the next of these moments, not only when the terminal ends, and it is not kept in the history.
 - What git ignores, such as `node_modules`, and `/tmp` stay on that computer.
 - Commits carry "Assistant", also when you saved a name for git.
 - A host that you allow or take away counts for the next terminal, not for one that is open.

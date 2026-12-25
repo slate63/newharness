@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import type { HolderProblem } from "@newharness/protocol/holder";
 import { append, syncFolder } from "./lines.ts";
@@ -115,8 +115,8 @@ export class Ledger {
       this.#size += length;
       return length;
     } catch (error) {
-      // Half a line would spoil the next one.
-      ftruncateSync(opened, this.#size);
+      // Half a line would spoil the next one. By its name, because Windows shortens no file that was opened for adding.
+      truncateSync(this.#file, this.#size);
       throw error;
     } finally { closeSync(opened); }
   }

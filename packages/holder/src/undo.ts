@@ -88,7 +88,7 @@ type Step =
   | { do: "remove"; net: Net; stat: FileStat } | { do: "remove-folder"; net: Net } | { do: "make-folder"; net: Net }
   | { do: "move"; net: Net; from: Net; now: FileState } | { do: "write"; net: Net; to: FileState; now: FileState | null };
 type Work = {
-  group: Group; token: string; steps: Step[];
+  group: Group; token: string; steps: Step[]; foreign: boolean;
   /** What stands there now and goes: it is kept first. */
   keep: { path: string; state: FileState }[];
   state: "nothing" | "ready" | "changed" | "failed"; paths: string[]; why: string;
@@ -249,7 +249,7 @@ export class FolderUndo {
     const nowOf = (path: string) => there.get(path)?.now ?? null;
     const open = nets.filter(({ path, to }) => !same(nowOf(path), to));
     const token = sha(JSON.stringify(nets.map(({ path, to }) => [path, nowOf(path), to]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))));
-    const work: Work = { group, token, steps: [], keep: [], state: "nothing", paths: open.map(({ path }) => path), why: "" };
+    const work: Work = { group, token, steps: [], foreign: false, keep: [], state: "nothing", paths: open.map(({ path }) => path), why: "" };
     if (!open.length) return work;
     const fails = (path: string, why: string): Work => ({ ...work, steps: [], keep: [], state: "failed", paths: [path], why });
 
@@ -292,7 +292,7 @@ export class FolderUndo {
     work.steps.sort((a, b) => order.indexOf(a.do) - order.indexOf(b.do) || (a.do === "remove-folder" ? -1 : 1) * (a.net.path.length - b.net.path.length));
     // Last, so that nobody is asked for a yes that could not be followed.
     const foreign = open.filter(({ path, from, broken }) => broken || !same(nowOf(path), from));
-    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path) } : { ...work, state: "ready" };
+    return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path) } : { ...work, foreign: foreign.length > 0, state: "ready" };
   }
   async #plan(files: WorkspaceFiles, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
     const works: Work[] = [];
@@ -318,7 +318,7 @@ export class FolderUndo {
   }
 
   /** What one group needs is kept and written down first, and then done. Gives what went back. */
-  async #carryOut(files: WorkspaceFiles, book: UndoBook, call: string, { group, steps, keep }: Work): Promise<string[]> {
+  async #carryOut(files: WorkspaceFiles, book: UndoBook, call: string, { group, steps, keep, foreign }: Work): Promise<string[]> {
     for (const { path, state } of keep) await this.#keep(files, path, state.hash);
     const kept = new Map(keep.map(({ path, state }) => [path, state]));
     const change = (net: Net, before: State, after: State): Change => ({ path: net.path, before, after });
@@ -332,7 +332,8 @@ export class FolderUndo {
         case "make-folder": return steps.some((each) => each.do === "remove" && each.net === step.net) ? [] : [change(step.net, null, "folder")];
       }
     });
-    const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes, undoes: group.undone };
+    const undone = book.marks(group.undone);
+    const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes, undoes: group.undone, ...((foreign || undone.theirs) && { forced: true as const }), ...(undone.forced && { theirs: true as const }) };
     try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
     try {
       for (const step of steps) {

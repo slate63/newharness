@@ -12,9 +12,10 @@ const Undone = z.object({ id: z.string(), paths: z.array(z.string()) });
 export type Undone = z.infer<typeof Undone>;
 /**
  * One change and all the names it touched. `who`: the conversation it was made for; null for what a person put back. `turn`: the message it was made for.
- * `undoes`: what counts no more once this is done.
+ * `undoes`: what counts no more once this is done. For what was put back: `forced` when it replaced what somebody else had written, and `theirs` when it
+ * brought such a thing back, so that it stays somebody else's.
  */
-const Entry = z.object({ id: z.string(), at: z.number(), call: z.string(), who: z.string().nullable(), turn: z.string().nullable(), changes: z.array(Change), undoes: z.array(Undone).optional() });
+const Entry = z.object({ id: z.string(), at: z.number(), call: z.string(), who: z.string().nullable(), turn: z.string().nullable(), changes: z.array(Change), undoes: z.array(Undone).optional(), forced: z.literal(true).optional(), theirs: z.literal(true).optional() });
 export type Entry = z.infer<typeof Entry>;
 const Cut = z.object({ path: z.string(), who: z.string(), at: z.number() });
 type Cut = z.infer<typeof Cut>;
@@ -112,6 +113,12 @@ export class UndoBook {
   #turnOf(who: string, event: string): Turn | undefined { return this.#turns.find((turn) => turn.who === who && turn.event === event); }
   currentTurn(who: string): string | null { return this.#current.get(who) ?? null; }
 
+  /** Whether something among these replaced, or brought back, what somebody else had written. */
+  marks(undone: readonly Undone[]): { forced: boolean; theirs: boolean } {
+    const its = this.#entries.filter((entry) => undone.some(({ id }) => id === entry.id));
+    return { forced: its.some(({ forced }) => forced), theirs: its.some(({ theirs }) => theirs) };
+  }
+
   /** The contents that must stay. */
   contents(): Map<string, number> {
     const contents = new Map<string, number>();
@@ -152,7 +159,7 @@ export class UndoBook {
   /** Everything the assistant did here, for one conversation or for all. */
   all(who?: string): Selection {
     const entries = this.#entries.filter((entry) => entry.who !== null && (who === undefined || entry.who === who));
-    return selectionOf(entries, new Set([...this.#cuts.values()].filter((cut) => who === undefined || cut.who === who).map(({ path }) => path)));
+    return this.#selectionOf(entries, new Set([...this.#cuts.values()].filter((cut) => who === undefined || cut.who === who).map(({ path }) => path)));
   }
   /** What was done for one file, with the other names it had. */
   file(path: string, who?: string): Selection {
@@ -164,13 +171,13 @@ export class UndoBook {
   /** What a conversation did since a message. Undefined when nothing is known of that message here. */
   since(who: string, event: string): Selection | undefined {
     const turn = this.#turnOf(who, event);
-    return turn && selectionOf(this.#entries.filter((entry) => entry.who === who && entry.order > turn.order), new Set());
+    return turn && this.#selectionOf(this.#entries.filter((entry) => entry.who === who && entry.order > turn.order), new Set());
   }
   /** What was done for the last message that anything was done for. */
   lastTurn(): Selection {
     const last = this.#entries.findLast(({ who }) => who !== null);
     const first = last && this.#entries.find(({ who, turn }) => who === last.who && turn === last.turn);
-    return selectionOf(first ? this.#entries.filter(({ who, order }) => who === first.who && order >= first.order) : [], new Set());
+    return this.#selectionOf(first ? this.#entries.filter(({ who, order }) => who === first.who && order >= first.order) : [], new Set());
   }
   /** One call, and what was done since to the same names. */
   call(id: string): Selection {
@@ -184,18 +191,28 @@ export class UndoBook {
       }
       return touches;
     });
-    return selectionOf(taken, new Set());
+    return this.#selectionOf(taken, new Set());
+  }
+  /** What the person put back in between is no change by somebody else. */
+  #selectionOf(entries: readonly Entry[], cut: ReadonlySet<string>): Selection {
+    const taken = new Set(entries.map(({ id }) => id));
+    return selectionOf(this.#entries.flatMap((entry) => (taken.has(entry.id) ? [{ entry, taken: true }] : entry.who === null && !entry.theirs ? [{ entry, taken: false }] : [])), cut);
   }
 }
-/** `entries` in the order in which they were made. */
-function selectionOf(entries: readonly Entry[], cut: ReadonlySet<string>): Selection {
+/** In the order in which they were made. Those that are not `taken` only tell how a file got from one state to the next. */
+function selectionOf(list: readonly { entry: Entry; taken: boolean }[], cut: ReadonlySet<string>): Selection {
+  const entries = list.flatMap(({ entry, taken }) => (taken ? [entry] : []));
   const nets = new Map<string, Net>();
   const ids = new Map<string, Set<string>>();
   /** Names that belong together point, over others, to the same one. */
   const leads = new Map<string, string>();
   const headOf = (path: string): string => { let head = path; for (let next = leads.get(head); next !== undefined && next !== head; next = leads.get(head)) head = next; return head; };
   const join = (a: string, b: string) => { const [one, other] = [headOf(a), headOf(b)]; if (one !== other) leads.set(other, one); };
-  for (const { id, changes } of entries) {
+  for (const { entry: { id, changes }, taken } of list) {
+    if (!taken) {
+      for (const { path, before, after } of changes) { const net = nets.get(path); if (net && same(net.from, before)) net.from = after; }
+      continue;
+    }
     const files = changes.filter(({ before, after }) => isFile(before) || isFile(after));
     for (const { path } of files) join((files[0] as Change).path, path);
     for (const { path, before, after } of changes) {

@@ -74,7 +74,7 @@ const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "
 const known: ReadonlySet<string> = new Set([...["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop"] satisfies HolderCall["do"][], ...fileCalls]);
 
 /** What every version says of a call, also of one that this version does not know. */
-const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string(), path: z.string().optional().catch(undefined), force: z.unknown() }) });
+const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string(), path: z.string().optional().catch(undefined), force: z.unknown().optional() }) });
 /** The codes of the core's errors, as this protocol names them. */
 const problems: Record<string, HolderProblem> = { "not-found": "not-found", refused: "refused", conflict: "changed", invalid: "invalid", unavailable: "unavailable" };
 const words = {
@@ -278,7 +278,8 @@ export class Holder {
         // Another version may be there after an update, so it is tried again.
         link.close();
         return undefined;
-      case "call": if (link.welcomed) this.#call(message, message, link); return undefined;
+      // With what the reading of a call leaves out.
+      case "call": if (link.welcomed) this.#call(AnyCall.parse(raw), message, link); return undefined;
       case "cancel": this.#running.get(keyOf(message.folderId, String(message.n)))?.stop.abort(new Problem("cancelled", words.cancelled)); return undefined;
       case "ack": this.#acked(message.folderId, message.n); return undefined;
       case "answer": {

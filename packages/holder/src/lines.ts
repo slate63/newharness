@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, fstatSync, ftruncateSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, fstatSync, openSync, readFileSync, renameSync, truncateSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** Writes all of it, and has it on the disk before it returns. */
@@ -39,10 +39,10 @@ export class LineFile {
   add(line: unknown, { lasting }: { lasting: boolean }): void {
     const opened = openSync(this.#file, "a", 0o600);
     try {
-      // Half a line would spoil this one.
-      if (fstatSync(opened).size !== this.#end) ftruncateSync(opened, this.#end);
+      // Half a line would spoil this one. By its name, because Windows shortens no file that was opened for adding.
+      if (fstatSync(opened).size !== this.#end) truncateSync(this.#file, this.#end);
       const bytes = Buffer.from(`${JSON.stringify(line)}\n`);
-      try { for (let done = 0; done < bytes.length;) done += writeSync(opened, bytes, done); if (lasting) fsyncSync(opened); } catch (error) { ftruncateSync(opened, this.#end); throw error; }
+      try { for (let done = 0; done < bytes.length;) done += writeSync(opened, bytes, done); if (lasting) fsyncSync(opened); } catch (error) { truncateSync(this.#file, this.#end); throw error; }
       const isNew = this.#end === 0;
       this.#end += bytes.length;
       if (isNew && lasting) syncFolder(dirname(this.#file));

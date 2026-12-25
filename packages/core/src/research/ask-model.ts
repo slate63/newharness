@@ -32,7 +32,7 @@ function jsonFrom(text: string, start: number): unknown {
   try { return JSON.parse(finished); } catch { return undefined; }
 }
 /** The first JSON object in a reply that has the wanted form. */
-function objectIn<T>(reply: string, schema: z.ZodType<T>): T | undefined {
+export function objectIn<T>(reply: string, schema: z.ZodType<T>): T | undefined {
   let start = reply.indexOf("{");
   for (let tries = 0; start >= 0 && tries < mostTries; tries++, start = reply.indexOf("{", start + 1)) {
     const read = schema.safeParse(jsonFrom(reply, start));

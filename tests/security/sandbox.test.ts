@@ -274,8 +274,9 @@ it("a door leads to the ports of its own command, and to none of anybody else", 
     const isThere = "ls /run/door.sock /etc/hosts 2>/dev/null; env | grep -i no_proxy; true";
     const serve = "python3 -u -m http.server 8000 --bind 127.0.0.1";
 
-    // As the server is: there are no doors, also for a program that listens.
-    expect(workspaces.doors).toBeUndefined();
+    // The server has doors. Where they are taken away, nothing leads to a program that listens.
+    expect(workspaces.doors).toBeInstanceOf(Doors);
+    workspaces.doors = undefined;
     const without = await inBackground(mine.workspace, `${isThere}; echo looked; ${serve}`);
     await expect.poll(without.says, { timeout: 8000 }).toMatch(/^looked\nServing HTTP/);
     expect(await mine.workspace.openPort(without.handle, 8000)).toBeUndefined();
@@ -381,7 +382,7 @@ it("a person sees what their own program answers on a port, and nobody else does
     await bob.signIn("invitation", { code, username: "bob", password: bob.password });
     await bob.connect();
     const { spaces, workspaces } = server.core.services;
-    workspaces.doors ??= new Doors(join(root, "preview-doors"));
+    expect(workspaces.doors).toBeInstanceOf(Doors);
     const at = async (client: TestClient) => {
       const space = spaces.get((await client.call("server.info", {})).user.id);
       const { id: workspaceId } = await client.call("workspaces.create", { name: "w", kind: "scratch" });

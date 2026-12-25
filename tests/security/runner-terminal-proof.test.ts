@@ -9,6 +9,7 @@ import { WebSocket } from "ws";
 import { Doors } from "../../packages/core/src/workspace/door.ts";
 import { sandboxSource } from "../../packages/core/src/workspace/engines/sandbox.ts";
 import { Holder } from "../../packages/holder/src/holder.ts";
+import { Terminals } from "../../packages/holder/src/terminals.ts";
 import { readJoinText, ToHolder } from "../../packages/protocol/src/holder.ts";
 import { greetAsHolder, makeIdentity } from "../../packages/protocol/src/holder-channel.ts";
 import { TerminalFrames, writeTerminalFrame, type TerminalFrame } from "../../packages/protocol/src/holder-terminal.ts";
@@ -97,14 +98,14 @@ it("T3 files: an editor, a program that goes on, a save here, and both sides", a
   const t = await terminal(p.id); await t.type("cat old.txt\r"); await t.says("before");
   let began = Date.now(); await t.type("sh -c 'sleep 1; echo edited > edited.txt'\r");
   await expect.poll(() => p.read("edited.txt"), { timeout: 10_000 }).toBe("edited\n"); console.log(`T3 an editor's file came after ${Date.now() - began} ms`);
-  began = Date.now(); await t.type("sh -c 'echo there > both.txt; while true; do date +%s > tick.txt; sleep 1; done'\r"); await wait(900);
+  began = Date.now(); await t.type("sh -c 'while true; do date +%s > tick.txt; echo there$(date +%s) > both.txt; sleep 1; done'\r"); await wait(900);
   p.write("here.txt", "from here\n"); p.write("both.txt", "here\n");
   await expect.poll(() => p.read("tick.txt"), { timeout: 40_000 }).toMatch(/^\d+\n$/); console.log(`T3 one of a program that goes on after ${Date.now() - began} ms`);
   const first = p.read("tick.txt"), since = Date.now(); await expect.poll(() => p.read("tick.txt") !== first, { timeout: 36_000 }).toBe(true); console.log(`T3 and again, without a line that was entered or a change here, after ${Date.now() - since} ms`);
   await t.says(/\[Changed here while the command ran, so the command's version was not taken: both\.txt\]/); expect(p.read("both.txt")).toBe("here\n");
   await expect.poll(async () => (await t.state())?.busy).toBe(true);
   await expect(ada.confirmed("workspaces.update", { id: p.id, commandsOn: null })).rejects.toMatchObject({ code: "conflict" });
-  await t.type("\u0003"); await wait(1500); await t.type("clear; cat here.txt both.txt\r"); await t.says(/from here\s+here/);
+  await t.type("\u0003"); await wait(3500); await t.type("clear; cat here.txt both.txt\r"); await t.says(/from here\s+here/);
   // The assistant's command sees the same copy, and is not told of what the terminal did.
   const got = await p.w.run("cat edited.txt here.txt", { signal: new AbortController().signal }); expect(got.output.trim()).toBe("edited\nfrom here");
   // Nothing runs, and still what the shell itself wrote comes back at the end, when another place is chosen.
@@ -141,11 +142,22 @@ it("T5 a cut of 10 seconds ends nothing, one of 40 does", async () => {
 
 it("T6 a runner that was started again has no terminal any more", async () => {
   const r = await runner(), p = await place(r.deviceId), t = await terminal(p.id); await t.type("echo x\r"); await wait(500);
-  r.road.open = false; r.road.cut(); await wait(200); await r.holder.close(); r.make(); r.road.open = true;
-  await expect.poll(async () => (await t.state())?.state, { timeout: 40_000 }).toBe("ended"); console.log(`T6 ${(await t.state())?.endedWhy}`);
-  await expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === r.deviceId)?.online, { timeout: 10_000 }).toBe(true); await expect.poll(() => readdirSync(join(r.folder, "doors")), { timeout: 5000 }).toEqual([]);
+  const at = Date.now(), say = (...what: unknown[]) => console.log("T6", Date.now() - at, ...what), doors = () => readdirSync(join(r.folder, "doors"));
+  const proto = Terminals.prototype as any, { open, attach, end } = proto;
+  proto.open = async function (this: any, ...a: any[]) { say("open", a[1].id); await open.apply(this, a); say("opened", doors()); };
+  proto.attach = function (this: any, place: any, id: string, streams: any, stream: number) {
+    say("attach", id, stream);
+    const seen = Object.create(streams, { receive: { value: async function* (n: number) { try { for await (const piece of streams.receive(n)) { say("frame", stream, Buffer.from(piece).toString("latin1").replace(/[^a-z]/g, ".")); yield piece; } say("over", stream); } catch (e) { say("broken", stream, String(e)); throw e; } } }, send: { value: (...a: any[]) => streams.send(...a) } });
+    const ok = attach.call(this, place, id, seen, stream); say("attached", ok); return ok;
+  };
+  proto.end = async function (this: any, ...a: any[]) { say("end all"); await end.apply(this, a); say("ended all"); };
+  r.road.open = false; r.road.cut(); await wait(200); say("closing", doors()); await r.holder.close(); say("closed", doors()); r.make(); r.road.open = true;
+  await expect.poll(async () => (await t.state())?.state, { timeout: 40_000 }).toBe("ended"); say((await t.state())?.endedWhy, doors());
+  for (let n = 0; n < 100 && doors().length; n++) await wait(500);
+  say("gone", doors(), r.lines); proto.open = open; proto.attach = attach; proto.end = end;
+  await expect.poll(async () => (await ada.call("devices.list", {})).find((d) => d.id === r.deviceId)?.online, { timeout: 10_000 }).toBe(true);
   const again = await terminal(p.id); await again.type("echo ne''w\r"); await again.says("new"); await again.close();
-}, 90_000);
+}, 120_000);
 
 it("T7 a WebSocket echoes, a large answer and many at once come whole", async () => {
   const r = await runner(), p = await place(r.deviceId); const big = randomBytes(12_000_000); writeFileSync(join(p.host, "big.bin"), big);

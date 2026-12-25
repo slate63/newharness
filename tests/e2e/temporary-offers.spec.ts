@@ -38,19 +38,18 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await expect(dialog.getByText("cannot choose a connection", { exact: false })).toBeVisible();
   await shot("look");
   await dialog.getByRole("button", { name: "Add a copy" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toHaveCount(0);
   await expect(others.getByText("Added", { exact: true })).toBeVisible();
   await ben.call("helpers.save", { id, text: file("release-notes", about, "Read the commits since the last tag.\nGroup them by area.\nWrite one line for each.") });
   await ben.call("offers.save", { kind: "helper", id, forAll: false });
   await expect(page.getByText("A newer version is offered")).toBeVisible();
-  await page.evaluate(() => { scrollTo(0, 0); });
   await page.getByText("A newer version is offered").scrollIntoViewIfNeeded();
   await shot("newer");
   await page.getByRole("button", { name: "See what differs in release-notes" }).click();
   await expect(dialog.getByText("What differs")).toBeVisible();
   await shot("differs");
   await dialog.getByRole("button", { name: "Take the newer version" }).click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByText("A newer version is offered")).toBeHidden();
 
   await ada.call("helpers.save", { text: file("reader", "To read long papers", "Read it all.") });
@@ -75,7 +74,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
     await dialog.getByRole("button", { name: label }).click();
     await page.locator('input[type="password"]').fill(password);
     await page.keyboard.press("Enter");
-    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await expect(dialog).toHaveCount(0, { timeout: 20_000 });
   };
   await add("Add a copy");
   await skill("Read the table first.\nThen run scripts/sum.py.", "print(2 + 2)\n");

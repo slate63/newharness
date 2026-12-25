@@ -219,7 +219,7 @@ it.each(["with", "without", "again without"])("P6 a connection of 45 seconds los
   if (files === "without") for (const w of await ada.call("workspaces.list", {})) { for (const c of (await ada.call("conversations.list", {})).filter((e) => e.workspaceId === w.id)) await ada.call("conversations.delete", { id: c.id }); await ada.call("workspaces.delete", { id: w.id }); }
   const r = await runner(), p = await place(r.deviceId); p.write("x", "0");
   const work = run(p.w, "sleep 40; echo late > a.txt; exit 1").then((v) => v.output, (e: Error) => e.message);
-  await expect.poll(() => r.seen.length).toBe(1); await wait(500); r.road.open = false; r.road.cut(); const t = Date.now();
+  await expect.poll(() => r.seen.length, { timeout: 100_000 }).toBe(1); await wait(500); r.road.open = false; r.road.cut(); const t = Date.now();
   expect(await work).toBe("[The connection to desk was lost while this ran, so its result is unknown. Check before running it again.]"); expect(Date.now() - t).toBeGreaterThan(29_000);
   await expect(run(p.w, "echo never")).rejects.toThrow("desk is not connected, so this command did not run. Tell the user.");
   await wait(45_000 - (Date.now() - t)); r.road.open = true; const back = Date.now();

@@ -2,13 +2,13 @@ import { buffer } from "node:stream/consumers";
 import type { Offer, OfferedFile } from "@newharness/protocol";
 import { unzipSync } from "fflate";
 import { type ArchiveEntry, writeArchive } from "../archive/archive.ts";
-import { notFound, UserError } from "../errors.ts";
+import { UserError } from "../errors.ts";
 import { withoutConnection } from "../helpers/file.ts";
 import { type FoundFile, helpersOf, holdsHidden } from "../helpers/own.ts";
 import { memoryChanged } from "../server/knowledge-handlers.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
-import { newId, now, sha256 } from "../storage/ids.ts";
+import { newId, now } from "../storage/ids.ts";
 import { smallDiff } from "../tools/files.ts";
 import type { UserSpace } from "../users/space.ts";
 

@@ -97,7 +97,8 @@ export function whereItRuns(transport: ConnectorTransport): string {
 /** The one thing that moves a connector on from its state, if a person can do it. */
 export type Step = "enable" | "values" | "consent" | "sign-in" | "host" | "restart";
 const steps: Partial<Record<Connector["state"], Step>> = { off: "enable", "needs-values": "values", "needs-consent": "consent", "needs-sign-in": "sign-in", "needs-host": "host", failed: "restart" };
-export const nextStep = (connector: Pick<Connector, "state">): Step | null => steps[connector.state] ?? null;
+/** A program on another computer goes on while it wants a host, so there the wish counts and not the state. */
+export const nextStep = ({ state, wantsHost }: Pick<Connector, "state" | "wantsHost">): Step | null => (wantsHost && (state === "ready" || state === "failed") ? "host" : (steps[state] ?? null));
 
 /** Prompts are started like skills, as `/connector:prompt`. Spaces and dots in a connector's name become dashes. */
 export const promptCommand = (connector: string, prompt: string): string => `${connector.replace(/[^\w-]+/g, "-")}:${prompt}`;

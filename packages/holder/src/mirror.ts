@@ -107,8 +107,8 @@ export class Mirrors {
   }
 
   async offer(of: MirrorOf, { place, root }: { place: Place; root: string }): Promise<HolderResult<"mirror.offer">> {
-    if (place === "bundle") throw new Problem("unknown", "This version does not keep programs of MCP servers.");
     const copy = this.#copy(of);
+    if (place === "bundle") return this.#inTurn(copy, () => this.#offerBundle(copy, root));
     return this.#inTurn(copy, () => (place === "workspace" ? this.#offerWorkspace(copy, root) : this.#offerPlace(copy, of.conversationId, place, root)));
   }
   async #offerWorkspace(copy: Copy, root: string): Promise<HolderResult<"mirror.offer">> {
@@ -145,6 +145,29 @@ export class Mirrors {
       saveIn(join(folder, "given.json"), { ...known, [place]: root });
       const roots = Object.values({ ...known, [place]: root });
       await store.clean(new Set(roots));
+    }
+    return { missing: [], more: false };
+  }
+
+  /** Where the home, the installed package and the bundle of an MCP server lie. It is a part of the copy, so it goes with it. */
+  programFolder(of: MirrorOf): string {
+    const folder = join(this.#copy(of).folder, "program");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  }
+  /** Written anew when it is another one. The program that used the old one has ended, or ends before the next begins. */
+  async #offerBundle(copy: Copy, root: string): Promise<HolderResult<"mirror.offer">> {
+    const { missing, more } = await missingOf(copy.store, root, mostMissing, copy.whole);
+    if (missing.length) return { missing, more };
+    const folder = join(copy.folder, "program", "bundle"), given = join(copy.folder, "program", "given.json");
+    if (readFrom<string>(given) !== root) {
+      rmSync(given, { force: true });
+      await rm(folder, { recursive: true, force: true });
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      await bring(openFiles(folder, { caller: "unpack" }), copy.store, await differences(copy.store, undefined, root), { mayChange: () => true, changedMeanwhile: () => {} });
+      saveIn(given, root);
+      copy.whole.clear();
+      await copy.store.clean(new Set([root]));
     }
     return { missing: [], more: false };
   }

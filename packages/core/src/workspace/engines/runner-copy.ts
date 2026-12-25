@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { copyTooLarge, folderHash, type HolderResult, largestContent, readContents, writeContent } from "@newharness/protocol/holder";
+import { copyTooLarge, folderHash, type HolderCall, type HolderResult, largestContent, readContents, writeContent } from "@newharness/protocol/holder";
 import { HolderError } from "../../devices/calls.ts";
 import { type Devices, devicesOf, type LinkedDevice } from "../../devices/devices.ts";
 import { UserError } from "../../errors.ts";
@@ -193,7 +193,7 @@ export class RunnerCopy {
       // A lost connection can leave it unknown whether the computer took the new state, so both count until it has said so.
       const roots = [...new Set([...(before?.roots ?? []), root])];
       this.#remember({ roots, conversations });
-      await this.#give(device, this.#store, "workspace", root, null, signal);
+      await giveState(device, { folderId: id, ownerId: space.id, conversationId: null }, this.#store, "workspace", root, signal);
       this.#remember({ roots: [root], conversations });
       if (conversationId !== null) await this.#givePlaces(device, conversationId, !known.includes(conversationId), signal);
     } finally { for (const release of held) release(); }
@@ -218,37 +218,10 @@ export class RunnerCopy {
       const store = snapshotsOf(this.#s).of(this.#space, conversationId);
       const taken = await store.of(key, host).take({ signal });
       if ("missed" in taken) throw new UserError("unavailable", taken.reason);
-      await this.#give(device, store, place, taken.snapshot, conversationId, signal);
+      await giveState(device, { folderId: this.#workspaceId, ownerId: this.#space.id, conversationId }, store, place, taken.snapshot, signal);
       this.#given.set(key, stamp);
     }
   }
-  /** Offers a state until nothing of it is missing. Only contents of that state are ever given, whatever the computer asks for. */
-  async #give(device: LinkedDevice, store: Snapshots, place: "workspace" | (typeof places)[number], root: string, conversationId: string | null, signal: AbortSignal): Promise<void> {
-    const options = { mode, conversationId, signal } as const;
-    let own: Set<string> | undefined;
-    for (let round = 0; round < most.rounds; round++) {
-      const { missing } = await device.call(this.#workspaceId, this.#space.id, { do: "mirror.offer", place, root }, options);
-      if (!missing.length) return;
-      if (!own) { const { files, lists } = await contentsIn(store, root); own = new Set([...files, ...lists]); }
-      const wanted = [...new Set(missing)].filter((hash) => own?.has(hash));
-      if (!wanted.length) break;
-      const stream = device.openStream();
-      const given = device.call(this.#workspaceId, this.#space.id, { do: "mirror.objects", stream: stream.number, count: wanted.length }, options);
-      // Looked at below. A stream that breaks off tells less than the answer to the call.
-      given.catch(() => undefined);
-      try {
-        for (const hash of wanted) {
-          const bytes = await store.read(hash);
-          if (!bytes) throw new UserError("unavailable", "A file of this workspace could not be read from its saved state. Try again.");
-          for (const part of writeContent(bytes)) await stream.write(part);
-        }
-        stream.end();
-      } catch (error) { stream.end("This was broken off."); await given; throw error; }
-      await given;
-    }
-    throw new HolderError("failed", "it kept asking for more");
-  }
-
   /** Takes over what changed there, and gives what there is to tell of it. `of` is the number of the command, or 0. Fails with a `HolderError` "interrupted" when the connection is lost. */
   take(of: number): Promise<string[]> { return this.#turn(() => this.#take(of)); }
   async #take(of: number): Promise<string[]> {
@@ -358,6 +331,34 @@ export class RunnerCopy {
     }
     return all;
   }
+}
+
+type Offer = Extract<HolderCall, { do: "mirror.offer" }>;
+/** Offers a state until nothing of it is missing. Only contents of that state are ever given, whatever the computer asks for. */
+export async function giveState(device: LinkedDevice, { folderId, ownerId, conversationId }: { folderId: string; ownerId: string; conversationId: string | null }, store: Snapshots, place: Offer["place"], root: string, signal: AbortSignal): Promise<void> {
+  const options = { mode, conversationId, signal } as const;
+  let own: Set<string> | undefined;
+  for (let round = 0; round < most.rounds; round++) {
+    const { missing } = await device.call(folderId, ownerId, { do: "mirror.offer", place, root }, options);
+    if (!missing.length) return;
+    if (!own) { const { files, lists } = await contentsIn(store, root); own = new Set([...files, ...lists]); }
+    const wanted = [...new Set(missing)].filter((hash) => own?.has(hash));
+    if (!wanted.length) break;
+    const stream = device.openStream();
+    const given = device.call(folderId, ownerId, { do: "mirror.objects", stream: stream.number, count: wanted.length }, options);
+    // Looked at below. A stream that breaks off tells less than the answer to the call.
+    given.catch(() => undefined);
+    try {
+      for (const hash of wanted) {
+        const bytes = await store.read(hash);
+        if (!bytes) throw new UserError("unavailable", "A file could not be read from its saved state. Try again.");
+        for (const part of writeContent(bytes)) await stream.write(part);
+      }
+      stream.end();
+    } catch (error) { stream.end("This was broken off."); await given; throw error; }
+    await given;
+  }
+  throw new HolderError("failed", "it kept asking for more");
 }
 
 const wait = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });

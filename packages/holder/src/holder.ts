@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
-import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HeldFolder, type HolderCall, type HolderProblem, holderResults, ToHolder } from "@newharness/protocol/holder";
 import type { Doors } from "@newharness/core/workspace/door";
+import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HeldFolder, type HolderCall, type HolderProblem, type HolderResult, holderResults, ToHolder } from "@newharness/protocol/holder";
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
 import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
@@ -11,6 +11,7 @@ import { type MirrorOf, Mirrors } from "./mirror.ts";
 import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
 import { FolderPlaces } from "./places.ts";
 import { Ports } from "./ports.ts";
+import { type ProgramEngine, Programs } from "./programs.ts";
 import { Streams } from "./streams.ts";
 import { Terminals } from "./terminals.ts";
 import { folderOf } from "./way-out.ts";
@@ -28,6 +29,8 @@ export type HolderOptions = {
   joining?: { code: string; name: string; joined: (by: { deviceId: string; server: string; account: string }) => void } | undefined;
   folders: () => readonly OwnFolder[];
   engine: Engine;
+  /** Absent: no MCP server runs here. */
+  programs?: ProgramEngine | undefined;
   wayOut?: WayOut | undefined;
   /** Absent: no port of a command or a terminal is reached. */
   doors?: Doors | undefined;
@@ -62,10 +65,10 @@ export const stricter = (a: FolderMode, b: FolderMode): FolderMode => (modes.ind
 
 /** Calls that change nothing in the folder. */
 const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "list", "hash", "search", "changes", "background", "mirror.result"] satisfies HolderCall["do"][]);
-/** Calls that wait for nobody, or a command could not be stopped while another one runs. */
-const atOnce: ReadonlySet<string> = new Set(["stop", "program.stop", "port.open"] satisfies HolderCall["do"][]);
+/** How the ids of folders begin that belong to MCP servers. The server makes them. */
+const programFolders = "mcp-";
 /** What this version carries out. */
-const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "port.open", "terminal.open"] satisfies HolderCall["do"][]);
+const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop", "port.open", "terminal.open"] satisfies HolderCall["do"][]);
 
 /** What every version says of a call, also of one that this version does not know. */
 const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string() }) });
@@ -102,6 +105,7 @@ export class Holder {
   readonly #ports = new Ports();
   /** Results that are no contents but something that goes on here, until the server has them. Each time such a result is sent, a new stream is joined to it. */
   readonly #live = new Map<string, (streams: Streams, stream: number) => boolean>();
+  readonly #programs: Programs | undefined;
   /** The calls that deleted a whole copy. Once the server has such a result, the numbers of that folder are forgotten too. */
   readonly #cleared = new Map<string, number>();
   /** Whose folder a result about a copy is for, until the server has that result. */
@@ -120,10 +124,9 @@ export class Holder {
     this.#joining = options.joining;
     this.#ledgers = new Ledgers(join(options.dataDir, "calls"));
     this.#mirrors = new Mirrors(join(options.dataDir, "copies"));
-    this.#commands = new Commands({
-      engine: options.engine, wayOut: options.wayOut, doors: options.doors, folder: join(options.dataDir, "background"),
-      ended: (folderId, handle, exitCode) => this.#say({ type: "ended", folderId, handle, exitCode }),
-    });
+    const ended = (folderId: string, handle: string, exitCode: number | null) => this.#say({ type: "ended", folderId, handle, exitCode });
+    this.#commands = new Commands({ engine: options.engine, wayOut: options.wayOut, doors: options.doors, folder: join(options.dataDir, "background"), ended });
+    this.#programs = options.programs && new Programs({ engine: options.programs, wayOut: options.wayOut, ended });
     this.#terminals = new Terminals(this.#commands);
   }
 
@@ -147,7 +150,7 @@ export class Holder {
     this.#link?.close();
     clearTimeout(this.#entriesSoon);
     for (const { stop } of this.#running.values()) stop.abort(new Problem("cancelled", words.cancelled));
-    await Promise.all([this.#commands.close(), this.#terminals.end()]);
+    await Promise.all([this.#commands.close(), this.#terminals.end(), this.#programs?.close()]);
   }
 
   /** A connection that this computer's network helper made or refused, for the server's log. */
@@ -351,8 +354,10 @@ export class Holder {
     if (call.do === "mirror.clear" && conversationId === null) {
       // What still runs there works on files that are about to go.
       for (const other of this.#running.values()) if (other !== running && other.folderId === folderId) other.stop.abort(new Problem("cancelled", words.cancelled));
-      await Promise.all([this.#commands.forget(folderId), this.#terminals.end(folderId)]);
+      await Promise.all([this.#commands.forget(folderId), this.#terminals.end(folderId), this.#programs?.forget(folderId)]);
     }
+    // The folder of an MCP server is no workspace: there is no terminal in it, and nobody gets at what it opens.
+    if ((call.do === "port.open" || call.do === "terminal.open") && folderId.startsWith(programFolders)) throw new Problem("not-found", "There is no such folder on this computer.");
     const id = keyOf(folderId, String(n));
     if (call.do === "port.open") {
       const { handle, port } = call;
@@ -365,7 +370,9 @@ export class Holder {
     // The server lost the stream, but not the terminal. That waits for no command.
     if (call.do === "terminal.open" && this.#terminals.has(place, call.id)) return joinTerminal(call.id);
 
-    if (atOnce.has(call.do)) return call.do === "stop" ? { value: await this.#commands.stop(folderId, call.handle) } : { value: null };
+    if (call.do === "stop") return { value: await this.#commands.stop(folderId, call.handle) };
+    if (call.do === "program.stop") { await this.#programs?.stop(folderId); return { value: null }; }
+    // The calls above wait for nobody, or a command could not be stopped while another one runs.
     let places = this.#places.get(folderId);
     if (!places) this.#places.set(folderId, (places = new FolderPlaces()));
     const leave = await (reads.has(call.do) ? places.reading : places.changing).take(signal);
@@ -385,6 +392,14 @@ export class Holder {
           await this.#mirrors.clear(of);
           if (conversationId === null) this.#cleared.set(folderId, n);
           return { value: null };
+        case "program.install": case "program.start": {
+          // A folder of this computer is a workspace and never an MCP server.
+          if (!this.#programs || own) throw new Problem("unknown", "MCP servers do not run on this computer.");
+          const program = { folderId, folder: this.#mirrors.programFolder(of) };
+          if (call.do === "program.install") return { value: await this.#programs.install(program, n, call, signal) };
+          if (!running.link) throw new Problem("interrupted", words.lost);
+          return { value: await this.#programs.start(program, n, call, { streams: running.link.streams, signal }) };
+        }
         case "background": return { value: this.#commands.background(folderId, call.handle) };
         default: throw new Problem("unknown", "This version does not know that kind of call.");
       }
@@ -427,6 +442,7 @@ export class Holder {
   #answer(link: Link, folderId: string, n: number, { whole, ...outcome }: Kept): void {
     if (this.#link !== link) return;
     if (isLive(outcome)) return this.#answerLive(link, folderId, n);
+    if (startsProgram(outcome) && !this.#programs?.speaksOn(folderId, link.streams, outcome.value)) return this.#answer(link, folderId, n, { ok: false, value: null, problem: "interrupted", message: words.lost });
     const source = whole !== undefined ? createReadStream(whole) : bringsContents(outcome) ? this.#contentsOf(folderId, n) : undefined;
     const stream = source && link.streams.open();
     try { link.say({ type: "result", folderId, n, ...outcome, ...(stream === undefined ? {} : { value: { ...(outcome.value as object), stream } }) }); } catch (error) {
@@ -453,3 +469,5 @@ export class Holder {
 const bringsContents = ({ value }: Outcome): boolean => typeof value === "object" && value !== null && "changed" in value && "stream" in value;
 /** What a `port.open` or a `terminal.open` gives, and nothing else: a stream alone. */
 const isLive = ({ ok, value }: Outcome): boolean => ok && typeof value === "object" && value !== null && Object.keys(value).join() === "stream";
+/** Whether this is what a `program.start` gives. */
+const startsProgram = (outcome: Outcome): outcome is Outcome & { value: HolderResult<"program.start"> } => typeof outcome.value === "object" && outcome.value !== null && "input" in outcome.value && "errors" in outcome.value;

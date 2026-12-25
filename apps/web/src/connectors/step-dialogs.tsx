@@ -68,6 +68,7 @@ function ConsentDialog({ connector, onClose }: StepProps) {
       <p>{isProgram ? words.consentProgram : isAccount ? words.consentAccount : words.consentRemote}</p>
       <pre className="subject" tabIndex={0}><code>{shown}</code></pre>
       <p>{isProgram ? words.consentSees : isAccount ? words.consentAccountSees : words.consentRemoteSees}</p>
+      {isProgram && connector.runsOn !== "server" && <Notice>{strings.commands.runsOn.whoReads}</Notice>}
       {connector.sharedCredential && <Notice>{words.credentialNote}</Notice>}
       {isProgram && <TextArea label={words.hosts} help={words.hostsHelp} className="mono" rows={3} spellCheck={false} value={hosts} onChange={setHosts} />}
       <div className="dialog-actions">
@@ -80,5 +81,5 @@ function ConsentDialog({ connector, onClose }: StepProps) {
 
 function HostDialog({ connector, onClose }: StepProps) {
   const [host] = useState(connector.wantsHost);
-  return <ConfirmDialog title={words.hostTitle} text={words.hostText(connector.name, host)} action={words.allowHost(host)} onClose={onClose} onConfirm={() => void change(call("connectors.allowHost", { id: connector.id, host })).then((done) => done && onClose())} />;
+  return <ConfirmDialog title={words.hostTitle} text={(connector.transport.type === "program" ? strings.commands.runsOn.wantsHost : words.hostText)(connector.name, host)} action={words.allowHost(host)} onClose={onClose} onConfirm={() => void change(call("connectors.allowHost", { id: connector.id, host })).then((done) => done && onClose())} />;
 }

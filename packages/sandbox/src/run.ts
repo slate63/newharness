@@ -2,7 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubblewrapArguments, closeMounts, openMounts, type ProtectedMount, type SandboxPolicy } from "./bubblewrap.ts";
+import type { Writable } from "node:stream";
+import { bubblewrapArguments, closeMounts, openMounts, type ProtectedMount, type SandboxPolicy, secretArguments } from "./bubblewrap.ts";
 import { syscallFilter } from "./syscall-filter.ts";
 
 let filterFile: string | undefined;
@@ -22,10 +23,14 @@ export function spawnSandboxed(policy: SandboxPolicy, command: readonly string[]
   let mounts: ProtectedMount[] = [];
   try {
     mounts = openMounts(policy);
-    return spawn("bwrap", bubblewrapArguments(policy, command, mounts), {
-      stdio: [stdin, "pipe", "pipe", filter, ...mounts.map((mount) => mount.descriptor)],
+    const secrets = secretArguments(policy);
+    const child = spawn("bwrap", bubblewrapArguments(policy, command, mounts), {
+      stdio: [stdin, "pipe", "pipe", filter, ...mounts.map((mount) => mount.descriptor), ...(secrets ? ["pipe" as const] : [])],
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
     });
+    // When it could not start, the child itself says so.
+    if (secrets) (child.stdio.at(-1) as Writable | null | undefined)?.on("error", () => {}).end(secrets);
+    return child;
   } finally {
     closeSync(filter);
     closeMounts(mounts);

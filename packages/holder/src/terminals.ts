@@ -124,7 +124,8 @@ export class Terminals {
     const { source, printed } = held;
     switch (frame.kind) {
       case "count":
-        printed.heard(frame.count);
+        // The server has more than this one ever printed, so it speaks of one from before this computer was started again. Nobody will want this one.
+        try { printed.heard(frame.count); } catch { void this.#end(name, held); return; }
         if (!line.isLive) {
           line.isLive = true;
           for (const bytes of printed.rest()) line.tell({ kind: "data", bytes });

@@ -17,6 +17,7 @@ import { ConnectionHistory } from "./connection-history.tsx";
 import { EnableSwitch, NextStep, ConnectorMark, WorkspaceLink } from "./connectors-screen.tsx";
 import { DefinitionForm } from "./definition-form.tsx";
 import { accountPassword, type AddedConnector, argumentHint, calendarLink, isEditable, promptCommand, valueNames } from "./form.ts";
+import { RunsOn } from "./runs-on.tsx";
 import { SignInDialog } from "./sign-in-dialog.tsx";
 import { ValuesDialog } from "./step-dialogs.tsx";
 
@@ -64,6 +65,7 @@ export function ConnectorDetail({ connector }: { connector: AddedConnector }) {
         {mayGiveValues && <Button small needsServer onClick={() => setDialog("values")}>{transport.type === "account" ? again : words.steps.values}</Button>}
         {mayEdit && !workspaceId && !plugin && isEditable(connector) && <Button small needsServer onClick={() => setDialog("edit")}>{words.edit}</Button>}
       </div>
+      <RunsOn connector={connector} />
       <Tools connector={connector} />
       {!workspaceId && <Switch label={words.alwaysLoad} help={words.alwaysLoadHelp} checked={alwaysLoad} onChange={(on) => change(call("connectors.setAlwaysLoad", { id, alwaysLoad: on }))} />}
       {pictures !== undefined && <Switch label={strings.services.pictures} help={strings.services.picturesHelp} checked={pictures} onChange={(on) => change(call("connectors.setPictures", { id, pictures: on }))} />}

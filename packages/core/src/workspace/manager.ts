@@ -173,6 +173,16 @@ export class WorkspaceManager {
     const root = this.rootOf(space, id);
     return space.db.all("SELECT id, body FROM workspaces ORDER BY created_at, id").filter(({ id: other, body }) => String(other) !== root && (JSON.parse(String(body)) as Stored).copyOf === root).map((row) => String(row.id));
   }
+  /** The ids of all copies of this person that still have their original. */
+  allCopies(space: UserSpace): string[] { return space.db.all("SELECT id FROM workspaces ORDER BY id").map((row) => String(row.id)).filter((id) => this.rootOf(space, id) !== id); }
+  /** For whom and when a copy was made, and on which branch. Undefined for what is no copy. */
+  copyInfo(space: UserSpace, id: string): Stored["copy"] { return this.#stored(space, id).copy; }
+  noteBranch(space: UserSpace, id: string, branch: string): void {
+    const { copy } = this.#stored(space, id);
+    if (copy) this.#write(space, id, { copy: { ...copy, branch } });
+    this.#s.changed(space.id);
+  }
+  lastUsed(space: UserSpace, id: string): number { return Date.parse(String(this.#row(space, id).last_used_at)); }
   /** What is being done to all of its files now, or undefined. */
   doing(id: string): string | undefined { return this.#busy.get(id) ?? (this.#moving.has(id) ? "cloning" : undefined); }
   files(space: UserSpace, id: string): LocalWorkspace {
@@ -745,6 +755,22 @@ export class WorkspaceManager {
     new Agreements(space.db).agree(agreedInstructions, this.#agreementOf(space, id, hash), hash);
     return { checkedStand: stand };
   }
+  /** Gives a copy what it shared with its original, which is about to go: from then on it is a workspace of its own. */
+  #setFree(space: UserSpace, id: string, copy: string): void {
+    const trusted = this.trusted(space, copy);
+    const { hosts } = this.#stored(space, id);
+    const git = this.#s.secrets.get(space.id, `workspace:${id}:git`);
+    if (git) this.#s.secrets.set(space.id, `workspace:${copy}:git`, git);
+    space.db.transaction(() => {
+      this.#write(space, copy, { hosts, copyOf: undefined, copy: undefined, ...(trusted ? {} : { trusted: false, checkedStand: null }) });
+      new Agreements(space.db).copyBelow(agreedInstructions, `${id}/`, `${copy}/`);
+      for (const { rule } of space.db.all("SELECT rule FROM approval_rules WHERE workspace_id = ?", id)) {
+        space.db.run("INSERT INTO approval_rules (id, version, hash, updated_at, workspace_id, rule) VALUES (?, 1, ?, ?, ?, ?) ON CONFLICT DO NOTHING", newId(), sha256(String(rule)), now(), copy, String(rule));
+      }
+      space.db.run("DELETE FROM snapshot_pins WHERE workspace_id = ? AND why = ?", copy, `copy:${copy}`);
+    });
+    this.#changes.forget(copy);
+  }
   /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
   async delete(space: UserSpace, id: string): Promise<void> {
     const kind = this.kind(space, id);
@@ -755,7 +781,7 @@ export class WorkspaceManager {
       for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
     } finally { this.#busy.delete(id); }
     // A copy that is left stands for itself from now on, so what the original's lost trust kept from it is written down in the copy first.
-    for (const copy of this.#copiesBelow(space, id)) if (this.#stored(space, copy).trusted && !this.trusted(space, copy)) this.#write(space, copy, { trusted: false, checkedStand: null });
+    for (const copy of this.#copiesBelow(space, id)) this.#setFree(space, id, copy);
     space.db.run("DELETE FROM workspaces WHERE id = ?", id);
     space.db.run("DELETE FROM approval_rules WHERE workspace_id = ?", id);
     // Under its own id: what a copy shares with its original is kept there and stays.

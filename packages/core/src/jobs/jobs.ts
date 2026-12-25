@@ -28,7 +28,7 @@ export const placeOn = (connections: Connections): JobServices["place"] => (spac
 export type JobServices = {
   spaces: UserSpaces; engine: Engine; settings: () => ServerSettings; userIds: () => string[]; push: (userId: string, event: PushedEvent) => void;
   /** With a workspace it is agent work, without one a chat. */
-  createConversation: (space: UserSpace, input: { workspaceId: string | null; projectId: string | null; model: ModelRef | undefined; mode: PermissionMode; title: string; hostsClosed: boolean }) => StoredConversation;
+  createConversation: (space: UserSpace, input: { workspaceId: string | null; projectId: string | null; model: ModelRef | undefined; mode: PermissionMode; title: string; hostsClosed: boolean; ownCopy: boolean }) => StoredConversation;
   /** Where a job of this conversation runs, by the model of the object that is handed in. Undefined when its connection is gone. */
   place: (space: UserSpace, conversation: StoredConversation) => Place | undefined; workspaceExists: (space: UserSpace, id: string) => boolean; log: (line: string) => void; clock?: () => number;
 };
@@ -39,6 +39,8 @@ export type NewJob = { kind: "agent" | "chat"; prompt: string; title?: string | 
   searchesAsk?: boolean;
   /** No command of it reaches a host, whatever the workspace allows, and none of its helpers' either. */
   hostsClosed?: boolean;
+  /** It works in a copy of the workspace, which is made before it begins. */
+  ownCopy?: boolean | undefined;
   /** Something from outside began it, and goes along with its task as a file. */
   startedBy?: StartedBy | undefined;
 };
@@ -109,8 +111,8 @@ export class Jobs {
     const { modelKey: _key, spentMs: _spent, startedBy: _by, ...stored } = JSON.parse(String(row.body)) as Stored;
     const id = String(row.id);
     const conversationId = String(row.conversation_id);
-    const { mode, projectId } = space.conversations.get(conversationId);
-    return { ...stored, ...(projectId === null ? {} : { projectId }), workspaceId: stored.workspaceId ?? conversationId, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
+    const { mode, projectId, workspaceId } = space.conversations.get(conversationId);
+    return { ...stored, ...(projectId === null ? {} : { projectId }), workspaceId: workspaceId ?? stored.workspaceId ?? conversationId, id, conversationId, state: row.state as JobState, createdAt: String(row.created_at), mode, position: row.state === "queued" ? ((positions ?? this.#positions(space)).get(id) ?? null) : null };
   }
   #positions(space: UserSpace): Map<string, number> { return new Map(space.db.all("SELECT id FROM jobs WHERE state = 'queued' ORDER BY place").map((row, index) => [String(row.id), index + 1])); }
   list(space: UserSpace): Job[] { const positions = this.#positions(space); return space.db.all("SELECT * FROM jobs ORDER BY created_at DESC").map((row) => this.#job(space, row, positions)); }
@@ -252,7 +254,7 @@ export class Jobs {
     const defaults = this.#s.settings().limits;
     const limits: JobLimits = { turns: Math.min(input.limits?.turns ?? defaults.turns, 1000), minutes: Math.min(input.limits?.minutes ?? defaults.minutes, defaults.minutes) };
     const title = input.title?.trim() || (input.prompt.replace(/\s+/g, " ").trim().slice(0, 80) || "Job");
-    const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title, hostsClosed: input.hostsClosed ?? false });
+    const conversation = this.#s.createConversation(space, { workspaceId, projectId: input.projectId ?? null, model: input.model, mode: input.mode, title, hostsClosed: input.hostsClosed ?? false, ownCopy: input.ownCopy ?? false });
     if (input.web) space.conversations.update(conversation.id, { web: "on", ...(input.searchesAsk ? {} : { consents: [...conversation.consents, "web:searches"] }) });
     const id = newId();
     const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(kind === "chat" ? { kind } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }), ...(input.startedBy ? { startedBy: input.startedBy } : {}) };

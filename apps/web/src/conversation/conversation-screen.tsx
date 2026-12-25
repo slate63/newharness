@@ -23,6 +23,7 @@ import { useFeature, useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
 import { useWorkspace } from "../state/workspaces.ts";
+import { canCopy, CopyLine } from "../workspaces/copies.tsx";
 import { closePanel, endPanel, setMenuOpen, showPanel, view, type PanelKind } from "../state/view.ts";
 import { strings } from "../strings.ts";
 import { Button, IconButton } from "../ui/button.tsx";
@@ -131,6 +132,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   // Kept here because the message it belongs to disappears when the conversation goes back.
   const [rewinding, setRewinding] = useState<EventOf<"user"> | null>(null);
   const isAgent = conversation.kind === "agent";
+  const workspace = useWorkspace(conversation.workspaceId);
   useEffect(() => {
     if (isAgent && online) void loadChanges(id);
   }, [isAgent, online, id]);
@@ -210,6 +212,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <WorkStrip id={id} todo={opened.todo} background={opened.background} saving={opened.saving ?? false} />
         <ResearchCards conversationId={id} asked={lastUser?.at ?? null} />
         {isAgent && !busy && conversation.workspaceId && <PushOffer conversationId={id} workspaceId={conversation.workspaceId} />}
+        {isAgent && !busy && conversation.workspaceId && <CopyLine workspaceId={conversation.workspaceId} />}
         <ConversationProposals id={id} />
         <SkillBar id={id} projectId={conversation.projectId} active={conversation.skills} suggested={opened.suggested} last={lastUser} busy={busy} />
         <ModelTrouble model={next} />
@@ -220,7 +223,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
         <ReadingBar scroller={scroller} />
         <GoalLine id={id} goal={conversation.goal} />
         <Composer
-          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={() => sendToFork(id)} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
+          draftId={id} incognito={conversation.incognito} projectId={conversation.projectId} workspaceId={conversation.workspaceId} agent={isAgent} blocked={!busy && job && isOpen(job.state) ? strings.jobs.composerBlocked : null} onSend={() => { jump(); void sendDraft(id); }} onFork={{ send: () => void sendToFork(id), ...(isAgent && !conversation.incognito && canCopy(workspace) && { withFiles: () => void sendToFork(id, true) }) }} onCommand={(command) => runCommand(id, command, jump, showToast)} onStop={busy ? stop : undefined}
           beside={<WebSwitch on={conversation.web === "on"} model={next} begun={lastUser !== null} research={!isAgent && !conversation.incognito} onSwitch={(web) => updateConversation({ id, web })} />}
           controls={
             <>

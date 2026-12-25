@@ -342,6 +342,40 @@ export class Repository {
     for (const path of paths) if (this.closed.some((name) => path === name || path.startsWith(`${name}/`))) throw new Refusal("unavailable", `This would change ${path}, which is protected. Ask the user to do it.`);
   }
 
+  /** Copies a branch out of another repository. Nothing names what was copied until all of it is there. */
+  async takeBranch(name: string, from: GitObjects): Promise<string> {
+    const { objects } = this;
+    const ref = `refs/heads/${name}`;
+    if (objects.ref(ref) || objects.ref(`refs/remotes/origin/${name}`)) throw new Refusal("conflict", gitSays.taken(name));
+    const other = objects.blocking(ref);
+    if (other) throw new Refusal("conflict", gitSays.taken(other.replace(/^refs\/heads\//, "")));
+    const tip = from.ref(ref);
+    if (!tip) throw new Refusal("not-found", gitSays.noBranch(name));
+    const wanted: string[] = [], met = new Set<string>(), ends = new Set(objects.ends);
+    for (const queue = [tip]; queue.length;) {
+      const commit = queue.pop() as string;
+      if (met.has(commit) || await objects.has(commit)) continue;
+      met.add(commit);
+      wanted.push(commit);
+      // What came before it was not fetched there either.
+      if (from.ends.has(commit)) ends.add(commit);
+      queue.push(...(await from.commit(commit)).parents);
+    }
+    const taken = new Set<string>();
+    const take = async (oid: string): Promise<void> => {
+      if (taken.has(oid) || await objects.has(oid)) return;
+      const { type, bytes } = await from.read(oid);
+      if (type === "tree") for (const { mode, oid: its } of from.entriesOf(bytes)) if (mode !== 0o160000) await take(its);
+      if (type !== "tree" && type !== "blob") throw new Refusal("unavailable", "A folder in this repository cannot be read.");
+      await objects.write(type, bytes);
+      taken.add(oid);
+    };
+    // The oldest first, and each after its files, so that whatever is there is whole.
+    for (const commit of wanted.reverse()) { await take((await from.commit(commit)).tree); await objects.write("commit", (await from.read(commit)).bytes); }
+    if (ends.size > objects.ends.size) objects.ends = ends;
+    objects.setRef(ref, tip, "branch: Taken from a copy");
+    return tip;
+  }
   async switchTo(name: string, make: boolean, from?: { commit: string; known: string | null }): Promise<null> {
     const { objects } = this;
     const own = objects.ref(`refs/heads/${name}`);
@@ -446,6 +480,7 @@ export class Repository {
     switch (job.do) {
       case "state": return this.state(job.hosted);
       case "branches": return this.branches();
+      case "takeBranch": return this.takeBranch(job.name, new GitObjects(new GitFiles(asks, job.from)));
       case "switchTo": return this.switchTo(job.name, job.make, job.from);
       case "status": return this.status();
       case "commitOf": return (await this.objects.commitOf(job.ref)) ?? null;

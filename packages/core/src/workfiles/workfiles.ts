@@ -267,15 +267,22 @@ export class WorkFiles {
           continue;
         }
         hash = state && state.hash;
-      } catch (error) { throw asUndo(error); }
+        // The file became a folder, or the folder it was in a file, by what is undone here too. That goes first.
+        if (hash === "" && state?.stat.kind === "folder" && row.after === null && rows.some(({ path, before }) => before === null && path.startsWith(`${row.path}/`))) hash = null;
+      } catch (error) {
+        const isBehindFile = error instanceof FileError && error.fileCode === "ENOTDIR" && row.after === null && rows.some(({ path, before }) => before === null && row.path.startsWith(`${path}/`));
+        if (!isBehindFile) throw asUndo(error);
+        hash = null;
+      }
       if (hash === row.after) open.push(row);
       // An undo that was cut short has put some back already.
       else if (hash !== row.before) throw undoLoses();
     }
     if (!open.length) throw undoLoses();
     const done: KeptRow[] = [];
-    // Files before the folders they are in, for those that go.
-    const order = open.toSorted((a, b) => Number(isFolderPath(a.path)) - Number(isFolderPath(b.path)) || b.path.length - a.path.length);
+    // Files that go come first, because another may come back in the place of one or of its folder. Then files before the folders they are in.
+    const rank = ({ path, before }: KeptRow) => (isFolderPath(path) ? 2 : before === null ? 0 : 1);
+    const order = open.toSorted((a, b) => rank(a) - rank(b) || b.path.length - a.path.length);
     try {
       for (const row of order) {
         const back = isFolderPath(row.path) ? await this.#folderBack(files, row) : await this.#fileBack(space, files, row, hashes, forGood);
@@ -312,6 +319,7 @@ export class WorkFiles {
     }
     const bytes = await this.#kept.read(space, before);
     if (!bytes) throw new DamagedContent();
+    if (after === null) await this.#clearEmpty(files, path);
     const release = await this.#kept.room(space, bytes.length);
     try {
       if (link) {
@@ -320,6 +328,15 @@ export class WorkFiles {
       } else await files.writeBytes(path, bytes, { base: after, executable: row.executable });
     } finally { release(); }
     return keptRow({ ...done, what: after === null ? "made" : "changed" });
+  }
+
+  /** Removes a folder that holds nothing but empty folders, where a file comes back that was there before. */
+  async #clearEmpty(files: WorkspaceFiles, path: string): Promise<void> {
+    const at = await files.stat(path);
+    if (at?.kind !== "folder") return;
+    const tree = await treeAt(files, path);
+    if (!tree?.whole || tree.files.length) throw undoLoses();
+    await files.remove(path, { everything: true });
   }
 
   /**

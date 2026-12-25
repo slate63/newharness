@@ -61,6 +61,7 @@ type Now = State | "other";
  */
 type Seen = { now: Now; stat?: FileStat; away?: string };
 /** What stands under a name now. "other": a link, or something that cannot be looked at. That nothing is there is only said of a folder that was opened and read. */
+const trace = (what: string, ...rest: unknown[]): void => { (globalThis as { undoTrace?: (line: string) => void }).undoTrace?.(`${what} ${rest.map((each) => (each instanceof Error ? `${(each as { fileCode?: string }).fileCode ?? each.name} ${each.message}` : JSON.stringify(each))).join(" ")}`); };
 async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
   const unclear: Seen = { now: "other", away: "" };
   let last = unclear;
@@ -71,14 +72,17 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
       if (stat?.kind === "folder") return { now: "folder", stat };
       if (stat) {
         const hash = stat.kind === "file" ? await files.hash(path) : null;
+        trace("  look: stat and hash", path, stat.kind, stat.inode, hash?.slice(0, 6) ?? null, tries);
         return hash === null ? { now: "other", stat } : { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat };
       }
       const folder = posix.dirname(path), name = foldedName(posix.basename(path));
       const names = (await files.list(folder === "." ? "" : folder)).map((each) => each.name);
+      trace("  look: no stat, listed", path, names, tries);
       if (!names.some((each) => foldedName(each) === name)) return { now: null };
       last = names.includes(posix.basename(path)) ? unclear : { now: null };
     } catch (error) {
       if (!(error instanceof FileError)) throw error;
+      trace("  look: error", path, error, tries);
       if (error.fileCode === "EACCES") return { now: "other" };
       last = unclear;
     }
@@ -183,6 +187,7 @@ export class FolderUndo {
   async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
     const done: Change[] = [];
     let whole = true;
+    trace("settle", entry.id.slice(0, 4), entry.who === null ? "back" : "change", entry.changes.map(({ path, before, after }) => [path, isFile(before) ? before.hash.slice(0, 6) : before, isFile(after) ? after.hash.slice(0, 6) : after]));
     for (const change of entry.changes) {
       const { now, away } = await nowAt(files, change.path);
       if (away !== undefined && !entry.changes.some(({ path }) => path === away) && !book.isGone(away)) return;
@@ -196,6 +201,7 @@ export class FolderUndo {
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
       else if (!same(now, change.before)) done.push(change);
     }
+    trace("settled", entry.id.slice(0, 4), whole, done.map(({ path }) => path));
     this.#note(book, done.length ? { done: entry.id, changes: done, undo: whole } : { failed: entry.id });
   }
   /** The oldest go first, and never the entry `spared` nor one after it. */
@@ -405,7 +411,7 @@ export class FolderUndo {
           }
         }
       }
-    } finally { await this.#settle(files, book, entry); }
+    } catch (error) { trace("step failed", entry.id.slice(0, 4), error); throw error; } finally { await this.#settle(files, book, entry); }
     return changes.map(({ path }) => path);
   }
   async #putBack(files: WorkspaceFiles, book: UndoBook, call: string, { works, folders }: Planning, signal: AbortSignal): Promise<PutBackDone> {

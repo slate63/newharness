@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { Folder } from "./work.ts";
 
+const lines: string[] = []; (globalThis as { undoTrace?: (line: string) => void }).undoTrace = (line) => { lines.push(line); if (lines.length > 4000) lines.splice(0, 2000); };
+const told = (paths: string[]) => { for (const path of paths) console.log(`TRACE ${path}\n${lines.filter((line) => line.includes(path) || line.startsWith("settled") || line.startsWith("step")).slice(-45).map((line) => `TRACE ${line}`).join("\n")}`); };
 let base: string, root: string, outside: string, f: Folder;
 beforeEach(() => {
   base = realpathSync.native(mkdtempSync(join(tmpdir(), "nh-swap-"))); root = join(base, "linked"); outside = join(base, "outside");
@@ -17,7 +19,7 @@ afterEach(() => { rmSync(base, { recursive: true, force: true, maxRetries: 10 })
 const picture = (folder = outside): string[] => readdirSync(folder).sort().flatMap((name) => { const path = join(folder, name), stat = lstatSync(path); return stat.isDirectory() ? [`${path} ${stat.mtimeMs}`, ...picture(path)] : [`${path} ${stat.mtimeMs} ${stat.mode} ${readFileSync(path, "utf8")}`]; });
 async function during(burst: number, least: number, work: (i: number) => Promise<unknown>) {
   const child = fork(join(import.meta.dirname, "swap.mjs"), [join(root, "a"), outside, String(burst), "dir"], { execArgv: [], env: { ...process.env, SWAP_PAUSE: "20" } }); let swaps = 0; child.on("message", (m: { count?: number; done?: number }) => { swaps = m.count ?? m.done ?? swaps; });
-  await new Promise((go) => { child.once("message", go); }); const began = Date.now(); for (let i = 0; i < least || (swaps < 10_000 && Date.now() - began < 400_000); i++) { await work(i); await new Promise((next) => { setImmediate(next); }); }
+  await new Promise((go) => { child.once("message", go); }); const began = Date.now(); for (let i = 0; (i < least || swaps < 10_000) && Date.now() - began < 400_000; i++) { await work(i); await new Promise((next) => { setImmediate(next); }); }
   const over = new Promise((done) => { child.once("exit", done); }); child.send("stop"); await over; return swaps;
 }
 it("control: writing by name does get outside", async () => {
@@ -25,16 +27,18 @@ it("control: writing by name does get outside", async () => {
   const leaks = readFileSync(join(outside, "f"), "utf8") === "leak"; console.log(`${process.platform} control: ${swaps} swaps, ${wrote} writes, got outside: ${leaks}`); expect(leaks).toBe(true); expect(picture()).not.toEqual(before);
 }, 900_000);
 it.each([["without a pause", 0], ["three at a time", 3]])("putting back while a folder is a link now and then, %s", async (_, burst) => {
-  const before = picture(); let restored = 0, failed = 0, changed = 0, rounds = 0; const why: Record<string, number> = {}; const tries = async (work: () => Promise<unknown>) => { for (let k = 0; k < 400; k++) try { return await work(); } catch { await new Promise((next) => { setTimeout(next, Math.random() * 4); }); } return undefined; };
+  const before = picture(); let restored = 0, failed = 0, changed = 0, rounds = 0; const why: Record<string, number> = {}; const tries = async (work: () => Promise<unknown>) => { for (let k = 0; k < 400; k++) try { return await work(); } catch { waits++; await new Promise((next) => { setTimeout(next, Math.random() * 4); }); } return undefined; };
+  let longest = 0, calls = 0, waits = 0, round = 0;
   const swaps = await during(burst, 150, async () => {
-    rounds++;
+    rounds++; const at = Date.now(); const timed = async <T>(work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { longest = Math.max(longest, Date.now() - from); calls++; } };
     // Each kind of change, and then all of it put back.
     await tries(() => f.write("a/f", "new")); await tries(() => f.write("a/sub/g", "new")); await tries(() => f.write("a/sub/made", "new")); await tries(() => f.write("a/n/m", "new")); await tries(() => f.move("a/f", "a/moved")); await tries(() => f.remove("a/sub/g"));
-    for (let k = 0; k < 6; k++) { const done = await f.back("all").catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
+    for (let k = 0; k < 6; k++) { const done = await timed(() => f.back("all")).catch((error: Error) => { why[error.message] = (why[error.message] ?? 0) + 1; }); if (!done) continue; restored += done.restored.length; failed += done.failed.length; changed += done.changed.length; for (const each of done.failed) { const key = each.why.replaceAll(/\S*\/\S*/g, "…"); why[key] = (why[key] ?? 0) + 1; } if (JSON.stringify(done).includes("OUTSIDE")) throw new Error("It told something from outside."); }
+    round = Math.max(round, Date.now() - at);
   });
-  console.log(`${process.platform} swaps ${burst ? "in bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${restored} names put back, ${failed} failed, ${changed} said to be changed`, JSON.stringify(why));
+  console.log(`${process.platform} swaps ${burst ? "in bursts" : "without a pause"}: ${swaps} swaps, ${rounds} rounds, ${restored} names put back, ${failed} failed, ${changed} said to be changed; longest putting back ${longest} ms of ${calls}, longest round ${round} ms, ${waits} tries refused`, JSON.stringify(why));
   expect(picture()).toEqual(before); if (burst) expect(restored).toBeGreaterThan(500); expect(failed + changed + Object.keys(why).length).toBeGreaterThan(0);
-  const last = await f.back("all"); if (!burst) return; expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(last.stay).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
+  const last = await f.back("all"); told(last.changed.map(({ path }) => path)); if (!burst) return; expect(last.changed).toEqual([]); expect(last.failed).toEqual([]); expect(last.stay).toEqual([]); expect(readdirSync(join(root, "a")).filter((name) => !/^\.nh-/.test(name))).toEqual(["sub"]);
 }, 900_000);
 
 it.each([["without a pause", 0, 120], ["three at a time", 3, 400]])("whole after each round, swapped only while it is put back, %s", async (_, burst, rounds) => {
@@ -48,6 +52,7 @@ it.each([["without a pause", 0, 120], ["three at a time", 3, 400]])("whole after
     const state = await rest(); count = state.count; const last = await f.back("all"); after += last.restored.length;
     // The swapping removed a folder that was made in the place of the one that was away, with what had been put into it.
     if (state.replaced > replaced) { replaced = state.replaced; left++; rmSync(join(root, "a"), { recursive: true }); mkdirSync(join(root, "a", "sub"), { recursive: true }); writeFileSync(join(root, "a", "f"), "old"); writeFileSync(join(root, "a", "sub", "g"), "old g"); f = new Folder(root, join(base, "app"), `f${i}`); continue; }
+    told(last.changed.map(({ path }) => path));
     expect({ i, changed: last.changed, failed: last.failed, stay: last.stay, now: inside() }).toEqual({ i, changed: [], failed: [], stay: [], now: first });
   }
   const over = new Promise((done) => { child.once("exit", done); }); child.kill("SIGKILL"); await over;

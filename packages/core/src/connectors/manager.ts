@@ -995,7 +995,7 @@ export class Connectors {
     const client = this.#newClient(live, (from) => this.#toolsChanged(userId, connector.id, live, from));
     log(`Starting: ${this.#consentText(userId, connector)}`);
     const child = startProgram(folders, command, environment, socket);
-    await client.connect(new ProgramTransport(child, log), { timeout: startLimit });
+    await client.connect(new ProgramTransport(child, (line) => { log(this.withoutSecrets(userId, connector.id, line)); }), { timeout: startLimit });
     return client;
   }
 

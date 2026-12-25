@@ -134,7 +134,7 @@ export class RunnerPrograms {
   async clear(userId: string, connectorId: string): Promise<void> { const id = RunnerPrograms.folderId(userId, connectorId); this.#owners.delete(id); await this.#devices().clearWorkspace(id); }
 
   async start(wanted: RunnerProgram, signal: AbortSignal, told: Told): Promise<RunnerTransport> {
-    const { userId, connectorId, deviceId } = wanted;
+    const { userId, deviceId } = wanted;
     const device = this.computer(userId, deviceId);
     // Not only within the short time in which it still counts as there: the program could not be spoken to.
     if (!device?.connected) throw new ComputerAway();

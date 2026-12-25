@@ -34,6 +34,7 @@ Before the assistant changes a file in a folder that a person linked from their 
 
 ## What is given up
 
+- A folder is known by its name when a file in it is looked for. When somebody renames a folder, the assistant makes one of the old name, and the old one comes back in its place later, the files that were made in the old one are taken for gone in between. They stay, and are not named.
 - When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
 - On a Mac a file is moved in several steps. When the app ends between them, the file lies under such a name, and putting it back takes the kept content. A file over 64 MB has none, so there it has to be renamed by hand.
 - Before each change the old content is read and written once more, and the disk is waited for twice.

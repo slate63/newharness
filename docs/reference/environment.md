@@ -96,15 +96,11 @@ Compose only. With `docker run`, name the folders with `-v`. See [Folders and ne
 |---|---|---|
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](../administration.md#update-check) | none |
 | `NH_SEED` | A number that makes the replies of a model repeatable. For tests | none |
-
-`compose.yaml` does not pass on the next ones. A line in `.env` does nothing for them. Give them with `docker run -e`, or in a [`compose.override.yaml`](#a-file-of-your-own).
-
-| Variable | Meaning | Usual value |
-|---|---|---|
 | `NH_UNTRIED_SERVICES` | `1`: the list of ready-made services also shows those that nobody has tried yet | only tried ones |
 | `NH_RUNNER_IMAGE` | The image that stands in the command under **Add a runner**. Set it if you build or publish images of your own | `ghcr.io/slate63/newharness-server:edge` |
 | `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](../guide/folders.md) | `/offered` |
-| `NH_BIND` | The address inside the container on which the server listens. Seldom needed | `0.0.0.0` |
+
+`compose.yaml` does not pass on `NH_BIND`, the address inside the container on which the server listens. It is `0.0.0.0` and seldom needs a change. Give another with `docker run -e`, or in a [`compose.override.yaml`](#a-file-of-your-own).
 
 ## The runner
 
@@ -156,13 +152,11 @@ This file sets `NH_PUBLIC_URL` and `NH_TRUSTED_PROXY` itself and opens no port o
 
 ### A file of your own
 
-For changes that no variable covers, write a `compose.override.yaml` beside the others. Docker Compose reads it by itself, unless you set `COMPOSE_FILE`: then add its name there. This one offers a folder of the machine and shows untried services:
+For changes that no variable covers, write a `compose.override.yaml` beside the others. Docker Compose reads it by itself, unless you set `COMPOSE_FILE`: then add its name there. This one offers a folder of the machine:
 
 ```yaml
 services:
   server:
-    environment:
-      NH_UNTRIED_SERVICES: "1"
     volumes:
       - /volume1/papers:/offered/papers
 ```

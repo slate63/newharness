@@ -16,7 +16,7 @@ export const models = {
     said: (size: string) => `The program last said ${size}.`, saidMost: (size: string) => `The model can take at most ${size}.`,
   },
   cache: { confirmed: "Cache works", "not confirmed": "Cache not confirmed" }, cacheHelp: "Not confirmed means replies may start slowly, because the program may read the whole conversation again each time.",
-  adjust: "Adjust", sampling: "Sampling", samplingHelp: "Leave a box empty to use the model program's own value.",
+  adjust: "Adjust", outOfRange: "A value is outside its range. The box says what is possible.", sampling: "Sampling", samplingHelp: "Leave a box empty to use the model program's own value.",
   samplingNames: { temperature: "Temperature", top_p: "Top P", top_k: "Top K", min_p: "Min P", presence_penalty: "Presence penalty" }, visionFlag: "This model can see images",
   roles: "Which model does what", rolesHelp: "The main model answers unless you pick another one for a chat.", main: "Main", mainHelp: "Answers in conversations", utility: "Utility", utilityHelp: "Writes titles and summaries", embeddingRole: "Search",
   embeddingHelp: "Finds related passages in files", unassigned: "None",

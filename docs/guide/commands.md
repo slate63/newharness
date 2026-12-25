@@ -27,7 +27,7 @@ It cannot run programs, such as `npm`, `node` or a compiler. Nothing can be inst
 | "not available here. This server runs commands in a small built-in shell" | The command is a program. Ask for the same with Python |
 | "No module named" and "Nothing can be installed here" | That Python library is not there |
 | "Stopped after 300 seconds." | What was printed and saved until then is kept. Ask for the work in parts |
-| "Stopped: it needed more than 1 GB of memory." | Ask to work on a part of the data at a time. A server with 2 GB of memory or less gives a command only half of that |
+| "Stopped: it needed more than 1 GB of memory." | Ask to work on a part of the data at a time. On a server with 2 GB of memory or less it is 512 MB |
 | "The built-in git knows only" | Fetch, pull and push are buttons on the page of the workspace. For anything else, use git on your own computer |
 | "This would change ..., which is protected." | That branch has other settings of tools, such as `.vscode`. Switch with the button on the page of the workspace |
 | "Another command is running. Try again in a minute." | A small server runs one or two commands at the same time, for everybody |

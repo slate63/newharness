@@ -142,7 +142,7 @@ Each device has its own choice, which you can change under **Change**. A new one
 - Incognito chats always say only that something is waiting.
 - Choosing to say more needs your password. Choosing less does not, and it also counts for what has not been sent yet.
 - Addresses in a text are replaced by "[link]". The only link is the one to NewHarness.
-- **What it tells you** switches single kinds off, for example finished replies. There is no switch for news of a pull request, nor for news of the server's certificate, which administrators get. To hear nothing of a pull request, stop watching it.
+- **What it tells you** switches single kinds off, for example finished replies. **The server needs an administrator** is about its certificate, and only administrators have that switch.
 - **Quiet hours** hold a device's messages back. At the end one message says how much happened. The time zone is the one you choose there.
 
 You can add up to 10 devices. Each gets at most 30 messages an hour, then one that says there is more.

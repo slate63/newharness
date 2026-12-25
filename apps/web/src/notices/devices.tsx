@@ -90,6 +90,8 @@ const zones = (chosen: string): string[] => [...new Set([chosen, ...Intl.support
 const hereZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function ChangeDevice({ device, onClose }: { device: NoticeDevice; onClose: () => void }) {
+  // The server tells only administrators about itself.
+  const role = useStore(serverInfo).info?.user.role;
   const [name, setName] = useState(device.name);
   const [text, setText] = useState(device.text);
   const [kinds, setKinds] = useState<NoticeKind[]>(device.kinds);
@@ -114,7 +116,7 @@ function ChangeDevice({ device, onClose }: { device: NoticeDevice; onClose: () =
         <LevelChoice value={text} onChange={setText} />
         <fieldset className="choices">
           <legend>{words.tells}</legend>
-          {news.map((kind) => (
+          {news.filter((kind) => kind !== "server" || role === "administrator").map((kind) => (
             <label key={kind} className="radio"><input type="checkbox" checked={kinds.includes(kind)} onChange={(event) => setKinds((now) => (event.target.checked ? [...now, kind] : now.filter((each) => each !== kind)))} /><span>{words.news[kind]}</span></label>
           ))}
         </fieldset>

@@ -16,7 +16,7 @@ import { type HeldPlugin, pluginLimits, type Plugins, providePlugins, type Stage
 const week = 7 * 86_400_000;
 const pluginUpload: UploadRoute = {
   path: "/api/plugin", id: "stagePlugin", result: PluginScan, query: ["name"], access: "change",
-  text: "Shows what a plugin would bring: a .zip, .tar or .tar.gz of at most 50 MB. name is the name of the file. Nothing of it is used before a person installs it in a browser.",
+  text: "Shows what a plugin would bring: a .zip, .tar or .tar.gz of at most 50 MB. name is the name of the file. Nothing of it is used before it is installed.",
 };
 const statuses: Partial<Record<UserError["code"], number>> = { "not-found": 404, conflict: 409, refused: 403, unavailable: 503 };
 const inTime = () => AbortSignal.timeout(longestFetchMs);

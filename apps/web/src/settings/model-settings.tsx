@@ -165,7 +165,7 @@ function AdjustDialog({ modelRef, model, onClose }: { modelRef: ModelRef; model:
       </div>
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
-        <ActionButton look="primary" blocked={wrong ? strings.errors.unknown : null} action={save}>{strings.save}</ActionButton>
+        <ActionButton look="primary" blocked={wrong ? words.outOfRange : null} action={save}>{strings.save}</ActionButton>
       </div>
     </Dialog>
   );

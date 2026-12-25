@@ -41,6 +41,12 @@ services:
         NH_RUNNING_JOBS: ${NH_RUNNING_JOBS:-}
         # The file that names the newest version. Read only if the administrator says yes to the update check.
         NH_UPDATE_URL: ${NH_UPDATE_URL:-}
+        # 1: the list of ready-made services also shows those that nobody has tried yet.
+        NH_UNTRIED_SERVICES: ${NH_UNTRIED_SERVICES:-}
+        # The image in the command that "Add a runner" shows, if you use one of your own.
+        NH_RUNNER_IMAGE: ${NH_RUNNER_IMAGE:-}
+        # Where this container finds the folders that you can offer to people. Seldom needed.
+        NH_OFFERED_DIR: ${NH_OFFERED_DIR:-}
         # internal: PostgreSQL runs inside this container. external: it is a server of yours, at the address below.
         NH_DATABASE: ${NH_DATABASE:-internal}
         NH_DATABASE_HOST: ${NH_DATABASE_HOST:-}

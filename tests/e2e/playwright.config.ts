@@ -6,7 +6,7 @@ const engine = (process.env.NH_BROWSER ?? "chromium") as keyof typeof engines;
 const configuration = defineConfig({
   // Three files at once: each test has a server and a browser page of its own, and GitHub's machines have four processors.
   testDir: ".", reporter: "list", workers: 3, timeout: 45_000, outputDir: "../../test-results/e2e", use: { screenshot: "only-on-failure", actionTimeout: 10_000,
-    // The service worker answers for the app's files itself, and a test that holds back or changes one would not see it. worker.spec.ts lets it in.
+    // The service worker answers for the app's files itself, and a test that holds back or changes one would not see it.
     serviceWorkers: "block" },
   projects: [{ name: engine, testMatch: "*.spec.ts", use: { ...engines[engine] } }],
 });

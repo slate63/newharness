@@ -72,7 +72,7 @@ export function describeApi(handlers: Handlers, version: string, uploads: readon
   collect(paths);
   return {
     openapi: "3.1.0",
-    info: { title: "NewHarness", version, description: "Everything the interface can do, for programs. Make a key in Settings, under API, and send it with every request." },
+    info: { title: "NewHarness", version, description: "Most of what the interface can do, for programs. What only a person may do in a browser is not here. Make a key in Settings, under API, and send it with every request." },
     servers: [{ url: "/" }], security: [{ key: [] }], paths,
     components: { securitySchemes: { key: { type: "http", scheme: "bearer", description: "An API key. It begins with nh_." } }, schemas },
   };

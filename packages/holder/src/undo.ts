@@ -70,7 +70,9 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
         return hash === null ? { now: "other", stat } : { now: { hash, mode: stat.mode, bytes: stat.bytes }, stat };
       }
       const folder = posix.dirname(path), name = foldedName(posix.basename(path));
-      if (!(await files.list(folder === "." ? "" : folder)).some((each) => foldedName(each.name) === name)) return { now: null };
+      const names = (await files.list(folder === "." ? "" : folder)).map((each) => each.name);
+      if (!names.some((each) => foldedName(each) === name)) return { now: null };
+      last = { now: names.includes(posix.basename(path)) ? "other" : null };
     } catch (error) {
       if (!(error instanceof FileError)) throw error;
       last = { now: "other" };

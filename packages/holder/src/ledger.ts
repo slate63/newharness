@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { HolderProblem } from "@newharness/protocol/holder";
 
 export type Outcome = { ok: boolean; value: unknown; problem?: HolderProblem; message?: string };
-/** `whole`: a file with all that a command printed, when that is more than its result carries. */
+/** `whole`: a file with all that a command printed or a file holds, when that is more than its result carries. */
 export type Kept = Outcome & { whole?: string };
 type Entry = { at: number; length: number; bytes: number; whole: boolean };
 
@@ -15,13 +15,15 @@ const mostWaste = 8 * 1024 * 1024;
 const interrupted: Outcome = { ok: false, value: null, problem: "interrupted", message: "This was begun, and the computer stopped before it had ended. What it did is unknown." };
 
 /** Writes all of it, and has it on the disk before it returns. */
-function append(file: number, text: string): number {
-  const bytes = Buffer.from(text);
+function append(file: number, content: string | Uint8Array): number {
+  const bytes = typeof content === "string" ? Buffer.from(content) : content;
   for (let done = 0; done < bytes.length;) done += writeSync(file, bytes, done);
   fsyncSync(file);
   return bytes.length;
 }
 function syncFolder(folder: string): void {
+  // Windows refuses this for a folder.
+  if (process.platform === "win32") return;
   const opened = openSync(folder, "r");
   try { fsyncSync(opened); } finally { closeSync(opened); }
 }
@@ -74,8 +76,8 @@ export class Ledger {
     this.#last = n;
     if (this.#size > this.#live + mostWaste) this.#rewrite();
   }
-  /** `whole` is all that a command printed. The oldest results make room for a new one. */
-  finish(n: number, outcome: Outcome, whole?: string): void {
+  /** `whole` is all that a command printed, or the bytes of a file. The oldest results make room for a new one. */
+  finish(n: number, outcome: Outcome, whole?: string | Uint8Array): void {
     if (!this.#begun.has(n)) return;
     let extra = 0;
     if (whole !== undefined) {

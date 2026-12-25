@@ -502,8 +502,10 @@ it("on a runner that everyone here may use, a program and a terminal answer only
     };
     const place = mkdtempSync(join(root, "runner-"));
     const joined = Promise.withResolvers<string>();
+    // A folder of the computer itself, with the mode that asks least.
+    const held = { id: "own-folder", name: "Linked", paused: false, mode: "auto-run" as const, trusted: true, answersFromWeb: true, undo: false, commands: { engine: "sandbox" as const, reason: "", background: true, network: true }, git: null, place: "", move: "", instructionFiles: [] };
     holder = new Holder({
-      wire, kind: "runner", identity: makeIdentity(), server: { key, address: "the server" }, joining: { code, name: "desk", joined: ({ deviceId }) => joined.resolve(deviceId) }, folders: () => [],
+      wire, kind: "runner", identity: makeIdentity(), server: { key, address: "the server" }, joining: { code, name: "desk", joined: ({ deviceId }) => joined.resolve(deviceId) }, folders: () => [{ held, host: mine }],
       engine: sandboxSource(() => ({ available: true })), doors: new Doors(join(place, "doors")), dataDir: join(place, "data"), abilities: ["commands"], platform: "test", appVersion: "1",
     });
     void holder.run();
@@ -575,6 +577,13 @@ it("on a runner that everyone here may use, a program and a terminal answer only
     // The folder of an MCP server on a runner is no workspace, not even for the person it belongs to.
     await expect(devicesOf(server.core.services).usable(adas.userId, deviceId)?.call("mcp-of-ada", adas.userId, { do: "terminal.open", id: "there", hosts: [], cols: 80, rows: 24 }, { mode: "auto-run", conversationId: null })).rejects.toMatchObject({ problem: "not-found" });
     await expect(ask(adas.userId, "mcp-of-ada", null, terminal, 8123)).rejects.toMatchObject({ problem: "not-found" });
+
+    // Neither has a folder that the computer's own person linked, with a conversation or without one.
+    const doorsBefore = readdirSync(join(place, "doors"));
+    for (const conversationId of [null, adas.mine.id]) for (const call of [{ do: "terminal.open", id: "there", hosts: [], cols: 80, rows: 24 }, { do: "port.open", handle: remote, port: 8000 }] as const) {
+      await expect(devicesOf(server.core.services).usable(adas.userId, deviceId)?.call("own-folder", adas.userId, call, { mode: "auto-run", conversationId }), `${call.do} ${conversationId}`).rejects.toMatchObject({ problem: "refused" });
+    }
+    expect(readdirSync(join(place, "doors"))).toEqual(doorsBefore);
 
     // The switch for previews of programs holds there too.
     const { doors } = workspaces;

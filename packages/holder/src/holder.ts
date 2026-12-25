@@ -3,12 +3,15 @@ import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
 import type { Doors } from "@newharness/core/workspace/door";
-import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HeldFolder, type HolderCall, type HolderProblem, type HolderResult, holderResults, ToHolder } from "@newharness/protocol/holder";
+import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type HolderCall, type HolderProblem, type HolderResult, holderResults, ToHolder } from "@newharness/protocol/holder";
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
 import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
+import { carryOut, fileCalls, questionFor } from "./file-calls.ts";
+import { judge, type OwnFolder, stricter, told, type Why } from "./folder-rules.ts";
 import { type MirrorOf, Mirrors } from "./mirror.ts";
 import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
+import { seen } from "./names.ts";
 import { FolderPlaces } from "./places.ts";
 import { Ports } from "./ports.ts";
 import { type ProgramEngine, Programs } from "./programs.ts";
@@ -16,8 +19,6 @@ import { Streams } from "./streams.ts";
 import { Terminals } from "./terminals.ts";
 import { folderOf } from "./way-out.ts";
 
-/** A folder of this computer that its owner offers. `host` is where it is, and is never sent. */
-export type OwnFolder = { held: HeldFolder; host: string };
 export type HolderOptions = {
   /** A wire for one connection. It resolves once the server can hear it, and is asked for again when that connection has ended. */
   wire: () => Promise<FrameWire>;
@@ -28,6 +29,10 @@ export type HolderOptions = {
   /** For a computer that is not added yet: the code from the join text, and who is told when it worked. */
   joining?: { code: string; name: string; joined: (by: { deviceId: string; server: string; account: string }) => void } | undefined;
   folders: () => readonly OwnFolder[];
+  /** Asks at this computer. `signal` ends when the question is settled elsewhere or falls away. Without it only the server is asked. */
+  ask?: ((question: Question, settled: { signal: AbortSignal }) => Promise<{ allow: boolean; feedback: string }>) | undefined;
+  /** Carries out a call for a folder of this computer that may be done, as `carryOut` does, in a process of that folder. Without it that happens here. */
+  carry?: ((folderId: string, call: HolderCall, context: { signal: AbortSignal; mode: FolderMode; onOutput: (text: string) => void }) => Promise<unknown>) | undefined;
   engine: Engine;
   /** Absent: no MCP server runs here. */
   programs?: ProgramEngine | undefined;
@@ -42,7 +47,7 @@ export type HolderOptions = {
   log?: (line: string) => void;
 };
 type Call = Extract<ToHolder, { type: "call" }>;
-type Question = Extract<FromHolder, { type: "asking" }>;
+export type Question = Extract<FromHolder, { type: "asking" }>;
 /** One connection. */
 type Link = { say: (message: FromHolder) => void; streams: Streams; close: () => void; welcomed: boolean; refused: boolean };
 /** `link` is the connection on which the server last asked for this call: only there its result is awaited. */
@@ -59,16 +64,12 @@ const outputEvery = 250;
 const mostShown = 16_384;
 const mostEntries = 200;
 
-/** From the strictest to the one that asks least. */
-const modes: readonly FolderMode[] = ["plan", "ask", "accept-edits", "auto-run"];
-export const stricter = (a: FolderMode, b: FolderMode): FolderMode => (modes.indexOf(a) <= modes.indexOf(b) ? a : b);
-
 /** Calls that change nothing in the folder. */
 const reads: ReadonlySet<string> = new Set(["readText", "readBytes", "exists", "list", "hash", "search", "changes", "background", "mirror.result"] satisfies HolderCall["do"][]);
 /** How the ids of folders begin that belong to MCP servers. The server makes them. */
 const programFolders = "mcp-";
 /** What this version carries out. */
-const known: ReadonlySet<string> = new Set(["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop", "port.open", "terminal.open"] satisfies HolderCall["do"][]);
+const known: ReadonlySet<string> = new Set([...["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop", "port.open", "terminal.open"] satisfies HolderCall["do"][], ...fileCalls]);
 
 /** What every version says of a call, also of one that this version does not know. */
 const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string() }) });
@@ -209,7 +210,7 @@ export class Holder {
   }
   #sayHere(link: Link): void {
     const { abilities, appVersion, platform, folders } = this.#options;
-    link.say({ type: "here", appVersion, platform, abilities: [...abilities], folders: folders().map(({ held }) => held), last: this.#ledgers.last() });
+    link.say({ type: "here", appVersion, platform, abilities: [...abilities], folders: folders().map(({ held }) => told(held)), last: this.#ledgers.last() });
   }
 
   /** What runs for this connection goes on for a while. The server asks for it again when it is back. */
@@ -320,7 +321,7 @@ export class Holder {
     });
   }
 
-  async #carry(running: Running, name: string, message: Call | undefined): Promise<{ outcome: Outcome; whole?: string | undefined }> {
+  async #carry(running: Running, name: string, message: Call | undefined): Promise<{ outcome: Outcome; whole?: string | Uint8Array | undefined }> {
     const { signal } = running.stop;
     try {
       if (!known.has(name)) throw new Problem("unknown", "This version does not know that kind of call.");
@@ -332,6 +333,8 @@ export class Holder {
       const reason = signal.aborted ? signal.reason as unknown : error;
       const code = (reason as { code?: unknown }).code;
       const problem = reason instanceof Problem ? reason.problem : typeof code === "string" ? problems[code] : undefined;
+      // A runner's other folders are the server's own.
+      if ((problem === "refused" || problem === "unknown" || problem === "paused") && (this.#own(running.folderId) || this.#options.kind === "desktop")) this.#log(`Refused ${seen(name.slice(0, 40))} in ${seen(running.folderId)}: ${seen((reason as Error).message)}`);
       if (problem) return { outcome: { ok: false, value: null, problem, message: (reason as Error).message.slice(0, 4000) } };
       // The words of an error that nobody foresaw can name places on this computer.
       this.#log(`A call of the kind ${name} failed: ${String(reason)}`);
@@ -339,18 +342,18 @@ export class Holder {
     }
   }
 
-  async #do(message: Call, running: Running): Promise<{ value: unknown; whole?: string | undefined }> {
+  async #do(message: Call, running: Running): Promise<{ value: unknown; whole?: string | Uint8Array | undefined }> {
     const { folderId, ownerId, conversationId, n, call } = message;
     const { signal } = running.stop;
-    const own = this.#options.folders().find(({ held }) => held.id === folderId);
+    let own = this.#own(folderId);
     // A runner also gets copies of folders that live on the server. The app has nothing but its own.
     if (!own && this.#options.kind !== "runner") throw new Problem("not-found", "There is no such folder on this computer.");
     if (own?.held.paused) throw new Problem("paused", words.paused);
-    if (own) await this.#ask(message, own.held, running);
+    // A folder of this computer is a workspace and never an MCP server.
+    if (own && call.do.startsWith("program.")) throw new Problem("unknown", "MCP servers do not run in a linked folder.");
+    const agreed = own && await this.#ask(message, own, running);
     const of: MirrorOf = { ownerId, folderId, conversationId };
     const place: CommandPlace = { folderId, ownerId, conversationId, roots: () => (own ? [{ inside: "/workspace", host: own.host, writable: true }] : this.#mirrors.roots(of)), ...(own ? {} : { guard: () => this.#mirrors.guard(of) }) };
-    // A folder of this computer is no copy of anything.
-    if (own && call.do.startsWith("mirror.")) throw new Problem("refused", "This folder lives on the computer, so there is no copy of it.");
     if (call.do === "mirror.clear" && conversationId === null) {
       // What still runs there works on files that are about to go.
       for (const other of this.#running.values()) if (other !== running && other.folderId === folderId) other.stop.abort(new Problem("cancelled", words.cancelled));
@@ -370,6 +373,8 @@ export class Holder {
     // The server lost the stream, but not the terminal. That waits for no command.
     if (call.do === "terminal.open" && this.#terminals.has(place, call.id)) return joinTerminal(call.id);
 
+    if (!own && fileCalls.has(call.do)) throw new Problem("unknown", "There is no such folder on this computer.");
+    if (own && call.do === "stop" && this.#options.carry) return { value: await this.#carried(message, own, signal) };
     if (call.do === "stop") return { value: await this.#commands.stop(folderId, call.handle) };
     if (call.do === "program.stop") { await this.#programs?.stop(folderId); return { value: null }; }
     // The calls above wait for nobody, or a command could not be stopped while another one runs.
@@ -377,6 +382,19 @@ export class Holder {
     if (!places) this.#places.set(folderId, (places = new FolderPlaces()));
     const leave = await (reads.has(call.do) ? places.reading : places.changing).take(signal);
     try {
+      if (agreed) {
+        // The person can have paused the folder, removed it or made it stricter while the question or another call was waited for.
+        own = this.#own(folderId);
+        if (!own) throw new Problem("not-found", "This folder is no longer linked.");
+        const judged = this.#judge(message, own);
+        if (judged.verdict === "refuse") throw new Problem(own.held.paused ? "paused" : "refused", judged.message);
+        if (judged.verdict === "ask" && agreed.asked !== judged.why) throw new Problem("refused", "This folder asks first now. Do it again.");
+        const linked = own;
+        if (this.#options.carry || fileCalls.has(call.do)) return await this.#showing(running, async (onOutput) => {
+          const value = await this.#carried(message, linked, signal, onOutput);
+          return value instanceof Uint8Array ? { value: { bytes: value.length, stream: 0 }, whole: value } : { value };
+        });
+      }
       switch (call.do) {
         case "run": return await this.#showing(running, (onOutput) => this.#commands.run(place, n, call, { signal, onOutput }));
         case "start": return { value: await this.#commands.start(place, n, call) };
@@ -393,7 +411,6 @@ export class Holder {
           if (conversationId === null) this.#cleared.set(folderId, n);
           return { value: null };
         case "program.install": case "program.start": {
-          // A folder of this computer is a workspace and never an MCP server.
           if (!this.#programs || own) throw new Problem("unknown", "MCP servers do not run on this computer.");
           const program = { folderId, folder: this.#mirrors.programFolder(of) };
           if (call.do === "program.install") return { value: await this.#programs.install(program, n, call, signal) };
@@ -406,24 +423,40 @@ export class Holder {
     } finally { leave(); }
   }
 
-  /** The stricter of the two modes holds. The answer of a person counts only for exactly what was shown. */
-  async #ask({ mode, call, folderId, n }: Call, held: HeldFolder, running: Running): Promise<void> {
-    if (call.do !== "run" && call.do !== "start") return;
-    const holds = stricter(mode, held.mode);
-    if (holds === "auto-run") return;
-    if (holds === "plan") throw new Problem("refused", "No command runs in this folder while it is only looked at.");
-    const title = `Run a command in ${held.name}?`, subject = call.command;
+  #own(folderId: string): OwnFolder | undefined { return this.#options.folders().find(({ held }) => held.id === folderId); }
+  /** The computer's rules for a call. One without a conversation comes from a person who looks at files in a browser: it only reads, and no secrets. */
+  #judge({ call, conversationId, mode }: Call, { held }: OwnFolder): ReturnType<typeof judge> {
+    const judged = judge(call, held, mode);
+    if (conversationId !== null || judged.verdict === "refuse" || (judged.verdict === "allow" && (reads.has(call.do) || call.do === "stop"))) return judged;
+    return { verdict: "refuse", message: "Files of this folder can only be looked at here, and none that often holds secrets." };
+  }
+  #carried({ folderId, call, mode }: Call, own: OwnFolder, signal: AbortSignal, onOutput: (text: string) => void = () => {}): Promise<unknown> {
+    return this.#options.carry?.(folderId, call, { signal, mode: stricter(mode, own.held.mode), onOutput }) ?? carryOut(call, own, { signal });
+  }
+
+  /** Asks where the rules say so, and gives what was asked for. The answer of a person counts only for exactly what was shown. */
+  async #ask(message: Call, own: OwnFolder, running: Running): Promise<{ asked: Why | undefined }> {
+    const { call, folderId, n } = message, { held } = own, { signal } = running.stop;
+    const judged = this.#judge(message, own);
+    if (judged.verdict === "refuse") throw new Problem("refused", judged.message);
+    if (judged.verdict === "allow") return { asked: undefined };
+    const { why } = judged;
+    const { title, subject, subjectKind } = await questionFor(call, held.name, why, (each) => this.#carried({ ...message, call: each }, own, signal));
     const hash = createHash("sha256").update(`${title}\n${subject}`).digest("hex");
-    const asked: Question = { type: "asking", folderId, n, why: "command", title, subject, subjectKind: "command", hash, answerable: held.answersFromWeb };
-    const { signal } = running.stop;
-    const { allow, feedback } = await new Promise<{ allow: boolean; feedback: string }>((answer, fail) => {
+    // Whoever has the browser's session could answer there. A runner has no window, so there it is the only place.
+    const answerable = held.answersFromWeb && (this.#options.kind === "runner" || (why !== "secret" && why !== "delete"));
+    const asked: Question = { type: "asking", folderId, n, why, title, subject, subjectKind, hash, answerable };
+    const settled = new AbortController();
+    const { allow, feedback, by } = await new Promise<{ allow: boolean; feedback: string; by: "computer" | "web" }>((answer, fail) => {
       if (signal.aborted) return void fail(signal.reason as Error);
       signal.addEventListener("abort", () => fail(signal.reason as Error), { once: true });
-      running.question = { asked, answer };
+      running.question = { asked, answer: ({ allow, feedback }) => answer({ allow, feedback, by: "web" }) };
       running.link?.say(asked);
-    }).finally(() => { running.question = undefined; });
-    running.link?.say({ type: "asked", folderId, n, allow, feedback, by: "web" });
-    if (!allow) throw new Problem("refused", feedback || "The person did not allow this command.");
+      this.#options.ask?.(asked, { signal: settled.signal }).then(({ allow, feedback }) => answer({ allow, feedback: feedback.slice(0, 2000), by: "computer" }), fail);
+    }).finally(() => { running.question = undefined; settled.abort(); });
+    running.link?.say({ type: "asked", folderId, n, allow, feedback, by });
+    if (!allow) throw new Problem("refused", feedback || (why === "command" ? "The person did not allow this command." : "The person did not allow this."));
+    return { asked: why };
   }
 
   /** What a command prints is shown while it runs, in few messages. When there is more than fits, the last of it counts. */

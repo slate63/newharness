@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { close, closeSync, constants, fchmodSync, fstatSync, fsync, ftruncateSync, lstatSync, mkdirSync, openSync, read, readdirSync, readlinkSync, realpathSync, renameSync, rmdirSync, type Stats, symlinkSync, unlinkSync, write } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { openInside } from "@newharness/sandbox";
+import { foldersHold, inFolder, openInside, pathOf, steadily } from "@newharness/sandbox";
 import { UserError } from "../errors.ts";
 
 /** Who asks for a change. It decides which names may be changed, see `refusalFor`. */
@@ -50,6 +50,8 @@ export interface WorkspaceFiles {
   /** The target is kept as it is given; nothing here ever follows it. */
   link(path: string, target: string): Promise<void>;
   readLink(path: string): Promise<string>;
+  /** The path with each name as the disk has it. A disk can take several spellings for one name, and only this says which file is meant. What is not there keeps the name it was given. */
+  written(path: string): Promise<string>;
   setExecutable(path: string, on: boolean): Promise<void>;
 }
 export type FilesOptions = {
@@ -93,6 +95,8 @@ function plain(step: string): string {
   const name = step.normalize("NFC").toLowerCase().replace(/\u200c|\u200d|[\u200e\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "").replace(/(?!^)[. ]+$/, "");
   return name === "git~1" ? ".git" : name;
 }
+/** A name as the most generous disk there is could read it: also with other forms of its letters, and without any character that cannot be seen. Only for comparing names. */
+export const foldedName = (name: string): string => plain(name.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC"));
 /** The folder whose `.git` this path is, or lies in: "" for the top one. Undefined for any other path. */
 export function repositoryOf(path: string): string | undefined {
   const steps = path.split("/");
@@ -127,7 +131,7 @@ function isClosed(path: string, caller: FilesCaller): boolean {
   return lasting !== undefined && !(caller === "clone" && lasting === "config");
 }
 /** Looked at as text, before anything is opened. Temporary files are nobody's to name, so that nothing can be hidden behind such a name. */
-const isPlainPath = (path: string) => path === "" || !(path.includes("\0") || Buffer.byteLength(path) > longestPath || path.split("/").some((step) => step === "" || step === "." || step === ".." || isTemporary(step)));
+const isPlainPath = (path: string) => path === "" || !(path.includes("\0") || (process.platform === "win32" && /[\\:]|[. ](\/|$)/.test(path)) || Buffer.byteLength(path) > longestPath || path.split("/").some((step) => step === "" || step === "." || step === ".." || isTemporary(step)));
 const shown = (path: string) => (path === "" ? "The top folder" : path.length > longestPath ? `${path.slice(0, 200)}...` : path);
 const unusable = (path: string) => new FileError("EINVAL", `${shown(path)} cannot be used as a path here.`);
 /** Why this caller may not change this path, or undefined. For a card before anything is tried. */
@@ -157,33 +161,52 @@ export async function quiet(root: string): Promise<void> {
   await queues.get(queueName(root));
 }
 
-/** An opened folder, and a path to what was opened, whatever has its name by now. Without `/proc`, on a developer's machine, it is the name. */
-type Folder = { at: string; descriptor: number };
+/** An opened folder, and what `inFolder` takes to reach it, whatever has its name by now. Where the system has no such way, `at` is its name, and `top` the root that it was reached from. */
+type Folder = { at: string; descriptor: number; top: string };
 type Name = string | Buffer;
-const pathIn = (folder: Folder, name: Name): Name => (typeof name === "string" ? `${folder.at}/${name}` : Buffer.concat([Buffer.from(`${folder.at}/`), name]));
-const placed = (descriptor: number, path: string): Folder => ({ descriptor, at: process.platform === "linux" ? `/proc/self/fd/${descriptor}` : path });
-const look = (folder: Folder, name: Name): Stats | undefined => lstatSync(pathIn(folder, name), { throwIfNoEntry: false });
+const pathIn = (at: string, name: Name): Name => (typeof name === "string" ? `${at}/${name}` : Buffer.concat([Buffer.from(`${at}/`), name]));
+const placed = (descriptor: number, path: string, top = path): Folder => ({ descriptor, at: pathOf(descriptor, path), top });
+/** Looks at something in the folder. Undefined also when, without such a way, a folder above it is missing or a link. */
+const seeing = <T>(folder: Folder, work: (at: string) => T): T | undefined => steadily(folder.at, () => inFolder(folder.at, work));
+const look = (folder: Folder, name: Name): Stats | undefined => seeing(folder, (at) => lstatSync(pathIn(at, name), { throwIfNoEntry: false }));
+const unlinkIn = (folder: Folder, name: Name) => inFolder(folder.at, (at) => unlinkSync(pathIn(at, name)));
+const rmdirIn = (folder: Folder, name: Name) => inFolder(folder.at, (at) => rmdirSync(pathIn(at, name)));
+/** What tells a file from every other one on this computer. */
+const numberOf = (folder: Folder, name: string): string | undefined => {
+  const stat = seeing(folder, (at) => lstatSync(`${at}/${name}`, { bigint: true, throwIfNoEntry: false }));
+  return stat && `${stat.dev}:${stat.ino}`;
+};
+const openIn = (folder: Folder, name: string, flags: number, mode?: number) => openInside(foldersHold ? folder.at : folder.top, `${folder.at}/${name}`, flags, mode);
 function enter(folder: Folder, name: string): Folder | undefined {
-  const path = `${folder.at}/${name}`;
-  const descriptor = openInside(folder.at, path, constants.O_RDONLY | constants.O_DIRECTORY);
-  return descriptor === undefined ? undefined : placed(descriptor, path);
+  // On Windows a link is refused only once it is open, and opening one can already reach another computer. So a link that stands there is not touched.
+  if (!foldersHold && !look(folder, name)?.isDirectory()) return undefined;
+  const descriptor = openIn(folder, name, constants.O_RDONLY | constants.O_DIRECTORY);
+  if (descriptor === undefined) return undefined;
+  // Windows cannot be asked for a folder only.
+  if (!foldersHold && !fstatSync(descriptor).isDirectory()) { closeSync(descriptor); return undefined; }
+  return placed(descriptor, `${folder.at}/${name}`, folder.top);
 }
 /** The same for a name as the disk gave it, which need not be readable as text. */
 function enterFound(folder: Folder, name: Buffer): Folder | undefined {
-  try { return placed(openSync(pathIn(folder, name), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW), `${folder.at}/${name.toString()}`); }
+  if (!foldersHold) return enter(folder, name.toString());
+  try { return placed(inFolder(folder.at, (at) => openSync(pathIn(at, name), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)), `${folder.at}/${name.toString()}`); }
   catch (error) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;
   }
 }
 async function within<T>(folder: Folder, work: (folder: Folder) => T | Promise<T>): Promise<T> { try { return await work(folder); } finally { closeSync(folder.descriptor); } }
-const namesIn = (folder: Folder) => readdirSync(folder.at, { encoding: "buffer" });
+const namesIn = (folder: Folder): Buffer[] => {
+  const names = seeing(folder, (at) => readdirSync(at, { encoding: "buffer" }));
+  if (!names) throw Object.assign(new Error("The folder is gone."), { code: "ENOENT" });
+  return names;
+};
 
 /** What a folder below `root` holds, sorted, with a slash after a folder's name. Nothing when it is no folder or is reached through a link. */
 export function namesInside(root: string, host: string): string[] {
   const descriptor = openInside(root, host, constants.O_RDONLY | constants.O_DIRECTORY);
   if (descriptor === undefined) return [];
-  try { return readdirSync(placed(descriptor, host).at, { withFileTypes: true }).filter((entry) => !isTemporary(entry.name)).map((entry) => entry.name + (entry.isDirectory() ? "/" : "")).sort(); }
+  try { return (seeing(placed(descriptor, host), (at) => readdirSync(at, { withFileTypes: true })) ?? []).filter((entry) => !isTemporary(entry.name)).map((entry) => entry.name + (entry.isDirectory() ? "/" : "")).sort(); }
   finally { closeSync(descriptor); }
 }
 
@@ -195,6 +218,7 @@ export function removeTemporary(root: string, path: string): boolean {
   const steps = path.split("/");
   const name = steps.pop() as string;
   if (!isTemporary(name)) return true;
+  if (!foldersHold) return false;
   const top = openInside(root, root, constants.O_RDONLY | constants.O_DIRECTORY);
   if (top === undefined) return false;
   closeSync(top);
@@ -202,20 +226,21 @@ export function removeTemporary(root: string, path: string): boolean {
   const descriptor = openInside(root, above, constants.O_RDONLY | constants.O_DIRECTORY);
   if (descriptor === undefined) return true;
   const folder = placed(descriptor, above);
-  try { if (look(folder, name)?.isFile()) unlinkSync(pathIn(folder, name)); return true; } finally { closeSync(descriptor); }
+  try { if (look(folder, name)?.isFile()) unlinkIn(folder, name); return true; } finally { closeSync(descriptor); }
 }
 
 /** Removes from one folder what writes left behind there over an hour ago, when the server stopped. What cannot be removed waits for the next time. */
 export function removeOldTemporaries(root: string, path: string): void {
+  if (!foldersHold) return;
   try {
     const above = join(root, path);
     const descriptor = openInside(root, above, constants.O_RDONLY | constants.O_DIRECTORY);
     if (descriptor === undefined) return;
     const folder = placed(descriptor, above);
     try {
-      for (const name of readdirSync(folder.at).filter(isTemporary)) {
+      for (const name of namesIn(folder).map(String).filter(isTemporary)) {
         const stat = look(folder, name);
-        if (stat?.isFile() && stat.mtimeMs < Date.now() - 3_600_000) unlinkSync(pathIn(folder, name));
+        if (stat?.isFile() && stat.mtimeMs < Date.now() - 3_600_000) unlinkIn(folder, name);
       }
     } finally { closeSync(descriptor); }
   } catch { /* It does no harm there. */ }
@@ -237,6 +262,7 @@ function said(error: unknown, path: string, changing = false): unknown {
     case "ENOTEMPTY": return new FileError("ENOTEMPTY", `${shown(path)} is not empty.`);
     case "ENOTDIR": case "ELOOP": return notThrough(shown(path));
     case "EINVAL": case "ENAMETOOLONG": return unusable(path);
+    case "EBUSY": return changing ? error : new FileError("EBUSY", `${shown(path)} cannot be read, because it is in use or its folder keeps changing. Try again.`);
     default: return error;
   }
 }
@@ -305,9 +331,46 @@ async function removeFound(folder: Folder, name: Buffer, path: string, check: Vi
   if (!stat) return;
   // Nothing is awaited between the look at a file and its end.
   try { check(path, stat, name); } catch (error) { if (inner) closeSync(inner.descriptor); throw error; }
-  if (!inner) { unlinkSync(pathIn(folder, name)); return; }
+  if (!inner) { unlinkIn(folder, name); return; }
   await within(inner, async () => { await breath(); for (const below of namesIn(inner)) await removeFound(inner, below, `${path}/${below.toString()}`, check); });
-  rmdirSync(pathIn(folder, name));
+  rmdirIn(folder, name);
+}
+
+/**
+ * Moves something through these opened folders, of which each is the parent of the next one or its child: the first `ups` steps go up. For a Mac, where a
+ * process can stand in only one folder at a time. From there `..` is the folder's real parent and never a link, so each step is a plain rename. On the way
+ * the name is one that nobody can guess: a folder that is moved away meanwhile then takes nothing along and puts nothing in the place of another.
+ * Nothing is awaited, and whatever goes wrong, the thing itself stays whole. `place` tells where a folder of `way` lies.
+ */
+function moveAlong(way: readonly Folder[], ups: number, name: string, newName: string, place: (index: number) => string): void {
+  const own = `.nh-${randomBytes(6).toString("hex")}.tmp`;
+  const [source, target] = [way[0], way.at(-1)] as [Folder, Folder];
+  const inOne = (folder: Folder, from: string, to: string) => inFolder(folder.at, (at) => renameSync(`${at}/${from}`, `${at}/${to}`));
+  const step = (from: number, to: number) => {
+    const up = Math.min(from, to) < ups === from < to;
+    const [child, parent] = (up ? [way[from], way[to]] : [way[to], way[from]]) as [Folder, Folder];
+    const wanted = fstatSync(parent.descriptor, { bigint: true });
+    inFolder(child.at, (at) => {
+      const above = lstatSync(`${at}/..`, { bigint: true });
+      if (above.dev !== wanted.dev || above.ino !== wanted.ino) throw missing(name);
+      const [here, there] = [`${at}/${own}`, `${at}/../${own}`];
+      if (up) renameSync(here, there); else renameSync(there, here);
+    });
+  };
+  inOne(source, name, own);
+  let at = 0;
+  try {
+    while (at < way.length - 1) { step(at, at + 1); at++; }
+    if (look(target, newName)) throw new FileError("EEXIST", `${newName} exists already.`);
+    inOne(target, own, newName);
+  } catch (error) {
+    try {
+      while (at > 0) { step(at, at - 1); at--; }
+      if (look(source, name)) throw changedSince(name);
+      inOne(source, own, name);
+    } catch { throw new FileError("ENOTDIR", `${name} could not be moved, because its folders were changed meanwhile. It is whole, under the name ${[place(at), own].filter(Boolean).join("/")}.`); }
+    throw error;
+  }
 }
 
 /** The one way to the files of a workspace. Every step is opened from the opened folder above it, so a link that a command puts there meanwhile leads nowhere. */
@@ -337,7 +400,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       try {
         let next = enter(folder, step);
         if (!next && made && !look(folder, step)) {
-          try { mkdirSync(`${folder.at}/${step}`); made.push(steps.slice(0, index + 1).join("/")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+          try { inFolder(folder.at, (at) => mkdirSync(`${at}/${step}`)); made.push(steps.slice(0, index + 1).join("/")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
           next = enter(folder, step);
         }
         if (!next) throw look(folder, step) ? notThrough(path) : missing(path);
@@ -360,6 +423,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
   const changing = async <T>(paths: readonly string[], work: () => Promise<T>): Promise<T> => {
     const path = paths.at(-1) as string;
     paths.forEach(check);
+    if (!foldersHold) throw new FileError("EROFS", `${shown(path)} cannot be changed: this system has no way to make sure that a change stays inside its folder.`);
     if (options.writable === false) throw new FileError("EROFS", options.refusal ? `${shown(path)} cannot be changed: ${options.refusal}.` : `${shown(path)} is protected and cannot be changed.`);
     paths.forEach(permit);
     await options.before?.();
@@ -376,7 +440,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       if (!there) throw missing(path);
       mustBeFile(there, path);
       // Non-blocking, so a named pipe that took the file's place cannot hang the server.
-      const descriptor = openInside(folder.at, `${folder.at}/${name}`, flags | constants.O_NONBLOCK);
+      const descriptor = openIn(folder, name, flags | constants.O_NONBLOCK);
       if (descriptor === undefined) throw missing(path);
       try {
         const stat = fstatSync(descriptor);
@@ -428,11 +492,10 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       return await inFolderOf(path, async (folder, name) => {
         const mode = before ? before.mode & 0o777 : 0o644;
         const own = `.nh-${randomBytes(6).toString("hex")}.tmp`;
-        const temporary = `${folder.at}/${own}`;
         const isThere = (there: boolean) => options.temporary?.([...split(path).above, own].join("/"), there);
         isThere(true);
         let descriptor: number | undefined;
-        try { descriptor = openInside(folder.at, temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600); }
+        try { descriptor = openIn(folder, own, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600); }
         finally { if (descriptor === undefined) isThere(false); }
         if (descriptor === undefined) throw missing(path);
         try {
@@ -441,20 +504,20 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
           const now = look(folder, name);
           if (now) mustBeFile(now, path);
           if (base !== undefined && stampOf(now) !== stampOf(before)) throw changedSince(path);
-          renameSync(temporary, `${folder.at}/${name}`);
+          inFolder(folder.at, (at) => renameSync(`${at}/${own}`, `${at}/${name}`));
           isThere(false);
           return { created: !now, hash };
-        } catch (error) { try { unlinkSync(temporary); isThere(false); } catch { /* The first failure is the one to tell. */ } throw error; }
+        } catch (error) { try { unlinkIn(folder, own); isThere(false); } catch { /* The first failure is the one to tell. */ } throw error; }
       }, made);
     } catch (error) {
-      for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirSync(`${above.at}/${name}`)).catch(() => undefined);
+      for (const folder of made.toReversed()) await inFolderOf(folder, (above, name) => rmdirIn(above, name)).catch(() => undefined);
       throw error;
     }
   };
 
   return {
     stat: (path) => reading(path, async () => { const stat = await statOf(path); return stat && describe(stat); }),
-    list: (path) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => readdirSync(folder.at).filter((name) => !isTemporary(name)).sort().flatMap((name) => {
+    list: (path) => reading(path, () => within(reach(path === "" ? [] : path.split("/"), path), (folder) => namesIn(folder).map(String).filter((name) => !isTemporary(name)).sort().flatMap((name) => {
       const stat = look(folder, name);
       return stat ? [{ name, ...describe(stat) }] : [];
     }))),
@@ -483,7 +546,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
         const there = look(folder, name);
         if (!there) throw missing(path);
         check(path, there, Buffer.from(name));
-        if (!there.isDirectory()) { unlinkSync(`${folder.at}/${name}`); return; }
+        if (!there.isDirectory()) { unlinkIn(folder, name); return; }
         await permitAll(folder, name, path, undefined, check);
         const inner = enter(folder, name);
         if (!inner) throw missing(path);
@@ -493,7 +556,7 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
           if (!everything && names.some((below) => !isTemporary(below.toString()))) throw new FileError("ENOTEMPTY", `${path} is not empty.`);
           for (const below of names) await removeFound(inner, below, `${path}/${below.toString()}`, check);
         });
-        rmdirSync(`${folder.at}/${name}`);
+        rmdirIn(folder, name);
       });
     }),
     move: (from, to) => changing([from, to], async () => {
@@ -509,7 +572,16 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
           if (there.isDirectory()) await permitAll(source, name, from, to);
           // Asked again right before, because looking through a folder takes time.
           free();
-          renameSync(`${source.at}/${name}`, `${target.at}/${newName}`);
+          if (process.platform !== "darwin") { renameSync(`${source.at}/${name}`, `${target.at}/${newName}`); return; }
+          const [out, into] = [split(from).above, split(to).above];
+          let shared = 0;
+          while (shared < out.length && shared < into.length && out[shared] === into[shared]) shared++;
+          const places = [...Array.from({ length: out.length - shared + 1 }, (_, up) => out.slice(0, out.length - up)), ...into.slice(shared).map((_, down) => into.slice(0, shared + down + 1))];
+          const way: Folder[] = [];
+          try {
+            for (const steps of places) way.push(reach(steps, steps.join("/")));
+            moveAlong(way, out.length - shared, name, newName, (index) => (places[index] as string[]).join("/"));
+          } finally { for (const each of way) closeSync(each.descriptor); }
         });
       });
     }),
@@ -517,13 +589,33 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       if (path === "") throw unusable(path);
       if (target === "" || target.includes("\0") || Buffer.byteLength(target) > longestPath) throw new FileError("EINVAL", `${path} cannot lead there.`);
       permitNoFolder(path);
-      return inFolderOf(path, (folder, name) => symlinkSync(target, `${folder.at}/${name}`));
+      return inFolderOf(path, (folder, name) => inFolder(folder.at, (at) => symlinkSync(target, `${at}/${name}`)));
     }),
     readLink: (path) => reading(path, async () => {
       if (!(await statOf(path))) throw missing(path);
-      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? readlinkSync(`${folder.at}/${name}`) : undefined));
+      const target = path === "" ? undefined : await inFolderOf(path, (folder, name) => (look(folder, name)?.isSymbolicLink() ? seeing(folder, (at) => readlinkSync(`${at}/${name}`)) : undefined));
       if (target === undefined) throw new FileError("EINVAL", `${shown(path)} is not a link.`);
       return target;
+    }),
+    written: (path) => reading(path, async () => {
+      const steps = path === "" ? [] : path.split("/");
+      const found: string[] = [];
+      let folder: Folder | undefined = top();
+      try {
+        for (const step of steps) {
+          const there = numberOf(folder, step);
+          if (!there) break;
+          const names = namesIn(folder).map(String);
+          const name = names.includes(step) ? step : names.find((each) => numberOf(folder as Folder, each) === there);
+          if (name === undefined) throw missing(path);
+          found.push(name);
+          const next = enter(folder, step);
+          closeSync(folder.descriptor);
+          folder = next;
+          if (!folder) break;
+        }
+      } finally { if (folder) closeSync(folder.descriptor); }
+      return [...found, ...steps.slice(found.length)].join("/");
     }),
     setExecutable: (path, on) => changing([path], () => inFile(path, constants.O_RDONLY, (descriptor, { mode }) => fchmodSync(descriptor, runnable(mode & 0o777, on)))),
   };

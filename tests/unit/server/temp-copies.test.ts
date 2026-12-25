@@ -260,7 +260,7 @@ describe("copies in work", () => {
     const { ada, server, id, read, write, space } = all;
     write(id, "a.txt", "0\n");
     server.model.script = () => ({ text: "Nothing to do." });
-    const start = { name: "Tidy", enabled: true, when: { kind: "address", check: "secret", perHour: 60 }, does: { kind: "agent", workspaceId: id, ownCopy: true, mode: "accept-edits", limits: { turns: 5, minutes: 5 }, web: false, hosts: false }, prompt: "Look", model: null, ifStillGoing: "after", withLast: false, tellMe: "always", whenAsked: "refuse", tools: [] } as const;
+    const start = { name: "Tidy", enabled: true, when: { kind: "address", check: "secret", perHour: 60 }, does: { kind: "agent", workspaceId: id, ownCopy: true, mode: "accept-edits", limits: { turns: 5, minutes: 5 }, web: false, hosts: false }, prompt: "Look", model: null, ifStillGoing: "after", withLast: false, tellMe: "always", whenAsked: "refuse", tools: [] as string[] } as const;
     await expect(ada.call("starts.save", { start: { ...start, does: { ...start.does, ownCopy: false } } })).rejects.toThrow("only in a copy of its own");
     const { id: made } = await ada.call("starts.save", { start });
     const last = async () => (await ada.call("starts.history", { id: made }))[0];

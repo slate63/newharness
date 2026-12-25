@@ -204,6 +204,29 @@ describe("when things go wrong", () => {
     expect(h.ada.conversations.events(id).filter((e) => e.kind === "assistant")).toHaveLength(2);
     expect(texts(h.model.requests[1] as never)).toEqual(texts(h.model.requests[0] as never));
   });
+  it("keeps asking a busy model until it answers, and shows that it waits", async () => {
+    const busy = [{ status: 503, message: "queued" }, { status: 429, message: "Too many tokens per minute", retryAfter: 0 }];
+    const h = await createHarness((_r, i) => { const error = busy[i]; return error ? { error } : { text: "Here at last." }; });
+    const { id } = h.create();
+    const { finished } = await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    await expect.poll(() => h.model.requests.length === 1 && h.engine.view(h.ada, id).conversation.activity).toBe("queued");
+    await finished;
+    expect(h.model.requests).toHaveLength(3);
+    expect(texts(h.model.requests[2] as never)).toEqual(texts(h.model.requests[0] as never));
+    expect(h.ada.conversations.events(id).filter((e) => e.kind === "assistant")).toMatchObject([{ body: { text: "Here at last.", finish: "stop" } }]);
+  });
+  it("stops waiting for a busy model when told to, and does not wait when that cannot help", async () => {
+    const h = await createHarness(() => ({ error: { status: 429, message: "queued", retryAfter: 60 } }));
+    const { id } = h.create();
+    await h.engine.send(h.ada, id, { text: "go", attachments: [] });
+    await expect.poll(() => h.model.requests.length === 1 && h.engine.view(h.ada, id).conversation.activity).toBe("queued");
+    await h.engine.stop(id);
+    expect(h.reply(id)?.body.finish).toBe("stopped");
+    h.model.script = () => ({ error: { status: 429, message: "No credit left", code: "insufficient_quota" } });
+    await h.say(id, "again");
+    expect(h.reply(id)?.body).toMatchObject({ finish: "failed", problem: expect.stringContaining("No credit left") });
+    expect(h.model.requests).toHaveLength(2);
+  });
   it("stops mid-reply and mid-tool, leaving a history that can go on", async () => {
     let started = false;
     const slow = defineTool({ name: "slow", description: "", kinds: ["chat"], parameters: z.object({}), run: (_a, { signal }) => { started = true; return new Promise((_r, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))); } });
@@ -242,7 +265,7 @@ describe("when things go wrong", () => {
       // Whoever stops it may delete the conversation next, so nothing may still be at work.
       expect(h.engine.isRunning(id)).toBe(false);
       expect(await ended).toMatchObject({ code: "conflict", message: expect.stringMatching(/^Stopped/) });
-      h.model.script = () => ({ error: { status: 503, message: "gone" } });
+      h.model.script = () => ({ error: { status: 500, message: "gone" } });
       await expect(work()).rejects.toMatchObject({ code: "unavailable", message: expect.stringContaining("gone") });
     }
   });
@@ -481,7 +504,7 @@ describe("the window", () => {
       return { h, id };
     };
     it.each([
-      ["the backend goes away", { error: { status: 503, message: "gone" } }, /gone/],
+      ["the backend goes away", { error: { status: 500, message: "gone" } }, /gone/],
       ["the summary is empty", { text: "" }, /did not produce a summary/],
     ])("says what went wrong when %s", async (_what, answer, problem) => {
       const { h, id } = await refusedOnce(() => answer);

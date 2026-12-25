@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { ChatMessage, Fetch, ToolDefinition } from "../../packages/runtime/src/index.ts";
 
 export type FakeRequest = { messages: ChatMessage[]; tools?: ToolDefinition[]; max_tokens?: number; response_format?: unknown; chat_template_kwargs?: { enable_thinking: boolean }; reasoning_effort?: string; model: string };
-export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string }; delayMs?: number; /** What it says the request took, instead of an estimate. */ promptTokens?: number };
+export type FakeReply = { text?: string; reasoning?: string; calls?: { name: string; args: unknown }[]; finish?: string; dieAfter?: number; error?: { status: number; message: string; code?: string; /** In seconds. */ retryAfter?: number }; delayMs?: number; /** What it says the request took, instead of an estimate. */ promptTokens?: number };
 export type Script = (request: FakeRequest, index: number) => FakeReply;
 
 const perToken = 4;
@@ -82,7 +82,10 @@ export class FakeModel {
     if (JSON.stringify(last).includes("record the number 42")) reply = { calls: [{ name: "record_number", args: { value: 42 } }] };
     else if (utility) { this.utilityRequests.push(request); reply = { text: this.utility(request) }; }
     else { this.requests.push(structuredClone(request)); reply = this.script(request, this.requests.length - 1); }
-    if (reply.error) return Response.json({ error: { message: reply.error.message } }, { status: reply.error.status });
+    if (reply.error) {
+      const { status, message, code, retryAfter } = reply.error;
+      return Response.json({ error: { message, code } }, { status, headers: retryAfter === undefined ? {} : { "retry-after": String(retryAfter) } });
+    }
 
     const text = JSON.stringify(request.tools ?? []) + request.messages.map((m) => JSON.stringify(m)).join("\n");
     let common = 0;

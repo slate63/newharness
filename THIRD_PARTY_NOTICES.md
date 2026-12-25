@@ -127,7 +127,7 @@ Parts inside pdfjs-dist:
 
 ## Built-in shell
 
-What interprets commands on a machine whose kernel cannot confine programs. Versions and hashes are in `packages/engine/fetch-runtime.ts` and `packages/engine/wheels.json`. The licence texts of Deno, Pyodide, just-bash and isomorphic-git are in the image under `/usr/share/doc/newharness`, those of the Python packages inside their wheels under `/usr/local/lib/newharness/engine/wheels`.
+What interprets commands on a machine whose kernel cannot confine programs. Versions and hashes are in `apps/server/Dockerfile` and `packages/engine/wheels.json`. The licence texts of Deno, Pyodide, just-bash and isomorphic-git are in the image under `/usr/share/doc/newharness`, those of the Python packages inside their wheels under `/usr/local/lib/newharness/engine/wheels`.
 
 | Component | Licence |
 |---|---|

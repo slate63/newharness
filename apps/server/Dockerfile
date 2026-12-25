@@ -22,12 +22,23 @@ COPY . .
 RUN pnpm build && rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && pnpm install --frozen-lockfile --prod --filter "!@newharness/desktop" >/dev/null
 
-# What the built-in shell runs with. Fetched anew only when one of these two files changes.
+# What the built-in shell runs with. Every download has its hash here or in wheels.json, and the build stops when one differs.
+FROM scratch AS deno-amd64
+ADD --checksum=sha256:8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63 https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip /deno.zip
+FROM scratch AS deno-arm64
+ADD --checksum=sha256:1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip /deno.zip
+FROM deno-$TARGETARCH AS deno
+
 FROM node AS engine
-RUN apt-get update && apt-get install -y --no-install-recommends bzip2 ca-certificates unzip
+RUN apt-get update && apt-get install -y --no-install-recommends bzip2 ca-certificates curl jq unzip
 WORKDIR /src
-COPY packages/engine/fetch-runtime.ts packages/engine/wheels.json ./
-RUN node fetch-runtime.ts /made && chmod -R a+rX /made
+COPY --from=deno /deno.zip ./
+ADD --checksum=sha256:ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37 https://github.com/pyodide/pyodide/releases/download/314.0.8/pyodide-core-314.0.8.tar.bz2 pyodide.tar.bz2
+RUN mkdir -p /made/bin /made/engine/wheels && unzip -q deno.zip -d /made/bin && tar -xjf pyodide.tar.bz2 --no-same-owner -C /made/engine
+COPY packages/engine/wheels.json /made/engine/
+RUN cd /made/engine/wheels && jq -r '.[].url' ../wheels.json > /src/urls && jq -r '.[] | .sha256 + "  " + (.url | split("/") | last)' ../wheels.json > /src/hashes \
+  && xargs curl --fail --silent --show-error --location --proto =https --retry 3 --retry-all-errors --remote-name-all < /src/urls \
+  && sha256sum --check --strict --quiet /src/hashes && chmod -R a+rX /made
 
 # Small programs of our own; each says at its top what it is for.
 FROM ubuntu:26.04 AS helpers

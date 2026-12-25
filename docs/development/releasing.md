@@ -76,4 +76,4 @@ Dependabot looks each Monday for new versions of the npm packages, the base imag
 
 The actions in the workflows are named by the id of a commit and not by a version, so that nobody can put other code behind a name. Keep it that way when you add one.
 
-What Dependabot does not see has to be looked at by hand: Deno, Pyodide and the Python packages of the built-in shell, in `packages/engine/fetch-runtime.ts` and `packages/engine/wheels.json`, and the two Python packages that the Dockerfile names with a version.
+What Dependabot does not see has to be looked at by hand: Deno, Pyodide and the Python packages of the built-in shell, in `apps/server/Dockerfile` and `packages/engine/wheels.json`, and the two Python packages that the Dockerfile names with a version.

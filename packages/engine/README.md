@@ -7,7 +7,7 @@ Interprets commands where the kernel cannot confine programs, so that no program
 - `src/main.ts` is the program. The core starts it with a role: shell, Python, git, or a check of itself.
 - `src/shell.ts` interprets the shell language with just-bash, `src/python.ts` runs Python with Pyodide, `src/git.ts` is git.
 - `src/wire.ts` is its only way out: messages on its input and output.
-- `fetch-runtime.ts` and `wheels.json` name what is fetched for the image, each with a hash.
+- `wheels.json` names the Python packages for the image, each with its hash. Deno and Pyodide stand in `apps/server/Dockerfile`.
 
 `pnpm build` bundles it. Nobody imports this package.
 

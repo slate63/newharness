@@ -604,7 +604,7 @@ Each command gets a process of its own that has no permission to open files, to 
 
 A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
 
-A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files. For now this can be chosen only by a program that is signed in as that person, not on a page. Chats never use a runner.
+A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files, and so do the person's terminals. For now this can be chosen only by a program that is signed in as that person, not on a page. Chats never use a runner.
 
 It is started with `NH_ROLE=runner` and a join text, which works once. **Settings**, **Computers**, **Add a runner** shows the whole command:
 
@@ -633,6 +633,7 @@ Then add `--security-opt apparmor=newharness` after `docker run -d` in the comma
 - **Its key** is made when it is added and stays in the volume, in `/data/runner/identity.json`. Whoever has this file can pass for the runner. The server proves its own key as well, and the runner sends nothing to a server with another one. All that the two say to each other is encrypted, also over plain HTTP.
 - **What it reaches.** Its own network helper is its only way out. That opens the server's address for this connection alone, and for a command the hosts it was allowed. It refuses private addresses whatever the server says, unless they are in `NH_RUNNER_PRIVATE`.
 - **Without a working sandbox** it does not connect. The log then says `This computer cannot confine commands:` and the reason.
+- **Ports of programs.** When a person previews a program that runs there, the server asks the runner for one port of that one program. The runner reaches it only inside the sandbox of the program, never on itself or in its network.
 - **No command runs twice.** The runner writes each call down before it begins. If it is stopped in the middle, it says afterwards that the result is unknown.
 - **What lies there.** For each workspace a copy of its files and what its commands made, such as `node_modules`, and for each conversation its attachments, its skills, its saved long output and its `/tmp`. A copy is deleted when its workspace or account is deleted, when another place is chosen for the commands, when the runner is no longer open to everyone (all but those of its owner), and when the runner is removed. If the runner is away then, it is told as soon as it is back, before anything else. A runner that was removed while it was away keeps its copies: delete its volume.
 - **What it can change on the server.** Only files of the workspace that a command ran for, and only those that nobody changed on the server meanwhile. It cannot change protected files, such as `.git/hooks`, `.envrc` or `.npmrc`. The connections of its commands stand in the connection log with `on` and its name.

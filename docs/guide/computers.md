@@ -39,7 +39,7 @@ Whoever runs that computer can read the files that commands use. Mount only fold
 
 ## What happens when commands run there
 
-A runner is chosen for a workspace. The commands of every agent in it then run on that computer. Chats never use one.
+A runner is chosen for a workspace. The commands of every agent in it then run on that computer, and so do your terminals. Chats never use one.
 
 - **The files stay on the server.** Before each command the runner gets a copy of the workspace as it is now, and afterwards what the command changed is brought back. Only what differs is sent.
 - **What git ignores stays there.** `node_modules` and the like are made on the runner and are there for the next command. They are not on the server.
@@ -47,6 +47,7 @@ A runner is chosen for a workspace. The commands of every agent in it then run o
 - **Protected files are not brought back**, such as `.envrc` and `.npmrc`. The agent is told that too.
 - **Git's own settings and hooks are not part of the copy**, so `.git/config` and `.git/hooks` go neither way. Commits and branches do. A `git remote add` there changes nothing on the server, and the agent is not told.
 - **`/tmp` is not the same.** What a command writes there stays on the runner, where the agent's file tools do not see it. Files that MCP servers handed over and those of plugins are not there either.
+- **[Terminals](terminals.md#on-a-runner) and [previews of programs](previews.md#a-program-on-a-port)** of that workspace run there too.
 - **Up to 2 GB or 200,000 files.** A larger workspace cannot run commands on a runner. A single file over 512 MB is not brought back.
 - **When the connection breaks** while a command runs, the agent is told that nobody knows how it ended. Once the runner is back, what the command changed is taken before the next one begins.
 - **When the runner is not connected**, commands do not run, and nothing moves to the server by itself.

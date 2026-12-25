@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { contentsIn, differences, isSameEntry, missingOf, Snapshots, type TreeEntry } from "@newharness/core/snapshots";
 import { FileError, openFiles, type WorkspaceFiles } from "@newharness/core/workspace/files";
+import { broughtSince, type ProtectedGuard, protectedNow } from "@newharness/core/workspace/protected";
 import { copyTooLarge, folderHash, type HolderCall, type HolderResult, largestContent, readContents, writeContent } from "@newharness/protocol/holder";
 import { type CommandPlace, keyOf, Problem } from "./commands.ts";
 
@@ -36,6 +37,8 @@ type Copy = {
   result?: { state: string; entries: Changed[]; known: Set<string> } | undefined;
   /** Parts that were sent, until the server says that it has them. */
   sent: Map<number, Pending>;
+  /** What the server brought of protected files, for each thing there that may not make any. */
+  guards: Set<Map<string, string>>;
   given?: { root: string; contents: Set<string> } | undefined;
 };
 
@@ -69,7 +72,7 @@ export class Mirrors {
       const folder = join(this.#folder, key);
       mkdirSync(join(folder, "workspace"), { recursive: true, mode: 0o700 });
       const agreed = readFrom<Agreed>(join(folder, "agreed.json"));
-      this.#copies.set(key, (copy = { key, folder, store: new Snapshots(join(folder, "snapshots")), agreed: agreed ?? { except: [] }, inTurn: Promise.resolve(), whole: new Set(), cleanedAt: 0, sent: new Map() }));
+      this.#copies.set(key, (copy = { key, folder, store: new Snapshots(join(folder, "snapshots")), agreed: agreed ?? { except: [] }, inTurn: Promise.resolve(), whole: new Set(), cleanedAt: 0, sent: new Map(), guards: new Set() }));
     }
     return copy;
   }
@@ -96,6 +99,13 @@ export class Mirrors {
     ];
   }
 
+  /** Remembers from now on which protected files the server brings, until `end`. */
+  guard(of: MirrorOf): ProtectedGuard {
+    const copy = this.#copy(of), remembered = new Map<string, string>();
+    copy.guards.add(remembered);
+    return { remembered, settled: async () => { await copy.inTurn; }, keep: async () => {}, end: () => { copy.guards.delete(remembered); } };
+  }
+
   async offer(of: MirrorOf, { place, root }: { place: Place; root: string }): Promise<HolderResult<"mirror.offer">> {
     if (place === "bundle") throw new Problem("unknown", "This version does not keep programs of MCP servers.");
     const copy = this.#copy(of);
@@ -104,10 +114,11 @@ export class Mirrors {
   async #offerWorkspace(copy: Copy, root: string): Promise<HolderResult<"mirror.offer">> {
     const { missing, more } = await missingOf(copy.store, root, mostMissing, copy.whole);
     if (missing.length) return { missing, more };
-    const files = openFiles(join(copy.folder, "workspace"), { caller: "git" });
+    const host = join(copy.folder, "workspace"), files = openFiles(host, { caller: "git" });
     const now = await this.#take(copy);
     const agreed = await this.#agreement(copy, now);
     const except: Agreed["except"] = [];
+    const before = copy.guards.size ? await protectedNow(host) : undefined;
     // Said before the first file is written, so that a new start does not take what was written for the work of a command.
     this.#save(copy, { ...copy.agreed, applying: root });
     await bring(files, copy.store, await differences(copy.store, now, root), {
@@ -115,6 +126,7 @@ export class Mirrors {
       changedMeanwhile: (path, found) => { except.push([path, agreed(path, found) ?? null]); },
     });
     this.#save(copy, { root, offered: root, except });
+    if (before) for (const [path, content] of await broughtSince(host, before, (each) => except.some(([own]) => own === each))) for (const guard of copy.guards) guard.set(path, content);
     copy.result = undefined;
     await this.#clean(copy);
     return { missing: [], more: false };

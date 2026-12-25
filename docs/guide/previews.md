@@ -39,6 +39,8 @@ A development server that the assistant runs in the background, or that you star
 - WebSockets work, so a page can be loaded anew by the development server itself.
 - To another port of the same program lead addresses that begin with `/~` and its number, such as `/~8080/api`.
 
+It makes no difference whether the program runs on the server or on [another computer](computers.md) that you chose for the workspace. When that computer is away, its programs cannot be shown.
+
 What does not work:
 
 - A redirect to another host or port. The preview says so.

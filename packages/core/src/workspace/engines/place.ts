@@ -28,6 +28,12 @@ export function mayMove(s: Services, caller: Caller, workspaceId: string, device
   needQuiet(s, space, workspaceId);
   return true;
 }
+/** Before it: terminals there in which nothing runs stand in nobody's way, and what was written in them last comes back first. */
+export async function endTerminalsThere(s: Services, space: UserSpace, workspaceId: string): Promise<void> {
+  await copiesOf(s).endTerminals(workspaceId);
+  // That takes a moment, and something can have been started meanwhile.
+  needQuiet(s, space, workspaceId);
+}
 /** After another place was chosen: the copy at the old one goes, at once or when that computer is back. */
 export function leftPlace(s: Services, space: UserSpace, workspaceId: string, deviceId: string | null): void {
   if (deviceId === null) return;
@@ -43,6 +49,7 @@ export async function clearCopy(s: Services, caller: Caller, workspaceId: string
   const deviceId = s.workspaceManager.commandsOn(space, workspaceId);
   if (deviceId === null) return;
   needQuiet(s, space, workspaceId);
+  await endTerminalsThere(s, space, workspaceId);
   copiesOf(s).forget(space, workspaceId);
   await devicesOf(s).clearCopies(deviceId, workspaceId, "all");
 }

@@ -2,6 +2,7 @@
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { arch, type } from "node:os";
 import { join } from "node:path";
+import { Doors, programsReady } from "@newharness/core/workspace/door";
 import { sandboxSource } from "@newharness/core/workspace/engines/sandbox";
 import { connectControl, createDialer, meetHelper } from "@newharness/nethelper";
 import { type JoinText, readJoinText } from "@newharness/protocol/holder";
@@ -40,7 +41,7 @@ const control = await connectControl(join(config.runDir, "control.sock"), (entry
 });
 const holder = new Holder({
   wire: () => meetHelper(join(config.runDir, "holder.sock")), kind: "runner", identity, server, folders: () => [], dataDir, log,
-  engine: sandboxSource(() => sandbox), abilities: ["commands"], platform: `${type()} ${arch()}`, appVersion: config.version,
+  engine: sandboxSource(() => sandbox), abilities: ["commands"], doors: programsReady ? new Doors(join(config.runDir, "doors")) : undefined, platform: `${type()} ${arch()}`, appVersion: config.version,
   wayOut: wayOutOf({ folder: join(config.runDir, "egress"), dial: createDialer(join(config.runDir, "egress.sock")), control, refused: (entry) => reported.holder?.logConnection(entry) }),
   joining: joinText && {
     code: joinText.code, name: config.name,

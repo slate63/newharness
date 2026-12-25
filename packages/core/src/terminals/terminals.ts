@@ -208,7 +208,7 @@ export class Terminals {
       const before = async (signal: AbortSignal) => { await manager.still(workspaceId, signal); manager.rootFor(space, workspaceId); };
       return openLines({ engine, folder: "/workspace", before, log: this.#s.config.log });
     }
-    if (!engine.openTerminal) throw new UserError("unavailable", "The commands of this workspace run on another computer. There is no terminal for that yet.");
+    if (!engine.openTerminal) throw new UserError("unavailable", "Commands cannot run on this server, so there is no terminal.");
     // Nothing starts between the files of two branches.
     await manager.still(workspaceId);
     return engine.openTerminal(id, cols, rows);

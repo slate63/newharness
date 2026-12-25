@@ -5,6 +5,13 @@ import type { Duplex } from "node:stream";
 import { newId } from "../storage/ids.ts";
 import { isOpenable } from "./ports.ts";
 
+/**
+ * Whether programs that run in the sandbox can be reached at all, here and on every runner. `tests/browser-proofs/preview.spec.ts` shows in real browsers
+ * that a hostile program reaches neither the person's account nor anything else through its preview. Should one ever get out, this is the switch: without
+ * it no command and no terminal has a door.
+ */
+export const programsReady: boolean = true;
+
 /** Of one door at a time, whatever they are for. A command can call the socket without our program, so these are the core's own. */
 const mostOpen = 80;
 const mostIdle = 8;

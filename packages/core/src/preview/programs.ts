@@ -15,11 +15,6 @@ const lookAgainAfter = 2000;
 const linesShown = 20;
 const mostShown = 4000;
 
-/**
- * Whether a server offers this at all. `tests/browser-proofs/preview.spec.ts` shows in real browsers that a hostile program reaches neither the person's
- * account nor anything else through its preview. Should one ever get out, this is the switch: without it no command and no terminal has a door.
- */
-export const programsReady: boolean = true;
 export const noPrograms = "Programs cannot be previewed on this server.";
 export const stopped = "The program has stopped.";
 export const nothingAnswers = (port: number): string => `Nothing answers on port ${port} yet.`;

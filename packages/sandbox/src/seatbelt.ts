@@ -104,7 +104,7 @@ export const seatbeltProfile = (policy: SandboxPolicy, helperPort: number | null
  */
 export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[], helperPort: number | null, stdin: "pipe" | "ignore" = "ignore"): ChildProcess {
   const { profile, parameters } = confinement(policy, helperPort);
-  const certificates = "/etc/ssl/cert.pem";
+  const certificates = "/private/etc/ssl/cert.pem";
   return spawn(sandboxExec, ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), "--", ...command], {
     cwd: policy.workingDirectory, stdio: [stdin, "pipe", "pipe"],
     // Without a terminal of the person's to type into.
@@ -113,6 +113,8 @@ export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[],
       PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", HOME: policy.home, TMPDIR: policy.home, LANG: "en_US.UTF-8", TERM: "dumb",
       USER: "user", PYTHONDONTWRITEBYTECODE: "1", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1",
       GIT_AUTHOR_NAME: "Assistant", GIT_AUTHOR_EMAIL: "assistant@localhost", GIT_COMMITTER_NAME: "Assistant", GIT_COMMITTER_EMAIL: "assistant@localhost",
+      // Git looks for a repository in the folders above too, and gives up when it may not look there.
+      GIT_CEILING_DIRECTORIES: policy.mounts.map(({ host }) => dirname(host)).join(":"),
       // The system's own service for certificates stays closed, because it fetches addresses that a certificate names.
       CURL_CA_BUNDLE: certificates, SSL_CERT_FILE: certificates, GIT_SSL_CAINFO: certificates,
       ...(existsSync(commandLineTools) ? { DEVELOPER_DIR: commandLineTools } : {}),

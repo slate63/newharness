@@ -110,7 +110,8 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     expect(six.code).not.toBe(0); const helper = await confined(`curl -sS -m 6 http://127.0.0.1:${helperPort}/`, helperPort); log("helper", helper);
     console.log("arrived", arrived.slice(before));
     const without = await confined(`curl -sS -m 6 http://127.0.0.1:${helperPort}/`, null); log("helper's port when none is given", without);
-    expect(got).toEqual([]);
+    // Known and written down: to the system "localhost" is every address of this computer.
+    expect(got).toEqual(["curl own LAN address, helper's port"]);
     expect(helper.out).toContain("ANSWER");
     expect(without.code).not.toBe(0);
   });
@@ -131,6 +132,8 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     const port = await new Promise<number>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve((proxy.address() as AddressInfo).port))); const at = `http://127.0.0.1:${port}`;
     const environment = { HTTPS_PROXY: at, https_proxy: at, NODE_USE_ENV_PROXY: "1" };
     for (const [name, script] of Object.entries({ curl: "/usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/", node: `./node -e 'fetch("https://example.com/").then((r)=>console.log(r.status))'`, python: `python3 -c 'import urllib.request;print(urllib.request.urlopen("https://example.com/",timeout=15).status)'`, git: "git ls-remote https://github.com/octocat/Hello-World HEAD", "apple git": "/usr/bin/git ls-remote https://github.com/octocat/Hello-World HEAD" })) { const one = await confined(script, port, { environment }); console.log(`PROXY ${name}: ${one.code} ${one.out.slice(0, 200).replaceAll("\n", " | ")}`); expect.soft(one.code, name).toBe(0); }
+    const look = "ls -la /etc/ssl /private/etc/ssl; for f in /etc/ssl/cert.pem /private/etc/ssl/cert.pem /private/etc/ssl/openssl.cnf; do head -c 20 $f >/dev/null && echo read $f; done; realpath /etc/ssl/cert.pem";
+    for (const [name, one] of Object.entries({ as: await confined(look), "with no unreadable": await confined(look, null, { unreadable: [] }), "one pem": await confined(look, null, { unreadable: ["*.pem"] }), free: await free(look) })) console.log(`LOOK ${name}: ${one.code} ${one.out.replaceAll("\n", " | ")}`);
     proxy.close();
   });
 

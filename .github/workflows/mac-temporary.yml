@@ -1,0 +1,18 @@
+name: TEMPORARY confinement on macOS
+on: { pull_request: }
+permissions: { contents: read }
+jobs:
+  mac:
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, xcode-27, macos-26-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 12.30.1 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - run: sw_vers; uname -a; xcode-select -p; ls -la /Library/Developer /usr/bin/python3; which -a git python3 node; csrutil status
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/sandbox/src/seatbelt.test.ts --reporter=verbose

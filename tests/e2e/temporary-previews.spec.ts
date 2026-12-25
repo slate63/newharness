@@ -6,7 +6,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   const shot = async (name: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `test-results/pictures/preview-${name}-${width}-${colorScheme}.png` }); };
   await page.setViewportSize({ width, height: 900 });
   await page.emulateMedia({ colorScheme });
-  const files: [string, string][] = [["site/index.html", page1("a")], ["site/second.html", "<!doctype html><h1>Second</h1>"], ["site/look.css", "h1 { color: rgb(10, 90, 200) }"], ["site/app.js", 'document.getElementById("p").textContent = "with script"; console.error("The price is missing"); setTimeout(() => { for (let i = 0; i < 500; i++) parent.postMessage({ nh: "preview", path: "/flood" + i, entries: [{ level: "warning", text: "flood " + i }] }, "*"); null.x; }, 1500);']];
+  const files: [string, string][] = [["site/index.html", page1("a")], ["site/second.html", "<!doctype html><h1>Second</h1>"], ["site/look.css", "h1 { color: rgb(10, 90, 200) }"], ["site/app.js", 'document.getElementById("p").textContent = "with script"; console.error("The price is missing"); setTimeout(() => { for (let i = 0; i < 500; i++) parent.postMessage({ nh: "preview", path: "/flood" + i, entries: [{ level: "warning", text: "flood " + i }] }, "*"); }, 1500);']];
   let next = 0;
   script(() => { const file = files[next++]; return file ? { calls: [{ name: "write", args: { path: file[0], content: file[1] } }] } : { text: "The page is written." }; });
   await page.goto(`http://localhost:${server.port}/#/agent`);

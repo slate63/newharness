@@ -118,6 +118,8 @@ describe("a command whose computer is away", () => {
     const params = { id, requestId: (await waiting())?.id ?? "", answer: { kind: "device" as const, here: true } };
     const { key } = await ada.confirmed("apiKeys.create", { name: "k", access: "change" });
     expect((await ada.http("POST", "/api/v1/conversations.answer", JSON.stringify({ params }), { authorization: `Bearer ${key}`, cookie: "" })).status).toBe(403);
+    // That is the answer to a question of the computer, and this card is none.
+    await expect(ada.call("conversations.answer", { ...params, answer: { kind: "device", allow: true } })).rejects.toMatchObject({ code: "invalid" });
     expect({ on: chosen(), ran: h.ran }).toEqual({ on: device.id, ran: [] });
     await ada.call("conversations.answer", params);
     expect(await done).toEqual([]);

@@ -42,7 +42,7 @@ function Place({ runsOn, onChoose, isNew = false, replaced = false }: { runsOn: 
   if (isNew ? !noPrograms : isHere && !leads && list.length === 0) return null;
   const none = known !== null && list.length === 0;
   const name = isHere ? words.server : (list.find((each) => each.id === runsOn)?.name ?? words.gone);
-  const picker = leads ? { children: lead.chooseComputer } : { look: "quiet" as const, className: "picker", "aria-label": `${words.title}: ${name}`, children: <><Icon name="server" size={16} /><span className="picker-text">{name}</span></> };
+  const picker = leads ? { children: lead.chooseComputer } : { className: "picker", "aria-label": `${words.title}: ${name}`, children: <><Icon name="server" size={16} /><span className="picker-text">{name}</span><Icon name="chevronDown" size={12} /></> };
   // The menu keeps its place among these, so that the focus is still on its button once something was chosen.
   return (
     <section className="runs-on" aria-label={words.title}>

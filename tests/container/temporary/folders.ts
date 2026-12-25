@@ -8,7 +8,7 @@ let ada = await startServer(); const { command } = await ada.confirmed("devices.
 const mounts = `-e NH_USER="$(id -u):$(id -g)" -v ${top}/project:/folders/project -v ${top}/papers:/folders/papers -v ${top}/only:/folders/only:ro -v ${top}/file.txt:/folders/file.txt -v newharness-runner:/folders/itself`;
 const withFolders = (text: string) => withProfile(text).replace("docker run -d", `docker run -d ${mounts}`);
 const started = inNewFolder(withFolders(command)); say(started.ok, "the command with folders starts", started.output);
-const desk = await isOnline(ada); note("log", logs("newharness-runner").split("\n").filter((l) => /older|older/i.test(l) || /older|folder/i.test(l)));
+const desk = await isOnline(ada); note("log", logs("newharness-runner").split("\n").filter((l) => /folder/i.test(l)));
 const held = async (c: TestClient) => (await c.call("workspaces.list", {}) as any[]).filter((w) => w.kind === "held");
 const list = await until("the folders", async () => { const l = await held(ada); return l.length ? l : undefined; }, 20_000, () => logs("newharness-runner"));
 say(list.map((w) => `${w.name} ${w.held.mode} ${w.held.state}`).sort().join() === "only plan online,papers auto-run online,project auto-run online", "two folders and one only for reading, no file, and not the runner's own data", list);
@@ -43,7 +43,7 @@ say(disk("project/.vscode/settings.json") === "own\n" && disk("project/.envrc.se
 await send(ada, c, "run", { command: "sleep 3; echo again > .envrc; echo ended", background: true }); r = keep(await result(ada, c));
 await until("the one in the background has ended and was set aside", () => disk("project/.envrc.set-aside-2") === "again\n" && !sh(`test -e ${top}/project/.envrc`).ok, 30_000, () => sh(`ls -A ${top}/project`).out); say(true, "the same for a command in the background");
 await send(ada, c, "read", { path: ".env" }); const card = await until("a card for the file with secrets", async () => (await view(ada, c)).pending.find((p: any) => p.kind === "device"), 20_000, () => view(ada, c)); keep(card); say(card.asking?.answerable === true, "a file with secrets is asked about in the browser", card);
-await ada.call("conversations.answer", { id: c, requestId: card.id, answer: { kind: "permission", allow: false } } as any); r = keep(await result(ada, c)); say(!r.ok && !r.text.includes("pear"), "and not read after a no", r);
+await ada.call("conversations.answer", { id: c, requestId: card.id, answer: { kind: "device", allow: false } } as any); r = keep(await result(ada, c)); say(!r.ok && !r.text.includes("pear"), "and not read after a no", r);
 
 // Only for reading, and Ask.
 const p = await talk(of("only").id); r = await does("write", { path: "n.txt", content: "n" }, p); say(!r.ok && sh(`ls -A ${top}/only`).out === "o.txt", "a folder only for reading is not changed", r);

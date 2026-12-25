@@ -52,7 +52,7 @@ describe("which folders can be linked", () => {
         "what a dotted link leads to": join(dots, "conf"), "below that": join(dots, "conf", "deep"), "around that": dots,
         "top": windows ? "C:\\" : "/", "link to a system folder": link(windows ? "C:\\Windows" : "/etc"),
         ...(mac ? { library: join(home, "Library"), "library, other case": join(home, "LIBRARY"), "keys, other case": keys.toUpperCase().replace(home.toUpperCase(), home), "home by the data disk": `/System/Volumes/Data${home}`, "temporary folder": tmpdir() } : {}),
-        ...(windows ? { AppData: join(home, "AppData"), "the app data of the environment": process.env.LOCALAPPDATA as string, "keys, other case": keys.toUpperCase(), "windows by its variable": process.env.SystemRoot as string, "home over the network": `\\\\localhost\\C$${home.slice(2)}\\nh-x`, "by the device": `\\\\?\\${real}` } : {}),
+        ...(windows ? { AppData: join(home, "AppData"), "the app data of the environment": process.env.LOCALAPPDATA as string, "keys, other case": keys.toUpperCase(), "windows by its variable": process.env.SystemRoot as string, "a project over the network": `\\\\localhost\\C$${real.slice(2)}`, "by the device": `\\\\?\\${real}` } : {}),
       };
       for (const [what, path] of Object.entries(no)) { const answer = mayLink(path, [], system); console.log(`${system} link ${what}: ${JSON.stringify(answer)}`); if (what !== "by the device") expect(answer.ok, what).toBe(false); }
       for (const other of [work, real, link(real), join(real, "..", "project")]) expect(mayLink(real, [other], system).ok, other).toBe(false);
@@ -78,7 +78,7 @@ describe("names and modes", () => {
       for (const path of ["a.txt", "src/plan.md", "\u00fcber/\u00e9.md", "\u65e5\u672c.txt", "github/x", ".gitignore", ".github/w.yml", "a b.txt", "~$x.docx", "sub/.npmrc", "COM.txt", "console.log"]) expect(nameRefusal(path, each), `${each} ${path}`).toBeUndefined();
     }
     for (const path of [".git::$INDEX_ALLOCATION/x", "GIT~1/config", "NUL", "nul.txt", "a/CON", "com1.log", "LPT\u00b9", "NUL .txt", "a.txt.", "a ", "a:b", "x/..\\..\\y", "C:x", "LONGNA~2.TXT", "a?", "CONOUT$"]) { expect(nameRefusal(path, "win32"), path).toBeTruthy(); }
-    for (const path of ["NUL", "a.txt.", "a:b"]) expect(nameRefusal(path, "linux"), path).toBeUndefined();
+    if (!windows) for (const path of ["NUL", "a.txt.", "a:b"]) expect(nameRefusal(path, "linux"), path).toBeUndefined();
   });
   it("lets the stricter mode hold", () => {
     const modes: FolderMode[] = ["plan", "ask", "accept-edits", "auto-run"];

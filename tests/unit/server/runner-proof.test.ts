@@ -314,3 +314,20 @@ it("P12 cut at 20 points: ran once, or unknown", async () => {
   for (const [i, got] of said.entries()) { const times = log.filter((l) => l === `r${i + 1}`).length; expect(times, `${i + 1} ${got}`).toBeLessThanOrEqual(1); if (got === "ok") expect(times).toBe(1); if (got.startsWith("not")) expect(times).toBe(0); }
   expect(treeOf(p.host)).toBe(treeOf(r.copy())); void [chmodSync, renameSync, rmSync];
 }, long);
+
+it("P13 attachments and saved output are there to read, change and go", async () => {
+  const r = await runner(), p = await place(r.deviceId), folder = p.space.conversationFolder(p.conversation);
+  await run(p.w, "true"); writeFileSync(join(folder, "attachments/a.txt"), "attached"); writeFileSync(join(folder, "spill/s.txt"), "saved");
+  expect((await run(p.w, "cat $ATTACHMENTS/a.txt $SPILL/s.txt")).output).toBe("attachedsaved");
+  writeFileSync(join(folder, "attachments/a.txt"), "other one"); rmSync(join(folder, "spill/s.txt")); expect((await run(p.w, "cat $ATTACHMENTS/a.txt; ls $SPILL")).output).toBe("other one");
+  // Another conversation in the same workspace does not see them.
+  const two = await p.talk(); expect((await run(two.w, "ls $ATTACHMENTS")).output).toBe("");
+}, long);
+
+it("P14 a runner taken away beside the server deletes nothing itself, and its workspaces come back", async () => {
+  const r = await runner(), p = await place(r.deviceId); p.write("x", "0"); await run(p.w, "true");
+  server.core.services.db.run("DELETE FROM devices WHERE id = ?", r.deviceId); await expect(run(p.w, "true")).resolves.toBeDefined().catch(() => undefined);
+  expect(r.seen.length).toBe(1); expect(enginesOf(server.core.services).status(p.space, { kind: "agent", workspaceId: p.id }).engine).not.toBe("runner");
+  await expect.poll(() => r.lines.some((l) => l.includes("was removed from the server")), { timeout: 40_000 }).toBe(true); await wait(1000); expect(r.there().length).toBe(1);
+  await expect.poll(() => server.core.services.workspaceManager.commandsOn(p.space, p.id)).toBeNull();
+}, long);

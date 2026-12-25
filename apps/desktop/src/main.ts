@@ -23,6 +23,10 @@ function begin(inbox: Inbox): void {
   // Otherwise a page that uses WebRTC makes the engine join a group on the local network, in order to give out names in place of addresses.
   // The window lets WebRTC find no address at all, so there is nothing to hide.
   app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns");
+  // Whoever looks for Bluetooth devices or serial ports makes the engine wait for the system's Bluetooth, and on a Mac the whole app can stand still over it,
+  // before it is asked anything. No page here uses a device, so the ways to them are not there. What stands at this switch already stays.
+  const without = app.commandLine.getSwitchValue("disable-blink-features");
+  app.commandLine.appendSwitch("disable-blink-features", [...(without ? [without] : []), "WebBluetooth", "Serial", "WebHID", "WebUSB"].join(","));
   app.on("window-all-closed", () => app.quit());
   void app.whenReady().then(() => start(storage, origins, inbox));
 }

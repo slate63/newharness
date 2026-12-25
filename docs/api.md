@@ -145,6 +145,8 @@ curl http://localhost:8080/api/v1/conversations.open \
   -H "Authorization: Bearer $NEWHARNESS_KEY" -d '{"params": {"id": "<id>"}}'
 ```
 
+With `"spoken": true` beside the text, the answer is asked for in one to three short sentences and without reasoning, for a program that reads it aloud. This works only in a chat, and counts for that one message.
+
 There are no live events over HTTP. An incognito conversation made this way stays in memory until you delete it with `conversations.delete` or the server restarts.
 
 ## What a key can never do

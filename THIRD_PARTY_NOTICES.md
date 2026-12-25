@@ -155,6 +155,7 @@ What interprets commands on a machine whose kernel cannot confine programs. Vers
 | File | Based on | Licence |
 |---|---|---|
 | `apps/server/security/seccomp.json` | Docker's default seccomp profile (moby) | Apache-2.0 |
+| `packages/protocol/src/key-words.ts` | The English word list of [BIP 39](https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki) by Marek Palatinus, Pavol Rusnak, Aaron Voisine and Sean Bowe; the licence was read there on 2026-12-25 | MIT |
 
 ## In the test image `engine-proof`
 

@@ -13,6 +13,7 @@ import { isRightToLeft } from "../ui/direction.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
 import { FilePanel } from "./file-panel.tsx";
 import { ItemPanel } from "./item-panel.tsx";
+import { PreviewPanel } from "./preview-panel.tsx";
 import { clampPanel, largestPanel, resizeByKey, smallestPanel } from "./size.ts";
 
 const words = strings.panel;
@@ -24,6 +25,7 @@ const panels: Record<PanelKind, (props: { conversationId: string }) => ReactNode
   files: FilesPanel,
   workspace: FilePanel,
   pull: PullPanel,
+  preview: PreviewPanel,
   review: ReviewPanel,
 };
 

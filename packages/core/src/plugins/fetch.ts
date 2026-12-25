@@ -34,8 +34,9 @@ export function placeAt(s: Pick<Services, "settings" | "spaces">, address: strin
   if (!found) throw new UserError("invalid", addTheFile);
   return { kind: "repository", ...found };
 }
+/** `HEAD` in an address stands for the first branch, which not every host knows by that name. */
 export async function commitAt(s: Services, space: UserSpace, { repository, ref }: Extract<Place, { kind: "repository" }>, signal: AbortSignal): Promise<string> {
-  return (await asked(gitHosts(s).commitOf(space, repository, ref, { purpose, signal }))).commit;
+  return (await asked(gitHosts(s).commitOf(space, repository, ref === "HEAD" ? null : ref, { purpose, signal }))).commit;
 }
 
 /** Keeps an archive in a file while `work` reads it. */
@@ -62,7 +63,7 @@ export async function stageFrom(s: Services, plugins: Plugins, space: UserSpace,
     }
     if (statSync(path).size === 0) throw new UserError("unavailable", "The host sent an empty file.");
   };
-  const stage = (path: string, kind: ArchiveKind, its: { commit: string | null; folder: string }) => { release(); return plugins.stage(space, path, kind, { from: url, url, name: "", ...its }, signal); };
+  const stage = (path: string, kind: ArchiveKind, its: { commit: string | null; folder: string; name: string }) => { release(); return plugins.stage(space, path, kind, { from: url, url, ...its }, signal); };
   try {
     if (place.kind === "zip") {
       const { origin, hostname, pathname, search } = place.url;
@@ -71,10 +72,11 @@ export async function stageFrom(s: Services, plugins: Plugins, space: UserSpace,
         const { status, body, end } = await gitHosts(s).requests.send({ space, address: new URL(origin), adapter: { name: hostname, base: (to) => to, headers: () => ({}) }, signIn: undefined, purpose, signal }, `${pathname}${search}`, { mostBytes: pluginLimits.bytes });
         if (status !== 200) { await end(); throw new UserError("not-found", `${hostname} has no such file.`); }
         await save(body, path);
-      }, (path) => stage(path, "zip", { commit: null, folder: "" }));
+      }, (path) => stage(path, "zip", { commit: null, folder: "", name: "" }));
     }
-    const { repository, folder } = place, at = commit ?? (await commitAt(s, space, place, signal));
-    return await withFile(space, async (path) => save(await asked(gitHosts(s).archive(space, repository, at, { mostBytes: pluginLimits.bytes, purpose, signal })), path), (path) => stage(path, "zip", { commit: at, folder }));
+    // The one folder in such an archive carries the commit in its name.
+    const { repository, folder } = place, name = folder.split("/").at(-1) || (repository.path.split("/").at(-1) ?? ""), at = commit ?? (await commitAt(s, space, place, signal));
+    return await withFile(space, async (path) => save(await asked(gitHosts(s).archive(space, repository, at, { mostBytes: pluginLimits.bytes, purpose, signal })), path), (path) => stage(path, "zip", { commit: at, folder, name }));
   } finally { release(); }
 }
 

@@ -7,7 +7,7 @@ const mostShown = 200_000;
 
 export const enginesFeature: FeatureModule = {
   name: "engines",
-  create: ({ accounts, config, spaces, workspaceManager, workspaces, sendWork }) => ({
+  create: ({ accounts, bus, config, spaces, workspaceManager, workspaces, sendWork }) => ({
     handlers: {
       "background.output": {
         run: async ({ conversationId, handle }, { space }) => {
@@ -25,6 +25,10 @@ export const enginesFeature: FeatureModule = {
       workspaces.backgroundEnded = (space, id) => {
         // It also ends because its conversation is deleted or the server stops, and then there is nobody to tell.
         try { if (space.has(id)) sendWork(space, id); } catch (error) { config.log(`The end of a background command in conversation ${id}: ${String(error)}`); }
+      };
+      workspaces.portOpened = (space, id, handle, port) => {
+        const workspaceId = space.has(id) ? space.conversation(id).workspaceId : null;
+        if (workspaceId !== null) bus.toUser(space.id, { type: "preview.port", workspaceId, conversationId: id, handle, port });
       };
       for (const { id } of accounts.users()) try { await workspaceManager.removeUnfinished(spaces.get(id)); } catch (error) { config.log(`Unfinished uploads of account ${id}: ${String(error)}`); }
     },

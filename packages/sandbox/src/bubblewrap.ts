@@ -21,10 +21,18 @@ export type SandboxPolicy = {
   environment?: Record<string, string>;
   /** A socket that speaks HTTP CONNECT to the hosts allowed for this task. Without it there is no network at all. */
   egressSocket?: string;
+  /**
+   * The core's own socket through which `door.py` in the sandbox joins ports with the core, and the ports of other commands to offer on 127.0.0.1.
+   * Without it nothing in the sandbox can be reached, and nothing about the sandbox is different.
+   */
+  door?: { socket: string; listen: readonly number[] };
 };
 
 const systemPaths = ["/usr", "/etc/ssl", "/etc/alternatives", "/etc/fonts", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/mime.types", "/etc/localtime"];
-const proxyPort = 3128;
+/** Where the way out listens inside a sandbox that has one. It is no port of the command. */
+export const proxyPort = 3128;
+/** Our own programs, as the server and the sandbox both see them. */
+const programs = "/usr/local/lib/newharness";
 /** The descriptor the child finds the syscall filter on. */
 export const filterDescriptor = 3;
 
@@ -112,17 +120,23 @@ export function bubblewrapArguments(
     GIT_AUTHOR_NAME: "Assistant", GIT_AUTHOR_EMAIL: "assistant@localhost", GIT_COMMITTER_NAME: "Assistant", GIT_COMMITTER_EMAIL: "assistant@localhost",
     ...policy.environment,
   };
-  let inner = [...command];
+  /** Runs before the command. */
+  let first = "";
   if (policy.egressSocket) {
     args.push("--ro-bind", policy.egressSocket, "/run/egress.sock");
     const proxy = `http://127.0.0.1:${proxyPort}`;
     for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"]) environment[name] = proxy;
     environment.NODE_USE_ENV_PROXY = "1";
-    inner = ["/bin/sh", "-c",
-      `socat TCP-LISTEN:${proxyPort},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/egress.sock 2>/dev/null & ` +
-      `for i in 1 2 3 4 5 6 7 8 9 10; do socat -u /dev/null TCP:127.0.0.1:${proxyPort} 2>/dev/null && break; sleep 0.05; done; exec "$@"`,
-      "sh", ...command];
+    first = `socat TCP-LISTEN:${proxyPort},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/egress.sock 2>/dev/null & ` +
+      `for i in 1 2 3 4 5 6 7 8 9 10; do socat -u /dev/null TCP:127.0.0.1:${proxyPort} 2>/dev/null && break; sleep 0.05; done; `;
   }
+  if (policy.door) {
+    args.push("--ro-bind", policy.door.socket, "/run/door.sock", "--ro-bind", `${programs}/hosts`, "/etc/hosts");
+    // What is asked of this sandbox's own ports does not go to the way out.
+    environment.NO_PROXY = environment.no_proxy = "localhost,127.0.0.1,::1";
+    first += `/usr/bin/python3 -I ${[`${programs}/door.py`, "/run/door.sock", ...policy.door.listen.map((port) => Math.trunc(port))].join(" ")} </dev/null >/dev/null 2>&1; `;
+  }
+  const inner = first ? ["/bin/sh", "-c", `${first}exec "$@"`, "sh", ...command] : command;
   for (const [name, value] of Object.entries(environment)) args.push("--setenv", name, value);
   args.push("--chdir", policy.workingDirectory, "--remount-ro", "/", "--", ...inner);
   return args;

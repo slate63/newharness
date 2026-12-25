@@ -12,6 +12,10 @@
 /* Over the screen, which would cover an outline. */
 .terminal-place:focus-within::after { content: ""; position: absolute; inset: 0; z-index: 20; border: 2px solid var(--accent); pointer-events: none; }
 .terminal-away { opacity: 0.5; }
+/* One line at a time, for the built-in shell. */
+.terminal-line { flex: none; padding: 0.4rem 0.75rem 0.5rem; border-top: 1px solid var(--line); }
+.terminal-line > div { display: flex; align-items: flex-end; gap: 0.5rem; margin-top: 0.25rem; }
+.terminal-line textarea { flex: 1; min-width: 0; min-height: 2rem; max-height: 9rem; padding: 0.3rem 0.5rem; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--page); font-family: var(--mono); font-size: 0.8125rem; field-sizing: content; resize: none; direction: ltr; }
 .terminal-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.5rem; min-height: 2.25rem; padding: 0.2rem 0.75rem; border-top: 1px solid var(--line); }
 .terminal-foot .help { margin-inline-start: auto; }
 .terminal-foot [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }

@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { Doors } from "../../packages/core/src/workspace/door.ts";
 import { startTestServer } from "../fixtures/server.ts";
 import { checkSandbox, runSandboxed, type SandboxPolicy, spawnSandboxed } from "../../packages/sandbox/src/index.ts";
 
@@ -251,3 +252,121 @@ it("a terminal that is open protects what a command would, and leaves only what 
     ada.close();
   } finally { await server.stop(); }
 }, 60_000);
+
+it("a door leads to the ports of its own command, and to none of anybody else", async () => {
+  const server = await startTestServer();
+  try {
+    const ada = await server.administrator();
+    const { spaces, workspaces } = server.core.services;
+    const space = spaces.get((await ada.call("server.info", {})).user.id);
+    const conversationIn = async (workspaceId: string) => {
+      const { id } = await ada.call("conversations.create", { kind: "agent", workspaceId });
+      return { id, workspace: workspaces.for(space, space.conversation(id)) };
+    };
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "w", kind: "scratch" });
+    const { id: elsewhere } = await ada.call("workspaces.create", { name: "x", kind: "scratch" });
+    const [mine, beside, other] = [await conversationIn(workspaceId), await conversationIn(workspaceId), await conversationIn(elsewhere)];
+    const say = async (workspace: typeof mine.workspace, command: string) => (await workspace.run(command, { signal: new AbortController().signal })).output.trim();
+    /** Asks the server for something on the socket of the sandbox it runs in, and prints the first line of the answer. */
+    const asks = (what: string) => `python3 -c 'import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(8); s.connect("/run/door.sock"); s.sendall(b"${what} HTTP/1.1\\r\\nHost: door\\r\\n\\r\\n"); print(s.recv(99).split(b"\\r\\n")[0].decode() or "closed")'`;
+    const inBackground = async (workspace: typeof mine.workspace, command: string) => { const { handle, outputPath } = await workspace.runInBackground(command); return { handle, says: () => say(workspace, `cat ${outputPath}`) }; };
+    const isThere = "ls /run/door.sock /etc/hosts 2>/dev/null; env | grep -i no_proxy; true";
+    const serve = "python3 -u -m http.server 8000 --bind 127.0.0.1";
+
+    // As the server is: there are no doors, also for a program that listens.
+    expect(workspaces.doors).toBeUndefined();
+    const without = await inBackground(mine.workspace, `${isThere}; echo looked; ${serve}`);
+    await expect.poll(without.says, { timeout: 8000 }).toMatch(/^looked\nServing HTTP/);
+    expect(await mine.workspace.openPort(without.handle, 8000)).toBeUndefined();
+    expect(await say(mine.workspace, `${isThere}; curl -sm2 http://127.0.0.1:8000/ || echo none`)).toBe("none");
+    await mine.workspace.stopBackground(without.handle);
+    expect(ada.events.some((event) => event.type === "preview.port")).toBe(false);
+
+    const doors = new Doors(join(root, "doors"));
+    workspaces.doors = doors;
+    writeFileSync(join(space.conversationFolder(mine.id), "tmp/page.txt"), "the page");
+    // It is no other command's business that this one has no port yet.
+    expect(await say(mine.workspace, isThere)).toBe("");
+    const page = await inBackground(mine.workspace, `cd /tmp; ${serve}`);
+    await expect.poll(() => ada.events.filter((event) => event.type === "preview.port"), { timeout: 15_000 }).toMatchObject([{ workspaceId, conversationId: mine.id, handle: page.handle, port: 8000 }]);
+    const get = async (handle: string) => {
+      const socket = await mine.workspace.openPort(handle, 8000);
+      if (!socket) return undefined;
+      let text = "";
+      socket.on("data", (chunk: Buffer) => { text += chunk.toString(); });
+      socket.resume();
+      socket.write("GET /page.txt HTTP/1.0\r\n\r\n");
+      // Each side ends for itself, as with any connection.
+      await new Promise((resolve) => socket.once("end", () => socket.end()).once("close", resolve));
+      return text;
+    };
+    for (const answer of await Promise.all(Array.from({ length: 12 }, () => get(page.handle)))) expect(answer).toMatch(/200 OK[^]*the page$/);
+    // The next command of the same conversation, by name and past the way out.
+    expect(await say(mine.workspace, "curl -sSm5 http://localhost:8000/page.txt; echo; getent hosts localhost | wc -l")).toMatch(/^the page\n[1-9]/);
+    // One that may use no network does not get it.
+    expect((await mine.workspace.run(`${isThere}; curl -sm2 http://127.0.0.1:8000/ || echo none`, { signal: new AbortController().signal, network: false })).output.trim()).toBe("none");
+
+    // Nothing answers there, or it is no port that may be asked for.
+    const began = Date.now();
+    for (const port of [8001, 22, 3128, 70_000]) expect(await mine.workspace.openPort(page.handle, port), String(port)).toBeUndefined();
+    expect(Date.now() - began).toBeLessThan(5500);
+
+    // Its own socket gives it only what was shared before it began, and cannot be replaced.
+    for (const port of [8001, 3128, 5432, 8080]) expect(await say(mine.workspace, asks(`CONNECT port:${port}`)), String(port)).toBe("HTTP/1.1 403 Forbidden");
+    expect(await say(mine.workspace, asks("CONNECT port:8000"))).toBe("HTTP/1.1 200 OK");
+    for (const what of ["CONNECT port:22", "GET /", "CONNECT 127.0.0.1:8000", "CONNECT /data/x.sock", "CONNECT port:08000", "CONNECT port:8000/../x"]) expect(await say(mine.workspace, asks(what)), what).toMatch(/^(closed|HTTP\/1\.1 403 Forbidden)$|ConnectionResetError/);
+    expect(await say(mine.workspace, "(rm -f /run/door.sock || mv /run/door.sock /run/x || ln -sf /tmp/x /run/door.sock || echo x > /etc/hosts) 2>/dev/null || echo refused; ls /run")).toMatch(/^refused\n(egress\.sock\n)?door\.sock$|^refused\ndoor\.sock(\negress\.sock)?$/);
+
+    // Another conversation of the same person, in the same workspace and in another one: no name, no port, and its own door refuses.
+    for (const each of [beside, other]) {
+      expect(await say(each.workspace, `${isThere}; curl -sm2 http://127.0.0.1:8000/ || echo none`)).toBe("none");
+      const asking = await inBackground(each.workspace, `${asks("CONNECT port:8000")}; curl -sm2 http://127.0.0.1:8000/ || echo none; ls ${root} /data 2>/dev/null; echo done; sleep 60`);
+      await expect.poll(asking.says, { timeout: 15_000 }).toBe("HTTP/1.1 403 Forbidden\nnone\ndone");
+      expect(await each.workspace.openPort(page.handle, 8000)).toBeUndefined();
+      // Handles are the same everywhere. This one has nothing on the port.
+      expect(await each.workspace.openPort(asking.handle, 8000)).toBeUndefined();
+    }
+
+    // Many callers fill only their own door.
+    const flood = await inBackground(beside.workspace, `python3 -uc '
+import socket, time
+def count(first):
+    all = []
+    for _ in range(1000):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect("/run/door.sock"); s.sendall(first)
+        except OSError: pass
+        all.append(s)
+    def held():
+        n = 0
+        for s in all:
+            s.setblocking(False)
+            try: n += s.recv(1) != b""
+            except BlockingIOError: n += 1
+            except OSError: pass
+        return n
+    time.sleep(1); now = held(); time.sleep(6); later = held()
+    for s in all: s.close()
+    return now, later
+print("silent", *count(b"")); print("waiting", *count(b"CONNECT idle:0 HTTP/1.1\\r\\nHost: door\\r\\n\\r\\n")); time.sleep(60)'`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(await get(page.handle)).toMatch(/the page$/);
+    await expect.poll(flood.says, { timeout: 30_000 }).toMatch(/waiting \d+ \d+/);
+    const [silent, silentLater, waiting, waitingLater] = [...(await flood.says()).matchAll(/ (\d+)/g)].map(([, n]) => Number(n)) as [number, number, number, number];
+    expect(silent).toBeGreaterThan(0);
+    expect(silent).toBeLessThanOrEqual(80);
+    expect(silentLater).toBe(0);
+    expect(waiting).toBeLessThanOrEqual(8);
+    expect(waitingLater).toBeLessThanOrEqual(8);
+    expect(await get(page.handle)).toMatch(/the page$/);
+
+    // With the command its door goes, and what led to it.
+    await mine.workspace.stopBackground(page.handle);
+    expect(await mine.workspace.openPort(page.handle, 8000)).toBeUndefined();
+    expect(await say(mine.workspace, isThere)).toBe("");
+    for (const { workspace } of [beside, other]) for (const { handle } of workspace.background()) await workspace.stopBackground(handle);
+    expect(readdirSync(join(root, "doors"))).toEqual([]);
+    ada.close();
+  } finally { await server.stop(); }
+}, 180_000);

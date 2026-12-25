@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { type AccessOf, done, id, method } from "../method.ts";
 
-/** A shell that a person opened in one of their workspaces. It goes on while no page shows it. `endedWhy` is empty when the shell ended by itself, and then `exitCode` says how. */
+/**
+ * A shell that a person opened in one of their workspaces. It goes on while no page shows it. `endedWhy` is empty when the shell ended by itself, and then `exitCode` says how.
+ * `kind`: a screen that programs draw on, or the built-in shell, which takes one line at a time.
+ */
 export const Terminal = z.object({
   id, workspaceId: id, name: z.string(), kind: z.enum(["screen", "lines"]), cols: z.number().int(), rows: z.number().int(), state: z.enum(["starting", "running", "ended"]),
   /** Something other than the shell itself is running in it. */
@@ -23,6 +26,7 @@ export const terminalsMethods = {
    */
   "terminals.attach": method(z.object({ id, afterSeq: seq.optional() }), z.object({ text: z.string(), seq: z.number().int(), cut: z.boolean() })),
   "terminals.detach": method(z.object({ id }), done),
+  /** What was typed. In one of lines, one whole line, which is refused while another runs, or the character U+0003 alone, which stops the one that runs. */
   "terminals.input": method(z.object({ id, text: z.string().max(65_536) }), done),
   "terminals.resize": method(z.object({ id, cols, rows }), done),
   /** The page has drawn everything up to this part. A terminal whose output no page draws waits. */

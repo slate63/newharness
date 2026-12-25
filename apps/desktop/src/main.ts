@@ -82,11 +82,6 @@ async function start(storage: AppStorage, origins: Origins | undefined, inbox: I
   inbox.open({ tell: () => bridge.tell("compose", {}), show, connect: bridge.connectByLink });
   // The page came after all, for example because the person loaded it again from the menu.
   window.webContents.on("did-navigate", () => { lost = ""; });
-  // Its own list of words is not looked at: the engine adds to it. The other start has read them already.
-  app.on("second-instance", (_event, _words, _folder, data) => {
-    const given = readGiven(data);
-    if (given && ("link" in given || given.files.length)) inbox.add(given); else show();
-  });
   await openPage(window, origins.server);
 }
 
@@ -112,6 +107,11 @@ if (given && app.requestSingleInstanceLock(given)) {
   // On macOS both can come before the engine is ready.
   app.on("open-url", (event, link) => { event.preventDefault(); inbox.add({ link }); });
   app.on("open-file", (event, path) => { event.preventDefault(); inbox.add({ files: [path] }); });
+  // Its own list of words is not looked at: the engine adds to it. The other start has read them already.
+  app.on("second-instance", (_event, _words, _folder, data) => {
+    const more = readGiven(data);
+    if (more && ("link" in more || more.files.length)) inbox.add(more); else inbox.show();
+  });
   inbox.add(given);
   begin(inbox);
 } else app.quit();

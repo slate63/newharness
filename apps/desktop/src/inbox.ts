@@ -76,6 +76,8 @@ export class Inbox {
     if (join !== undefined) void this.#connect(join);
   }
 
+  /** Somebody started the app once more, with nothing to open. */
+  show(): void { this.#around?.show(); }
   add(given: Given): void {
     if ("link" in given) this.#addLink(given.link); else this.#addFiles(given.files);
   }

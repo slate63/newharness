@@ -1,39 +1,40 @@
 // TEMPORARY. Is taken out again.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { expect, it } from "vitest";
+import { startProgram } from "../../packages/core/src/workspace/programs.ts";
+import { openSandboxed } from "../../packages/core/src/workspace/terminal-source.ts";
+import { endSandboxed, runSandboxed, spawnSandboxed, type SandboxPolicy } from "../../packages/sandbox/src/index.ts";
 import { processes } from "./processes-proof.ts";
-import { bubblewrapArguments, spawnSandboxed, type SandboxPolicy } from "../../packages/sandbox/src/index.ts";
-import { syscallFilter } from "../../packages/sandbox/src/syscall-filter.ts";
 
 const wait = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+const spin = async (ms: number) => { for (const at = performance.now(); performance.now() - at < ms;) await new Promise<void>((r) => { setImmediate(r); }); };
 const home = mkdtempSync("/data/orphan-");
 const policy: SandboxPolicy = { mounts: [{ host: home, inside: "/workspace", writable: true }], protectedPaths: [], workingDirectory: "/workspace", home: "/workspace" };
-const filter = `${home}/filter`; writeFileSync(filter, syscallFilter());
-const command = ["/bin/bash", "-c", "sleep 25"];
-function inGroup(): ChildProcess {
-  const fd = openSync(filter, "r");
-  try { return spawn("bwrap", bubblewrapArguments(policy, command), { stdio: ["ignore", "pipe", "pipe", fd], env: { PATH: process.env.PATH ?? "" }, detached: true }); } finally { closeSync(fd); }
-}
-const group = (c: ChildProcess) => { try { process.kill(-(c.pid as number), "SIGKILL"); } catch { /* gone */ } };
-const childrenFirst = (c: ChildProcess) => { try { for (const pid of readFileSync(`/proc/${c.pid}/task/${c.pid}/children`, "utf8").split(" ").filter(Boolean)) process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ } group(c); };
-const ways: [string, () => ChildProcess, (c: ChildProcess) => void][] = [
-  ["as today", () => spawnSandboxed(policy, command), (c) => { c.kill("SIGKILL"); }], ["the group", inGroup, group], ["its child and the group", inGroup, childrenFirst],
+const alive = (word: string) => processes().filter((l) => !l.includes("state=Z") && l.includes(word));
+const child = async (start: () => ChildProcess, ms: number) => { const c = start(); c.stdout?.resume(); c.stderr?.resume(); c.stdin?.on("error", () => undefined); const over = new Promise<true>((r) => { c.once("close", () => r(true)); }); await spin(ms); endSandboxed(c); return Promise.race([over, wait(900).then(() => false)]); };
+const command = ["/bin/bash", "-c", "sleep 66"];
+const ways: [string, (ms: number) => Promise<boolean>][] = [
+  ["a command in the background", (ms) => child(() => spawnSandboxed(policy, command), ms)],
+  ["an MCP server", (ms) => child(() => startProgram({ home, install: `${home}/i`, bundle: null, extra: [] }, command, { KEY: "x" }), ms)],
+  ["a command that is stopped", async (ms) => { const stop = new AbortController(); const over = runSandboxed(policy, command, { timeoutMs: 60_000, signal: stop.signal }).then(() => true); await spin(ms); stop.abort(); return Promise.race([over, wait(900).then(() => false)]); }],
+  ["a terminal", async (ms) => { const t = await openSandboxed(policy, { cols: 80, rows: 24 }, async () => ""); const over = new Promise<true>((r) => { t.onEnd(() => r(true)); }); t.write(Buffer.from("sleep 66\r")); await spin(ms); t.end(); return Promise.race([over, wait(900).then(() => false)]); }],
 ];
-it("O1 what is left of a sandbox that is ended while it begins", async () => {
-  console.log("O1", execFileSync("bwrap", ["--version"]).toString().trim());
-  for (const [name, start, stop] of ways) {
-    const left: string[] = []; let shown = 0;
-    for (let i = 0; i < 600; i++) {
-      const ms = (i % 300) / 10, child = start(); child.stdout?.resume(); child.stderr?.resume();
-      const over = new Promise<true>((r) => { child.once("close", () => r(true)); });
-      for (const at = performance.now(); performance.now() - at < ms;) await new Promise<void>((r) => { setImmediate(r); });
-      stop(child);
-      if (await Promise.race([over, wait(700).then(() => false)])) continue;
-      left.push(ms.toFixed(1));
-      if (shown++ < 4) console.log(`O1 ${name}, ${ms} ms, bwrap was ${child.pid}, ended by ${child.signalCode}:\n   ${processes().filter((l) => /bwrap|bash|sleep/.test(l)).join("\n   ")}`);
-    }
-    console.log(`O1 ${name}: ${left.length} of 600 go on. After ${left.join(" ")} ms`);
+it("O1 nothing is left of a sandbox that is ended while it begins", async () => {
+  for (const [name, end] of ways) {
+    const left: string[] = [], count = name === "a command in the background" ? 1200 : 300;
+    for (let i = 0; i < count; i++) { const ms = (i % 300) / 10; if (!(await end(ms))) left.push(ms.toFixed(1)); }
+    await wait(300);
+    const still = alive("sleep 66");
+    console.log(`O1 ${name}: ${left.length} of ${count} go on ${left.join(" ")}; processes left: ${still.length} ${still.slice(0, 3).join(" | ")}`);
+    expect(left).toEqual([]); expect(still).toEqual([]);
   }
-  expect(true).toBe(true);
 }, 600_000);
+it("O2 a server that is ended itself takes all of them with it", async () => {
+  for (const how of ["SIGKILL", "SIGTERM"] as const) {
+    const server = spawn(process.execPath, ["tests/security/ends-proof.ts", home], { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise<void>((r) => { server.stdout.once("data", () => r()); });
+    const before = alive("sleep 77").length; server.kill(how); await wait(1000);
+    console.log(`O2 ${how}: ${before} processes before, ${alive("sleep 77").length} after`); expect(before).toBeGreaterThan(9); expect(alive("sleep 77")).toEqual([]);
+  }
+}, 60_000);

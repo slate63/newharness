@@ -1,10 +1,12 @@
 import type { Share, ShareAudience } from "@newharness/protocol";
+import { addressOf } from "../address/address.ts";
 import { notFound, UserError } from "../errors.ts";
 import { scriptsOffReason } from "../panel/frames.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import { now } from "../storage/ids.ts";
 import { pageScriptsAllowed } from "../web/policies.ts";
 import { copyOf, packed, secretQuestion, secretsIn } from "./copy.ts";
+import { hashOfSecret, newShareSecret, sharePath } from "./public.ts";
 import { goOnWith, keepItem } from "./take.ts";
 import { mostShares, notShared, sharesOf, type ShareStore, type StoredShare } from "./store.ts";
 
@@ -34,17 +36,21 @@ function ownShare(store: ShareStore, id: string, userId: string): StoredShare {
 }
 const described = (store: ShareStore, { ownerId: _owner, ...share }: StoredShare): Share => ({ ...share, people: store.people(share) });
 
-/** The accounts a share is for, checked. None for one that is for everyone. */
-function chosen(s: Pick<Services, "accounts">, userId: string, audience: ShareAudience): string[] {
-  if (audience.to === "address") throw new UserError("refused", "This server gives out no address that anyone can open. Share with people who have an account here.");
-  if (audience.to === "everyone") return [];
+/** The accounts a share is for, checked. None for one that is for everyone, or for whoever has its address. */
+function chosen(s: Pick<Services, "accounts" | "settings">, userId: string, audience: ShareAudience): string[] {
+  if (audience.to === "address" && s.settings().sharing !== "address") throw new UserError("refused", "This server gives out no address that anyone can open. Share with people who have an account here.");
+  if (audience.to !== "people") return [];
   const people = [...new Set(audience.people)];
   for (const id of people) if (id === userId || s.accounts.user(id)?.disabled !== false) throw new UserError("invalid", "Choose people who have an account on this server.");
   return people;
 }
 const endOf = (days: number | null): string | null => (days === null ? null : new Date(Date.now() + days * day).toISOString());
+/** What nobody has to sign in for must not stay open for ever. */
+const mustEnd = (): UserError => new UserError("invalid", "An address for anyone must end. Choose 7, 30 or 90 days.");
+/** The address itself, which only the person who made it gets, and only once. */
+const addressWith = (s: Services, origin: string, secret: string | null): string | null => (secret === null ? null : `${addressOf(s).origin() ?? origin}${sharePath}${secret}`);
 /** For the audit log, which never holds a title. */
-const howMany = (audience: StoredShare["audience"], people: readonly string[]): string => (audience === "everyone" ? "with everyone on this server" : `with ${people.length} ${people.length === 1 ? "person" : "people"}`);
+const howMany = (audience: StoredShare["audience"], people: readonly string[]): string => (audience === "everyone" ? "with everyone on this server" : audience === "address" ? "with anyone who has its address" : `with ${people.length} ${people.length === 1 ? "person" : "people"}`);
 
 /** Tells the pages of the owner and of those a share is, or was, for. */
 export function tellShare(s: Pick<Services, "bus">, share: Pick<StoredShare, "ownerId" | "audience">, people: readonly string[], everyone = share.audience === "everyone"): void {
@@ -104,25 +110,27 @@ export const shareHandlers: Handlers = {
     },
   },
   "shares.create": {
-    run: async ({ conversationId, itemId, audience, follows, days, despiteSecrets }, { user, space }, s) => {
+    run: async ({ conversationId, itemId, audience, follows, days, despiteSecrets }, { user, space, origin }, s) => {
       mustBeOn(s);
       const store = sharesOf(s);
       const people = chosen(s, user.id, audience);
+      if (audience.to === "address" && days === null) throw mustEnd();
       if (store.count(user.id) >= mostShares) throw new UserError("refused", "You share 100 things already. Withdraw one first.");
       const copy = copyOf(s, space, conversationId, itemId);
       const text = packed(copy);
       if (!despiteSecrets && secretsIn(copy).length) throw new UserError("refused", secretQuestion);
       const release = await s.disk.ensureRoom(user.id, Buffer.byteLength(text));
       try {
-        const share = store.create({ ownerId: user.id, kind: copy.kind, conversationId, itemId: itemId ?? null, title: copy.title, audience: audience.to, follows, endsAt: endOf(days) }, people, text);
+        const secret = audience.to === "address" ? newShareSecret() : null;
+        const share = store.create({ ownerId: user.id, kind: copy.kind, conversationId, itemId: itemId ?? null, title: copy.title, audience: audience.to, follows, endsAt: endOf(days), secretHash: secret && hashOfSecret(secret) }, people, text);
         s.accounts.audit(user.username, share.kind === "chat" ? "shared a chat" : "shared an item", howMany(share.audience, people));
         tellShare(s, share, people);
-        return { ...described(store, share), secret: null };
+        return { ...described(store, share), secret, address: addressWith(s, origin, secret) };
       } finally { release(); }
     },
   },
   "shares.update": {
-    run: async ({ id, audience, follows, days, despiteSecrets }, { user, space }, s) => {
+    run: async ({ id, audience, follows, days, despiteSecrets }, { user, space, origin }, s) => {
       mustBeOn(s);
       const store = sharesOf(s);
       const share = ownShare(store, id, user.id);
@@ -130,7 +138,9 @@ export const shareHandlers: Handlers = {
       // For everyone nobody is chosen, and the rows stay that say who opened it.
       const picked = audience && chosen(s, user.id, audience);
       const people = audience?.to === "people" ? picked : undefined;
-      const widens = audience !== undefined && share.audience !== "everyone" && (audience.to === "everyone" || (people ?? []).some((each) => !before.includes(each)));
+      const isForAnyone = (audience?.to ?? share.audience) === "address";
+      if (isForAnyone && (days === undefined ? share.endsAt : days) === null) throw mustEnd();
+      const widens = audience !== undefined && (audience.to === "address" ? share.audience !== "address" : share.audience !== "everyone" && (audience.to === "everyone" || (people ?? []).some((each) => !before.includes(each))));
       // Following begins with a copy of what is there now, which is checked like the first one.
       const fresh = follows === true && !share.follows ? copyOf(s, space, share.conversationId, share.itemId ?? undefined) : undefined;
       const text = fresh && packed(fresh);
@@ -138,11 +148,14 @@ export const shareHandlers: Handlers = {
       if (!despiteSecrets && (fresh || widens) && secretsIn(fresh ?? store.read(share)).length) throw new UserError("refused", secretQuestion);
       const release = text === undefined ? () => {} : await s.disk.ensureRoom(user.id, Buffer.byteLength(text));
       try {
-        const next = store.change(share, { title: fresh?.title, audience: audience?.to, follows, endsAt: days === undefined ? undefined : endOf(days) }, people, text);
+        // An address that is there stays, and is not shown again. One that is taken away never works again.
+        const secret = isForAnyone && share.audience !== "address" ? newShareSecret() : null;
+        const secretHash = secret !== null ? hashOfSecret(secret) : isForAnyone ? undefined : null;
+        const next = store.change(share, { secretHash, title: fresh?.title, audience: audience?.to, follows, endsAt: days === undefined ? undefined : endOf(days) }, people, text);
         const after = peopleOf(store, next);
         if (audience) s.accounts.audit(user.username, next.kind === "chat" ? "changed who a shared chat is for" : "changed who a shared item is for", howMany(next.audience, after));
         tellShare(s, next, [...before, ...after], share.audience === "everyone" || next.audience === "everyone");
-        return { ...described(store, next), secret: null };
+        return { ...described(store, next), secret, address: addressWith(s, origin, secret) };
       } finally { release(); }
     },
   },

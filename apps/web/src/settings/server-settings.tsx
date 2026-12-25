@@ -57,7 +57,11 @@ export function ServerSettingsScreen() {
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
       <FoldersPart />
-      <Part title={strings.shares.server.title}><Switch label={strings.shares.server.label} help={strings.shares.server.help} checked={settings.sharing !== "off"} onChange={(on) => update({ sharing: on ? "people" : "off" })} /></Part>
+      <Part title={strings.shares.server.title}>
+        <SelectField label={strings.shares.server.label} help={info.reach ? `${strings.shares.server.help[settings.sharing]} ${strings.shares.reach[info.reach]}` : strings.shares.server.help[settings.sharing]} value={settings.sharing} onChange={(sharing) => void update({ sharing: sharing as ServerSettings["sharing"] })}>
+          {Object.entries(strings.shares.server.choices).map(([who, label]) => <option key={who} value={who}>{label}</option>)}
+        </SelectField>
+      </Part>
       {info.features.includes("devices") && (
         <Part title={devices.title}>
           <SelectField label={devices.label} help={devices.help} value={settings.computers} onChange={(computers) => void update({ computers: computers as ServerSettings["computers"] })}>

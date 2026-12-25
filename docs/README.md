@@ -17,7 +17,7 @@ Start with the part that fits you.
 | Keep a subject together, with instructions and files | [Projects](guide/projects.md) |
 | Decide what is remembered about you | [Memory](guide/memory.md), [Bringing memories over](guide/import.md) |
 | Write documents, sheets, slides and pages together | [Documents, pages and code in the side panel](guide/items.md) |
-| Show something to others on the server | [Sharing a copy](guide/shares.md) |
+| Show something to others, with or without an account | [Sharing a copy](guide/shares.md) |
 | Attach or take photos | [Pictures](guide/pictures.md) |
 | Dictate, talk, and have replies read aloud | [Speaking and listening](guide/voice.md) |
 | Search the web and read pages | [The web](guide/web.md) |

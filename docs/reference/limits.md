@@ -63,6 +63,7 @@ How long a conversation can be depends on the window of the model, not on a numb
 | What a page keeps that you enter in it | 100 entries, each with 100,000 characters, and 256,000 characters in all | – |
 | Things one person shares | 100 | – |
 | One shared copy | 3 MB. A chat: 2,000 messages and 50 items | – |
+| An address for anyone | Ends after 7, 30 or 90 days. 60 requests a minute for one copy, and 120 from one sender where the server can tell senders apart | – |
 | Previews that are open | 10 for one person. One ends 10 minutes after the last page stopped showing it, and after 12 hours in any case | – |
 
 ## Agent work and jobs

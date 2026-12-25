@@ -670,7 +670,7 @@ export const ServerSettings = z.object({
   builtInMcp: z.boolean(),
   /** Whether commands may be interpreted by the built-in shell where the sandbox cannot run them. */
   builtInEngine: z.boolean(),
-  /** Whether people may show copies of single items and chats to others who have an account here. `address` would also allow an address that anyone can open, which is not built. */
+  /** Whether people may show copies of single items and chats to others who have an account here. `address`: also an address that anyone can open. */
   sharing: z.enum(["off", "people", "address"]),
   /** Who may add computers that work for this server. */
   computers: z.enum(["nobody", "administrators", "everyone"]),
@@ -691,6 +691,8 @@ export const ServerInfo = z.object({
   exports: z.array(ExportFormat).optional(),
   /** What the administrator allows of sharing, so that every page knows. */
   sharing: ServerSettings.shape.sharing,
+  /** Who could open an address for anyone: devices at home, or the whole internet. Only while such addresses are allowed. */
+  reach: z.enum(["home", "public"]).optional(),
   /** Whether this person may add computers. */
   mayAddComputers: z.boolean().optional(),
 });

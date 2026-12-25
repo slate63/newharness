@@ -24,8 +24,8 @@ export type SharedWithMe = z.infer<typeof SharedWithMe>;
 const days = z.union([z.literal(7), z.literal(30), z.literal(90)]).nullable();
 export const ShareAudience = z.discriminatedUnion("to", [z.object({ to: z.literal("people"), people: z.array(id).min(1).max(50) }), z.object({ to: z.literal("everyone") }), z.object({ to: z.literal("address") })]);
 export type ShareAudience = z.infer<typeof ShareAudience>;
-/** `secret` is for an address that anyone can open, which no server gives out yet. */
-const Shared = Share.extend({ secret: z.string().nullable() });
+/** `secret` and the whole `address` with it are for a copy that anyone can open. They are given once, when the address is made. */
+const Shared = Share.extend({ secret: z.string().nullable(), address: z.string().nullable().optional() });
 
 export const sharesMethods = {
   /** The other people of this server who can be shared with. */

@@ -28,8 +28,8 @@ const types: Record<string, string> = {
 const ownUploads = ["/api/upload", "/api/project-file", "/api/skill", "/api/connector-bundle", "/api/workspace"];
 const ticketPath = /^\/api\/download\/([\w-]+)$/;
 
-/** The path of a request for the log. The address of a side-panel item or of a preview is the permission itself, so it is never written down. */
-export const loggedPath = (url: string | undefined): string => (url ?? "").split("?")[0]?.replace(/^\/(panel|preview)\/.*$/s, "/$1/…") ?? "";
+/** The path of a request for the log. The address of a side-panel item, of a preview or of a shared copy is the permission itself, so it is never written down. */
+export const loggedPath = (url: string | undefined): string => (url ?? "").split("?")[0]?.replace(/^\/(panel|preview|s)\/.*$/s, "/$1/…") ?? "";
 
 /** A route another feature adds: uploads, side-panel items, connector sign-in. Returns false when the path is not its own. */
 export type Route = ((request: IncomingMessage, response: ServerResponse, url: URL, signedIn: () => Caller | undefined) => Promise<boolean>) & {

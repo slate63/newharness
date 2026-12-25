@@ -68,7 +68,7 @@ export function MyShares() {
               <Icon name={share.kind === "chat" ? "comment" : "skill"} />
               <div className="library-text">
                 <a className="library-name" href={routeAddress({ screen: "shared", id: share.id })}><bdi>{title}</bdi></a>
-                <p className="library-facts">{words.kinds[share.kind]}, <bdi>{share.audience === "everyone" ? words.forEveryone : words.forPeople(share.people.map(({ name }) => name).join(", "))}</bdi>, {share.follows ? words.follows : words.still}, {endOf(share.endsAt)}</p>
+                <p className="library-facts">{words.kinds[share.kind]}, <bdi>{share.audience === "everyone" ? words.forEveryone : share.audience === "address" ? words.forAnyone : words.forPeople(share.people.map(({ name }) => name).join(", "))}</bdi>, {share.follows ? words.follows : words.still}, {endOf(share.endsAt)}</p>
                 {share.problem && <Notice tone="warn">{share.problem}</Notice>}
               </div>
               <div className="library-actions">

@@ -231,7 +231,7 @@ Every change here needs your password.
 | **Allowed private addresses** | The server refuses every other address on a private network. One per line, such as `host.docker.internal:11434` or `nas.lan` | empty, 200 lines |
 | **Hosts that can be offered** | The hosts that people can allow for commands, and that members can use for model connections, MCP servers and git. One per line, such as `github.com` or `*.example.com` | empty, 500 lines |
 | **Folders of the server's machine** | For each folder **Off**, **Read only** or **May change**, and who may use it. See [Folders you already have](../guide/folders.md) | off, the first 50 folders |
-| **People can share copies** | People can show copies of single items and chats to others with an account here. See [Sharing a copy](../guide/shares.md) | off |
+| **People can share copies** | **No**, **With others who have an account here** or **Also with anyone, by an address**. See [Sharing a copy](../guide/shares.md) | No |
 | **Who may add computers** | **Nobody**, **Administrators** or **Everyone**. Computers that are there already stay | Administrators |
 | **Built-in shell** | Shown only where the command sandbox does not work. Off: commands are refused there. See [The built-in shell](../administration.md#the-built-in-shell) | on |
 | **Export diagnostics** | Saves a file for finding a fault. See [Troubleshooting](../troubleshooting.md#how-to-collect-diagnostics) | |

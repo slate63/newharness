@@ -56,7 +56,8 @@ export function ValuesDialog({ connector, onClose }: StepProps) {
 function ConsentDialog({ connector, onClose }: StepProps) {
   // What is agreed to is what was on screen when the dialog opened, even if the connector changes meanwhile.
   const [shown] = useState(connector.consent);
-  const [hosts, setHosts] = useState(connector.hosts.join("\n"));
+  const proposed = connector.hosts.length === 0 && Boolean(connector.suggestedHosts?.length);
+  const [hosts, setHosts] = useState((proposed ? connector.suggestedHosts ?? [] : connector.hosts).join("\n"));
   const isProgram = connector.transport.type === "program";
   const isAccount = connector.transport.type === "account";
   const agree = async (): Promise<void> => {
@@ -70,7 +71,7 @@ function ConsentDialog({ connector, onClose }: StepProps) {
       <p>{isProgram ? words.consentSees : isAccount ? words.consentAccountSees : words.consentRemoteSees}</p>
       {isProgram && connector.runsOn !== "server" && <Notice>{strings.commands.runsOn.whoReads}</Notice>}
       {connector.sharedCredential && <Notice>{words.credentialNote}</Notice>}
-      {isProgram && <TextArea label={words.hosts} help={words.hostsHelp} className="mono" rows={3} spellCheck={false} value={hosts} onChange={setHosts} />}
+      {isProgram && <TextArea label={words.hosts} help={proposed ? `${words.hostsHelp} ${words.hostsProposed}` : words.hostsHelp} className="mono" rows={3} spellCheck={false} value={hosts} onChange={setHosts} />}
       <div className="dialog-actions">
         <Button onClick={onClose}>{strings.cancel}</Button>
         <ActionButton look="primary" action={agree}>{words.agree}</ActionButton>

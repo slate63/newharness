@@ -30,7 +30,7 @@ Turned down: codes typed in on another device, which the large services do not o
 
 **Nobody works in the administrator's account.** One added for everyone has each person sign in or give a key of their own. A Google project of the "personal" kind works for one account only, so those can only be added for oneself.
 
-**Untried entries stay hidden.** Addresses, permissions and steps were read in the services' documentation and in what their sign-ins say in public. That does not prove that a sign-in works from here. An entry is shown once it names the day somebody used it, or with `NH_UNTRIED_SERVICES=1`.
+**Untried entries stay hidden.** Addresses, permissions and steps were read in the services' documentation and in what their sign-ins say in public. That does not prove that a sign-in works from here. An entry is shown once it names the day somebody used it, or with `NH_UNTRIED_SERVICES=1`. *Changed by [record 0065](0065-finding-mcp-servers.md): they are shown and say that nobody has tried them.*
 
 **Left out.** Figma lets only programs from its own catalogue connect. Canva wants each program registered with it as a product. Microsoft 365 for work names itself differently in its sign-in data than the address it is found at, which the MCP library refuses, rightly, as a mix-up of sign-in servers. Outlook.com and OneDrive for private people have no address for this.
 

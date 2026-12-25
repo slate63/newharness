@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 import { call, explain } from "../state/calls.ts";
 import { strings } from "../strings.ts";
 import "../styles/services.css";
-import { Button } from "../ui/button.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
 import { groupsOf, matches, needOf } from "./service.ts";
@@ -11,7 +10,7 @@ import { groupsOf, matches, needOf } from "./service.ts";
 const words = strings.services;
 
 /** The services that are ready to be added. Showing them contacts nobody. */
-export function ServicePicker({ onPick, onAddress }: { onPick: (service: Service) => void; onAddress?: () => void }) {
+export function ServicePicker({ onPick }: { onPick: (service: Service) => void }) {
   const [list, setList] = useState<Service[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -20,15 +19,6 @@ export function ServicePicker({ onPick, onAddress }: { onPick: (service: Service
 
   if (problem !== null) return <div role="alert"><Notice tone="error" action={<ActionButton small action={load}>{strings.retry}</ActionButton>}>{problem}</Notice></div>;
   if (!list) return <Loading />;
-  if (list.length === 0) {
-    return (
-      <div className="no-services">
-        <p><strong>{words.none}</strong></p>
-        <p className="help">{words.noneHelp}</p>
-        {onAddress && <div><Button look="primary" onClick={onAddress}>{words.enterAddress}</Button></div>}
-      </div>
-    );
-  }
   const found = list.filter((each) => matches(each, query.trim()));
   // What blocks all of them, such as the offline switch, is said once.
   const forAll = list.length > 1 && list.every((each) => each.blocked === list[0]?.blocked) ? list[0]?.blocked : "";

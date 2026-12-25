@@ -3,7 +3,6 @@ import { reach } from "../address/reach.ts";
 import { clientMetadata, documentAddress, returnAddress } from "../connectors/sign-in.ts";
 import { mkdirSync, rmSync } from "node:fs";
 import { readBundle, readConfig } from "../connectors/config.ts";
-import { withListed } from "../connectors/add-service.ts";
 import { toolHash } from "../connectors/history.ts";
 import { appSecret } from "../connectors/manager.ts";
 import { notFound, UserError } from "../errors.ts";
@@ -39,7 +38,7 @@ function mayMount(s: Services, { space }: Caller, workspaces: readonly string[])
 }
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
-  "connectors.readConfig": { run: ({ text }, _caller, s) => readConfig(text, { runsPrograms: s.sandbox().available }).map((draft) => withListed(s, draft)) },
+  "connectors.readConfig": { run: ({ text }, _caller, s) => readConfig(text, { runsPrograms: s.sandbox().available }) },
   "connectors.save": {
     sensitive: true,
     run: async (input, caller, s) => {
@@ -108,7 +107,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
     const bytes = await readBody(request, 200_000_000);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     try {
-      const draft = withListed(s, readBundle(bytes, folder, id, { runsPrograms: s.sandbox().available }));
+      const draft = readBundle(bytes, folder, id, { runsPrograms: s.sandbox().available });
       // It is larger unpacked than it was on the way here.
       // The room held for the upload itself is given back first, because its files are now counted.
       (await s.disk.ensureRoom(caller.user.id, -bytes.length, 0))();

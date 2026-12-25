@@ -1,10 +1,33 @@
 # Connecting a service
 
+## Looking for one
+
+**MCP**, **Discover** shows MCP servers that other people make. The list ships with the app, so opening and searching it contacts nobody. Being listed is no guarantee.
+
+- **Projects on GitHub** are programs whose source anybody can read. They run in the command sandbox of the server or on a [runner](computers.md#mcp-servers-on-a-runner). We read the source of each before listing it. Until somebody has used one with NewHarness, it says **Not tried yet**.
+- **From the services themselves** are MCP servers that a company runs for its own service, and accounts at mail and file providers. The [next part](#choosing-a-service-from-the-list) explains them.
+
+1. Press **Look**. You see who publishes it, its source, licence and version, where it runs, which hosts it needs and what it asks you for.
+2. Fill in what it asks for, such as an address or a key, and press **Add this MCP server**. This needs your password. Nothing is installed or started yet.
+3. On its page, switch it on and press **Review and agree**. You see the exact command. The hosts it is known to need are filled in, and you can take any out. Only now is it installed and started.
+
+A program that talks to a server of your own, such as SearXNG, Paperless-ngx or Grafana, needs that server's host there too. One in your home network must also be among the administrator's [allowed private addresses](../administration.md#model-connections-and-the-network).
+
+A listed program is one exact version. A newer one comes with a new version of the app, or when you change the number under **Edit**.
+
+### A registry
+
+An administrator can enter the address of an MCP registry under **Settings**, **Server settings**, **MCP registry**. **Search a registry** then stands at the end of **Discover**. Without one nothing is missing but this part.
+
+- What you type there is sent to that registry when you press **Search**. It does not learn who you are.
+- Nobody at NewHarness checks what it lists, and anybody can be listed. Look at the publisher: in the public registry that name belongs to a web address or a GitHub account whose owner proved it. The title proves nothing.
+- Some entries cannot be added, such as container images. **Look** says why.
+
 ## Choosing a service from the list
 
 Open **MCP** in the menu, press **Add an MCP server** and stay on **Choose a service**. Search by name or by what a service does, such as "issues", and choose one.
 
-A service is listed only after somebody has signed in to it and used it with NewHarness. **So far that holds for none of them, so the list is empty** unless the administrator shows the untried ones with [`NH_UNTRIED_SERVICES`](../administration.md#settings-from-the-environment). They then carry the note **Not tried yet**. An MCP server that is not listed can be added in [another way](#adding-one-yourself).
+Nobody has reported yet that any of them works with NewHarness, so each carries the note **Not tried yet**. A step may look different at the service. An MCP server that is not listed can be added in [another way](#adding-one-yourself).
 
 The page of a service says what it can read and change, which hosts are contacted and who sees what. Nothing is contacted before you press **Connect**.
 

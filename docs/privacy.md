@@ -37,6 +37,7 @@ These are all the routes. Each is off until the person named turns it on. All of
 | Route | Turned on by | Who sees what |
 |---|---|---|
 | A model on another machine, including the machine that runs Docker | The administrator, or a member within the allowed addresses, by saving a connection and switching it on | That machine receives the conversation text and attached files. A model for listening receives what you say, one for speaking the text it reads aloud |
+| Searching a registry of MCP servers | The administrator entering its address, then a person pressing **Search** | That registry sees the search words and the server's address, not who searched |
 | Installing an MCP server's package | Someone adding an MCP server that needs one and agreeing to run it | The npm registry or the Python Package Index sees the package name and the address of your NewHarness server, or of the runner if it is installed there |
 | An MCP server that runs as a program here and uses the network | Its user, by allowing hosts for it | Those hosts see whatever the program sends |
 | A remote MCP server, and signing in to it | Someone adding it, switching it on and agreeing | That service sees what the assistant sends to its tools, and each file you agree to hand over |

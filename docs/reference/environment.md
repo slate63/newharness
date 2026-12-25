@@ -96,7 +96,6 @@ Compose only. With `docker run`, name the folders with `-v`. See [Folders and ne
 |---|---|---|
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](../administration.md#update-check) | none |
 | `NH_SEED` | A number that makes the replies of a model repeatable. For tests | none |
-| `NH_UNTRIED_SERVICES` | `1`: the list of ready-made services also shows those that nobody has tried yet | only tried ones |
 | `NH_RUNNER_IMAGE` | The image that stands in the command under **Add a runner**. Set it if you build or publish images of your own | `ghcr.io/slate63/newharness-server:edge` |
 | `NH_OFFERED_DIR` | Where the container finds the [folders you can offer to people](../guide/folders.md) | `/offered` |
 

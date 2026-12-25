@@ -1,11 +1,11 @@
 import { accountHosts, compactionLevels, type Connection, ConnectionKind, type ConnectionModel, type ServerTransport, type ModelRef, mostRequestsAtOnce, type Result, serverSlug, ServerSettings, type StartDraft, UserSettings } from "@newharness/protocol";
 import { z } from "zod";
 import { services as entries } from "../connectors/services.ts";
-import { UserError } from "../errors.ts";
+import { notFound, UserError } from "../errors.ts";
 import { momentOf, nextRun, parseCron } from "../jobs/cron.ts";
 import { hostPort, normaliseAddress } from "../models/connections.ts";
 import { looksPrivate, memberMayUse, purposeOfRole, unfit } from "../server/model-handlers.ts";
-import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, noServices, pick, type Plan, quickWay } from "./tool.ts";
+import { type BuiltInTool, type ChangeLine, changeTool, type Desk, ForeignError, isHeld, pick, type Plan, quickWay } from "./tool.ts";
 import { holdsSecret, isForeignName, plainAddress, quoted, secretProblem, splitLine } from "./words.ts";
 
 const same = "Nothing to change: it is already like that.";
@@ -288,7 +288,6 @@ const addReadyService = changeTool({
   parameters: z.object({ service: z.string().max(100).describe("Id from list_services"), change: flag("Also let it change things, not only read") }),
   plan: async ({ service: wanted, change = false }, { read }): Promise<Plan | string> => {
     const offered = await read("connectors.services");
-    if (!offered.length) throw new UserError("not-found", noServices);
     const service = pick(offered, wanted, "ready-made service");
     const servers = await read("connectors.list");
     const there = servers.find((each) => each.serviceId === service.id);
@@ -299,7 +298,7 @@ const addReadyService = changeTool({
     const access = service.access.find(({ id }) => id === (change ? "change" : "read")) ?? service.access[0];
     // What people are sent leaves out that an access can have an address of its own. The card has to show the one that is contacted.
     const entry = entries.find(({ id }) => id === service.id);
-    if (!access || !entry) throw new UserError("not-found", noServices);
+    if (!access || !entry) throw notFound("service");
     const address = entry.access.find(({ id }) => id === access.id)?.address ?? entry.address;
     const name = freeName(service.name, servers.map((each) => each.name));
     const steps = way.steps.map(({ text, copy, url }) => [text, copy, url].filter(Boolean).join(" "));

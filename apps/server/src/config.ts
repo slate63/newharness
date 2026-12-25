@@ -102,7 +102,6 @@ export function readConfig(env: NodeJS.ProcessEnv): { ok: true; config: ServerCo
         ...(value("NH_SEED") ? { seed: Number(value("NH_SEED")) } : {}),
         updateUrl: value("NH_UPDATE_URL") ?? null,
         firstLimits,
-        untriedServices: value("NH_UNTRIED_SERVICES") === "1",
         // It is used only where the command sandbox does not work, and tries itself out first.
         engine: process.platform === "linux" ? { deno: "/usr/local/bin/deno", folder: `${programs}/engine`, start: `${programs}/engine-start` } : null,
         version: (JSON.parse(readFileSync(join(root, "apps/server/package.json"), "utf8")) as { version: string }).version, runnerImage,

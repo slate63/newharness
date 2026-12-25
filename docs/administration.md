@@ -108,7 +108,6 @@ Most settings are in the web interface, under **Settings**, **Server settings**.
 | `NH_JOB_TURNS` | Steps in one task, 1 to 500 | `200` |
 | `NH_JOB_MINUTES` | Minutes in one task, 1 to 10000 | `240` |
 | `NH_RUNNING_JOBS` | Jobs one person can have running, 1 to 50 | `2` |
-| `NH_UNTRIED_SERVICES` | `1`: the list of ready-made services also shows those that nobody has signed in to and tried yet | only tried ones |
 | `NH_RUNNER_IMAGE` | The image named in the command that **Add a runner** shows | `ghcr.io/slate63/newharness-server:edge` |
 | `NH_UPDATE_URL` | The file that names the newest version. See [Update check](#update-check) | none |
 | `NH_DATABASE` | `internal`: PostgreSQL runs inside the container. `external`: it is a server of yours. See [The database](#the-database) | `internal` |
@@ -417,12 +416,13 @@ Each person can switch it off for themselves. To switch it off for everyone, ope
 
 ## Model connections and the network
 
-The server contacts another machine only by the routes in [privacy.md](privacy.md). Three settings under Server settings and one list beside them control them:
+The server contacts another machine only by the routes in [privacy.md](privacy.md). Four settings under Server settings and one list beside them control them:
 
 - **Allowed private addresses.** The server refuses loopback, private and link-local addresses unless they are listed, so nobody can use it to look around your network. One per line, such as `host.docker.internal:11434`. When you add a connection, ticking **Allow this private address** adds it here. Members cannot do that.
 - **Hosts that can be offered.** The hosts that members may use for their own model connections, MCP servers, repositories and commands. One per line, such as `github.com`. `*.example.com` covers every name under it. Administrators can use hosts that are not listed, except that a command in agent work can only ever be offered a listed one. An MCP server that the `.mcp.json` of a workspace names follows the same list: a member can add it only when its host is on it. See [MCP servers that a workspace names](guide/files.md#mcp-servers-that-a-workspace-names).
   Accounts for [mail, calendar, contacts and files](guide/accounts.md) follow both lists: a member needs each server of the provider among the hosts that can be offered, and a server at home among the allowed private addresses too. The page where you connect an account adds them when you tick it, each with its port, such as `imap.example.com:993`.
 - **What notifications may use.** The hosts for notifications to phones and programs. This list has a place of its own, under **Phone and notifications**, see [below](#notifications-to-phones-and-programs).
+- **MCP registry.** The address of a list in which people may look for MCP servers. Empty at first. The server contacts it only while somebody searches. See [Discover](guide/services.md#a-registry).
 - **Offline mode.** Stops every route of the server except connections to models at listed private addresses, and to a [database of your own](#on-your-own-postgresql-server). A model program on your own network therefore keeps working. It also holds on every connected [runner](#a-runner): commands and MCP servers there reach nothing until it is switched off, not even private addresses that the runner lists. Connections that are already open are not cut off. [Update](guide/computers.md#update-it) runners from before 2026-12-25, which do not know offline mode.
 
 Everything the server sent, or refused to send, is in the connection log under **Privacy**. Members see their own entries, administrators all of them.

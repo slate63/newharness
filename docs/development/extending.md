@@ -99,13 +99,22 @@ The list of skills from other people's repositories is `skills/picked.json` ([re
 
 The form is `PickedSkill` in `packages/protocol/src/areas/skill-sources.ts`.
 
+## A picked MCP server
+
+The programs under **MCP**, **Discover** are in `packages/core/src/market/picked.ts` ([record 0065](../decisions/0065-finding-mcp-servers.md)). Each is a project of somebody else on GitHub.
+
+1. Check that the npm or PyPI page of the package names the GitHub repository as its source, and that the licence allows use.
+2. Read the source. Find every host it contacts, whether it reports its use to anyone, and whether it reaches the web through `HTTPS_PROXY`. A program that opens connections of its own does not work in the sandbox.
+3. Add an entry with one exact version, `hosts`, the values it needs in `wanted`, and notes on what to know. Switch reports of its use off in `environment`. A value that is not named in `environment` is kept as a secret.
+4. Set `read` to the day you read the source. Fill in `checked` only for one that you ran in the sandbox and used.
+
 ## A service in the list
 
 The ready-made services are in `packages/core/src/connectors/services.ts` ([record 0029](../decisions/0029-services-and-sign-in.md)).
 
 1. Add an entry with one of the helpers there. Which one depends on how the sign-in works: by itself, with an app that the administrator registers, or with a key.
 2. Name every host it needs in `hosts`. A host that is missing is blocked.
-3. Leave `checked` empty. The entry is then hidden, unless the server runs with `NH_UNTRIED_SERVICES=1`.
+3. Leave `checked` empty. The entry then says **Not tried yet**.
 4. Run `node scripts/check-services.ts <id>`. It asks the service only what is public and sends no key.
 5. Sign in with a real account, try the tools, and look at which of them only read. Then fill in `checked` with the date and `quietTools` with the names of the tools that only read.
 

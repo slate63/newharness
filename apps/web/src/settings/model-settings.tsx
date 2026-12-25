@@ -205,7 +205,7 @@ function Roles({ connections, roles }: { connections: Connection[]; roles: Model
         <SelectField label={words.embeddingRole} help={words.embeddingHelp} value={encode(roles.embedding)} onChange={(value) => choose({ embedding: decode(value) })}>{options("embedding", roles.embedding)}</SelectField>
       </div>
       <h3>{words.speech}</h3>
-      {!canSpeech && <p className="help">{words.noSpeech}</p>}
+      {!canSpeech && !roles.transcription && !roles.speech && <p className="help">{words.noSpeech}</p>}
       <div className="grid-two">
         <SelectField label={words.listening} help={words.listeningHelp} value={encode(roles.transcription)} onChange={(value) => choose({ transcription: decode(value) })}>{options("transcription", roles.transcription)}</SelectField>
         <SelectField label={words.speaking} help={words.speakingHelp} value={encode(roles.speech)} onChange={(value) => choose({ speech: decode(value) })}>{options("speech", roles.speech)}</SelectField>

@@ -53,7 +53,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     sixPort = await listen("six", { host: "::1", port: 0 });
     await listen("six on the helper's port", { host: "::1", port: helperPort }).catch((error) => console.log("::1", String(error)));
     const lan = Object.values(networkInterfaces()).flat().find((each) => each && !each.internal && each.family === "IPv4")?.address; if (lan) await listen("own LAN address", { host: lan, port: helperPort }).catch((error) => console.log("lan", String(error)));
-    socketPath = join("/tmp", `nh-proof-${process.pid}.sock`); await listen("unix", { path: socketPath });
+    socketPath = join("/private/tmp", `nh-proof-${process.pid}.sock`); await listen("unix", { path: socketPath });
     const udp = createSocket("udp4", () => arrived.push("udp")); await new Promise<void>((resolve) => udp.bind(0, "127.0.0.1", resolve)); udpPort = udp.address().port; closers.push(() => udp.close());
     tools = join(root, "tools"); mkdirSync(tools); copyFileSync(process.execPath, join(tools, "node")); chmodSync(join(tools, "node"), 0o755);
   });
@@ -76,7 +76,7 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
       ["nc -u loopback", `echo hello | nc -v -u -w 2 127.0.0.1 ${udpPort}`],
       ["nc -u helper's port", `echo hello | nc -v -u -w 2 127.0.0.1 ${helperPort}`],
       ["unix socket outside", `echo x | nc -v -w 2 -U ${socketPath}`],
-      ["name service socket", "echo x | nc -v -w 2 -U /var/run/mDNSResponder"],
+      ["name service socket", "echo x | nc -v -w 2 -U /private/var/run/mDNSResponder"], ["unix socket, with its reason", `/usr/bin/perl -MSocket -e 'socket(S,PF_UNIX,SOCK_STREAM,0) or die "s $!"; connect(S,sockaddr_un("${socketPath}")) or die "c $!"; print "GOT"'`],
       ["python tcp", py(`s=socket.create_connection(("1.1.1.1",443),4)`)],
       ["python udp", py(`s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.sendto(b"x",("127.0.0.1",${udpPort}))`)],
       ["python mapped address, other port", py(`s=socket.socket(socket.AF_INET6); s.settimeout(4); s.connect(("::ffff:127.0.0.1",${otherPort}))`)],
@@ -131,10 +131,11 @@ describe.skipIf(!mac)("on a Mac", { timeout: 120_000 }, () => {
     const proxy = createServer((socket) => { socket.on("error", () => {}); socket.once("data", (first) => { const to = /^CONNECT ([^:]+):(\d+)/.exec(first.toString()); if (!to) return void socket.destroy(); const out = connect(Number(to[2]), to[1], () => { socket.write("HTTP/1.1 200 OK\r\n\r\n"); socket.pipe(out).pipe(socket); }); out.on("error", () => socket.destroy()); }); });
     const port = await new Promise<number>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve((proxy.address() as AddressInfo).port))); const at = `http://127.0.0.1:${port}`;
     const environment = { HTTPS_PROXY: at, https_proxy: at, NODE_USE_ENV_PROXY: "1" };
-    for (const [name, script] of Object.entries({ curl: "/usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/", node: `./node -e 'fetch("https://example.com/").then((r)=>console.log(r.status))'`, python: `python3 -c 'import urllib.request;print(urllib.request.urlopen("https://example.com/",timeout=15).status)'`, git: "git ls-remote https://github.com/octocat/Hello-World HEAD", "apple git": "/usr/bin/git ls-remote https://github.com/octocat/Hello-World HEAD" })) { const one = await confined(script, port, { environment }); console.log(`PROXY ${name}: ${one.code} ${one.out.slice(0, 200).replaceAll("\n", " | ")}`); expect.soft(one.code, name).toBe(0); }
+    for (const [name, script] of Object.entries({ curl: "/usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://github.com/", node: `./node -e 'fetch("https://example.com/").then((r)=>console.log(r.status))'`, python: `python3 -c 'import urllib.request;print(urllib.request.urlopen("https://github.com/",timeout=15).status)'`, git: "git ls-remote https://github.com/octocat/Hello-World HEAD", "apple git": "/usr/bin/git ls-remote https://github.com/octocat/Hello-World HEAD" })) { const one = await confined(script, port, { environment }); console.log(`PROXY ${name}: ${one.code} ${one.out.slice(0, 200).replaceAll("\n", " | ")}`); expect.soft(one.code, name).toBe(0); }
     const look = "ls -la /etc/ssl /private/etc/ssl; for f in /etc/ssl/cert.pem /private/etc/ssl/cert.pem /private/etc/ssl/openssl.cnf; do head -c 20 $f >/dev/null && echo read $f; done; realpath /etc/ssl/cert.pem";
     for (const [name, one] of Object.entries({ as: await confined(look), "with no unreadable": await confined(look, null, { unreadable: [] }), "one pem": await confined(look, null, { unreadable: ["*.pem"] }), free: await free(look) })) console.log(`LOOK ${name}: ${one.code} ${one.out.replaceAll("\n", " | ")}`);
-    proxy.close();
+    const same = "export CURL_CA_BUNDLE=/private/etc/ssl/cert.pem SSL_CERT_FILE=/private/etc/ssl/cert.pem; /usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://example.com/; /usr/bin/curl -sS -m 15 -o /dev/null -w '%{http_code}' https://github.com/";
+    console.log("PROXY free, same certificates, example.com then github.com:", (await free(same)).out.replaceAll("\n", " | ")); proxy.close();
   });
 
   it("writes and reads only where it may", async () => {

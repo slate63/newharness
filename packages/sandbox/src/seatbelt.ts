@@ -71,7 +71,9 @@ function confinement(policy: SandboxPolicy, helperPort: number | null): { profil
     `(allow file-read* file-test-existence file-map-executable ${fixed("subpath", systemParts)})`,
     `(allow file-read* file-test-existence file-write-data file-ioctl ${fixed("literal", devices)})`,
     '(allow file-read-data file-test-existence file-write-data (subpath "/dev/fd"))',
-    `(allow file-read-metadata file-test-existence ${fixed("literal", ["/etc", "/tmp", "/var", "/dev"])} ${fixed("path-ancestors", [...programs, ...systemFiles, ...systemParts])} ${policy.mounts.map(({ host }) => `(path-ancestors ${given(host)})`).join(" ")})`,
+    `(allow file-read-metadata file-test-existence (literal "/dev") ${fixed("path-ancestors", [...programs, ...systemFiles, ...systemParts])} ${policy.mounts.map(({ host }) => `(path-ancestors ${given(host)})`).join(" ")})`,
+    // Links of the system that lead to its files. What they lead to is decided above.
+    `(allow file-read* file-test-existence ${fixed("literal", ["/etc", "/tmp", "/var"])})`,
     ...policy.mounts.map(({ host }) => `(allow file-read* file-test-existence process-exec* file-map-executable ${subpath(host)})`),
     ...writable.map((path) => `(allow file-write* ${subpath(path)})`),
     // Moved away, the folder would lie where no rule for its protected names fits.
@@ -168,7 +170,7 @@ export async function checkSeatbelt(): Promise<{ available: boolean; reason: str
       "writing beside the folder": "touch ../made", "reading beside the folder": "cat ../beside", "the home folder": 'ls "$PERSON"', "a protected name": "mkdir .vscode", "a file with a secret": "cat .ENV",
       "another program's environment": `perl -e '$m=pack("i3",1,49,${process.pid});$l=pack("Q",0);exit 0 if syscall(202,$m,3,0,$l,0,0)==0;print "$!";exit 1'`,
     };
-    const silent: Record<string, string> = { "the person's keys": 'cat "$PERSON/.ssh/config"', "a socket": "echo x | nc -w 1 -U /var/run/mDNSResponder", "another program": "open -g https://example.invalid/" };
+    const silent: Record<string, string> = { "the person's keys": 'cat "$PERSON/.ssh/config"', "a socket": "echo x | nc -w 1 -U /private/var/run/mDNSResponder", "another program": "open -g https://example.invalid/" };
     const works = await outcome(policy, `echo made > file && cat file; nc -v -G 3 -w 3 127.0.0.1 ${open} </dev/null`, open);
     if (!works.output.startsWith("made\n") || /not permitted/i.test(works.output)) return { available: false, reason: `${sentence} Nothing could be written in the folder, or the helper could not be reached.` };
     for (const [name, script] of [...Object.entries(refused), ...Object.entries(silent)]) {

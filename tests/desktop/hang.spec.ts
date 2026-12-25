@@ -20,8 +20,9 @@ const ways = {
   "only lists": "Promise.all([navigator.usb.getDevices(), navigator.hid.getDevices(), navigator.serial.getPorts(), navigator.mediaDevices.enumerateDevices()]).then((all) => all.map((each) => each.length))",
 } as const;
 type Way = keyof typeof ways;
-const parts: { part: string; kinds: (Way | "all but bluetooth" | "all, with the switch")[]; times: number }[] = [
+const parts: { part: string; kinds: (Way | "all as shipped" | "all but bluetooth" | "all, with the switch")[]; times: number }[] = [
   { part: "bluetooth", kinds: ["only bluetooth", "only bluetooth", "all but bluetooth", "all, with the switch"], times: 20 },
+  { part: "turns", kinds: ["all as shipped", "all, with the switch"], times: 45 },
   { part: "alone", kinds: ["only bluetooth"], times: 60 },
   { part: "others", kinds: ["only usb", "only hid", "only serial", "only midi", "only gamepad", "only lists"], times: 20 },
 ];

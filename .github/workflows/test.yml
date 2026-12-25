@@ -108,7 +108,7 @@ jobs:
 
   hang:
     name: Standstill ${{ matrix.part }} ${{ matrix.copy }}
-    strategy: { fail-fast: false, matrix: { part: [alone], copy: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { part: [turns, others], copy: [1] } }
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -122,4 +122,4 @@ jobs:
       - run: pnpm --filter @newharness/desktop electron:get
       - run: pnpm build && pnpm --filter @newharness/desktop build && pnpm --filter @newharness/desktop exec vite build --config vite.own.config.ts
       - run: for kind in filled loose; do for part in main preload; do pnpm --filter @newharness/desktop exec vite build --config vite.filled.config.ts --mode $kind-$part; done; cp -R apps/desktop/dist/windows apps/desktop/dist/windows-preload.cjs tests/desktop/$kind/dist/; done
-      - run: pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop hang -g "${{ matrix.part }}:"
+      - run: pnpm exec playwright test -c tests/desktop/playwright.config.ts --output test-results/desktop hang -g "${{ matrix.part }}:" --workers 3 --fully-parallel

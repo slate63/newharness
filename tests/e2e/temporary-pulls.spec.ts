@@ -25,7 +25,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   writeFileSync(join(work, "cart.js"), "export const total = (items) => items.length;\n");
   git(work, "add", "-A"); git(work, "commit", "-qm", "one"); git(work, "push", "-q", bare, "main");
   host.signIn = `ada:${token}`;
-  let theirs: Theirs | undefined, isAway = false, merges = 0;
+  let theirs: Theirs | undefined, isAway = false;
   const json = (value: unknown, status = 200) => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   const head = () => read(bare, "rev-parse", `refs/heads/${theirs?.head}`);
   const shown = (pull: Theirs) => ({
@@ -55,7 +55,7 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
     if (path === "/actions/runs/7/jobs") return json({ jobs: [{ id: 71, name: "lint", status: "completed", conclusion: "success", html_url: "https://git.example/job/71" }, { id: 72, name: "unit tests", status: "completed", conclusion: "failure", html_url: "https://git.example/job/72" }] });
     if (path === "/actions/jobs/72/logs") return { status: 200, headers: { "content-type": "text/plain" }, body: `${Array.from({ length: 80 }, (_, line) => `line ${line}`).join("\n")}\n\u001b[31mexpected 3 but got 2\u001b[0m\n` };
     if (path === "/pulls/42") { git(bare, "update-ref", "refs/pull/42/head", head()); return json(shown(theirs)); }
-    if (path === "/pulls/42/merge") { if (body.sha !== head()) return json({ message: "Head branch was modified" }, 409); merges++; theirs.merged = true; return json({ merged: true }); }
+    if (path === "/pulls/42/merge") { if (body.sha !== head()) return json({ message: "Head branch was modified" }, 409); theirs.merged = true; return json({ merged: true }); }
     if (path === "/pulls/42/files") return json([{ filename: "cart.js", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-export const total = (items) => items.length;\n+export const total = (items) => items.reduce((sum, { price }) => sum + price, 0);" }]);
     if (path.startsWith("/contents/")) return { body: execFileSync("git", ["show", `${new URLSearchParams(request.path.split("?")[1]).get("ref")}:${path.slice("/contents/".length)}`], { cwd: bare, encoding: "utf8" }) };
     if (path === "/pulls/42/comments/5/replies" || path === "/pulls/42/comments" && request.method === "POST") { theirs.answers.push(String(body.body)); return json({ id: 60 }, 201); }
@@ -79,8 +79,8 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
     server.model.script = ({ messages }) => {
       const text = String(messages.at(-1)?.content);
       if (text.includes("Repair only this")) return { text: JSON.stringify({ old_text: "sum + price", new_text: "sum + (price ?? 0)" }) };
-      if (text.includes("Try to show")) return { text: JSON.stringify({ verdict: text.includes("name says") ? "wrong" : "right" }), delayMs: 300 };
-      if (text.includes("Give at most 3")) return { text: JSON.stringify({ findings: [{ line: 1, quote: "export const total = (items) => items.reduce((sum, { price }) => sum + price, 0);", problem: "A price that is missing makes the whole total NaN.", seriousness: "high" }] }), delayMs: 1500 };
+      if (text.includes("Try to show")) return { text: JSON.stringify({ verdict: text.includes("name says") ? "wrong" : "right" }), delayMs: 20 };
+      if (text.includes("Give at most 3")) return { text: JSON.stringify({ findings: [{ line: 1, quote: "export const total = (items) => items.reduce((sum, { price }) => sum + price, 0);", problem: "A price that is missing makes the whole total NaN.", seriousness: "high" }] }), delayMs: 60 };
       return { text: "I looked at it." };
     };
 

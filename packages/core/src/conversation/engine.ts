@@ -1294,7 +1294,7 @@ export class Engine {
     this.#aside.set(id, pending);
     try {
       return await new Promise<Answer>((resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("Stopped.")), { once: true });
+        signal.addEventListener("abort", () => { pending.delete(request.id); reject(new Error("Stopped.")); }, { once: true });
         pending.set(request.id, { request, resolve, reject });
         this.#sendPending(space, id);
       });
@@ -1317,7 +1317,8 @@ export class Engine {
       return !run.abort.signal.aborted && this.#hooks.waiting(space, id, pending);
     };
     return new Promise<Answer>((resolve, reject) => {
-      const takeBack = () => reject(new Error("Stopped."));
+      // Gone at once, so that a question which takes its place never stands beside it.
+      const takeBack = () => { run.pending.delete(request.id); reject(new Error("Stopped.")); };
       if (run.abort.signal.aborted || signal?.aborted) return takeBack();
       signal?.addEventListener("abort", takeBack, { once: true });
       run.pending.set(request.id, { request, resolve, reject });

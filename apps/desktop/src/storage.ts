@@ -33,6 +33,12 @@ export class AppStorage {
     } catch { return {}; }
   }
 
+  /** Whether the computer is kept awake while the app works. */
+  keepsAwake(): boolean {
+    try { return (JSON.parse(readFileSync(join(this.#folder, "daily.json"), "utf8")) as { keepsAwake?: unknown }).keepsAwake === true; } catch { return false; }
+  }
+  saveKeepsAwake(keepsAwake: boolean): void { this.#write("daily.json", { keepsAwake }); }
+
   /** The old file stays whole until the new one is. */
   #write(name: string, value: unknown): void {
     const file = join(this.#folder, name);

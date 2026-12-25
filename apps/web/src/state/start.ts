@@ -13,7 +13,7 @@ import { followBack } from "./layers.ts";
 import { followAddress, go, parseRoute, route, routeAddress } from "./route.ts";
 import { loadFolders } from "./folders.ts";
 import { isQuick, openInWindow, watchQuick } from "./quick.ts";
-import { watchComputer } from "./this-computer.ts";
+import { takeOpened, watchComputer } from "./this-computer.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
 import { loadJobs } from "./jobs.ts";
@@ -53,6 +53,7 @@ export async function catchUp(): Promise<void> {
   person = info.user.id;
   if (info.mustAddSecondFactor) return;
   void takeShared(info.user.id);
+  if (!isQuick()) void takeOpened(openConversation);
   reportPresence();
   reopen();
   const has = (feature: string, load: () => Promise<void>): void => {
@@ -83,6 +84,7 @@ function openAt(address: string): void {
   if (isQuick() && next.screen === "conversation") void openInWindow(next.id);
   else go(next);
 }
+const openConversation = (id: string): void => openAt(routeAddress({ screen: "conversation", id }));
 /** The service worker took the click and brought this page to the front. */
 function watchWorker(): void {
   if (!("serviceWorker" in navigator)) return;
@@ -138,7 +140,8 @@ export function startInterface(): void {
   for (const kind of ["click", "keydown"]) addEventListener(kind, () => { if (preferences.get().settings?.sound) unlockSound(); }, { capture: true });
   followAddress();
   watchWorker();
-  watchComputer((id) => openAt(routeAddress({ screen: "conversation", id })));
+  // What is opened with the desktop app, and its folders, are for the page in its main window.
+  if (!isQuick()) watchComputer(openConversation);
   watchShared();
   watchQuick();
   followBack();

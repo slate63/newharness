@@ -6,6 +6,8 @@ export const strings = {
   sentAway: (host: string) => `${host} led to another address, which this window does not open.`,
   away: (host: string) => `Cannot reach ${host}.`, awayMac: "If you refused access to your network, allow it in System Settings, Privacy & Security, Local Network.", again: "Try again",
   leave: "Leave without saving?", leaveHelp: "What you changed on this page is not saved yet.", stay: "Stay", leaveNow: "Leave",
+  startAtSignIn: "Start at Sign-in", keepAwake: "Keep Awake While Working",
+  startNotChanged: "Your system did not change this.", startNotChangedHelp: "Look in your system's settings for the apps that open when you sign in.",
   windows: {
     server: "Server", cancel: "Cancel",
     addressTitle: "Your server", addressLabel: "Address of your server", addressExample: "http://192.0.2.10:8080", goOn: "Continue",

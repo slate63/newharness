@@ -1,6 +1,7 @@
 import { type BrowserWindow, shell, type WebContents, type WebFrameMain } from "electron";
-import { type Answer, type CallName, type EventName, longestText, mainCalls, quickCalls } from "./bridge-shapes.ts";
+import { type Answer, type CallName, type EventName, longestText, mainCalls, type Note, quickCalls } from "./bridge-shapes.ts";
 import { type Computer, type ComputerState, Refusal } from "./computer.ts";
+import type { Inbox } from "./inbox.ts";
 import { Notices } from "./page-notices.ts";
 import { bringForward } from "./page-window.ts";
 import { isServer, type Origins } from "./session-rules.ts";
@@ -11,7 +12,7 @@ import { isServer, type Origins } from "./session-rules.ts";
  */
 
 /** So many calls of a kind are carried out within a minute. What brings something to the front is rare, because a person is behind it. */
-const mostInAMinute: Record<CallName, number> = { state: 60, chooseFolder: 5, openFolders: 5, connect: 5, notify: 10, reveal: 10, openConversation: 10 };
+const mostInAMinute: Record<CallName, number> = { state: 60, chooseFolder: 5, openFolders: 5, connect: 5, notify: 10, reveal: 10, take: 120, openConversation: 10 };
 
 const refuse = (): never => { throw new Refusal("refused"); };
 const nothing = (args: unknown): void => { if (args !== undefined) refuse(); };
@@ -44,9 +45,12 @@ export type PageBridge = {
    * so a page gains nothing by being shown twice.
    */
   serveQuick(window: BrowserWindow): void;
+  /** Asks the person whether to connect this computer, because a link wants it. Gives why nobody was asked. */
+  connectByLink(join: string): Promise<Note | undefined>;
 };
 
-export function openBridge(window: BrowserWindow, origins: Origins, computer: Computer): PageBridge {
+/** `inbox` holds what was opened with the app. */
+export function openBridge(window: BrowserWindow, origins: Origins, computer: Computer, inbox: Inbox): PageBridge {
   /** Asked at every call, because the frame can hold another page by now. What a page of the server shows without its rights has the origin `null`. */
   const isServersPage = ({ mainFrame }: WebContents, frame: WebFrameMain | null): frame is WebFrameMain =>
     frame !== null && !frame.detached && frame.frameTreeNodeId === mainFrame.frameTreeNodeId && frame.origin === origins.server && isServer(origins, frame.url);
@@ -73,7 +77,12 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
   const notices = new Notices(window, (conversationId) => send("open", { conversationId }));
 
   const calls: Record<CallName, (args: unknown, from: BrowserWindow) => unknown> = {
-    state: (args) => { nothing(args); return shown(computer.state()); },
+    state: (args) => {
+      nothing(args);
+      // The page listens from now on, and may have missed that something waits.
+      if (inbox.isWaiting()) setImmediate(() => send("compose", {}));
+      return shown(computer.state());
+    },
     openFolders: (args) => { nothing(args); computer.openFolders(); return true; },
     chooseFolder: async (args) => {
       nothing(args);
@@ -102,6 +111,12 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
       bringForward(window);
       return isHeard;
     },
+    // With "nothing" the page says that nobody is there any more to take it.
+    take: (args) => {
+      if (args !== "nothing") { nothing(args); return inbox.take(); }
+      inbox.empty();
+      return null;
+    },
   };
 
   const serve = (from: BrowserWindow, allowed: readonly CallName[]): void => from.webContents.ipc.handle("bridge", async ({ senderFrame }, name: unknown, args: unknown): Promise<Answer> => {
@@ -109,7 +124,9 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
       const asked = allowed.find((each) => each === name);
       if (!isServersPage(from.webContents, senderFrame) || asked === undefined) return { problem: "refused" };
       count(asked);
-      return { value: await calls[asked](args, from) };
+      const value = await calls[asked](args, from);
+      // It may have taken a while, and what was opened with the app is for this page alone.
+      return isServersPage(from.webContents, senderFrame) ? { value } : { problem: "refused" };
     } catch (error) {
       if (error instanceof Refusal) return { problem: error.problem };
       console.error("A call of the page failed:", error);
@@ -117,5 +134,17 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
     }
   });
   serve(window, mainCalls);
-  return { tell: send, stateChanged: () => { send("state", shown(computer.state())); }, serveQuick: (quick) => serve(quick, quickCalls) };
+  return {
+    tell: send, stateChanged: () => { send("state", shown(computer.state())); }, serveQuick: (quick) => serve(quick, quickCalls),
+    connectByLink: async (join) => {
+      if (computer.state().connected) return "connected";
+      try { await once(() => computer.connect(join)); } catch (error) {
+        if (!(error instanceof Refusal)) console.error("Connecting by a link failed:", error);
+        // When another window asks already, the person sees that one.
+        else if (error.problem === "already-open") return undefined;
+        return "not-available";
+      }
+      return undefined;
+    },
+  };
 }

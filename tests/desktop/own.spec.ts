@@ -231,12 +231,16 @@ test("connecting, linking and the list of folders", async () => {
   await page.waitForTimeout(700);
   await running.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith("data:"))?.focus(); });
   await page.waitForTimeout(300);
-  const everything = await middle(page, ".folder button:text-is('Put back everything')");
+  const everything = await middle(page, ".folder:first-child button:text-is('Put back everything')");
   await running.evaluate((_electron, state) => { const world = globalThis as unknown as World; world.open.showFolders(state as never, (act) => world.acts.push(act)); }, folders);
   await click(everything);
   await page.waitForTimeout(800);
   expect(await running.evaluate(() => (globalThis as unknown as World).acts)).toEqual([]);
-  const back = page.getByRole("button", { name: "Put back src/plan.md" });
+  // Every button is told from every other by what is heard.
+  const names = await page.locator("button:not([hidden])").evaluateAll((all) => all.map((each) => { const { ariaLabel, textContent } = each as unknown as { ariaLabel: string | null; textContent: string }; return ariaLabel ?? textContent; }));
+  console.log("HEARD", JSON.stringify(names));
+  expect(new Set(names).size).toBe(names.length);
+  const back = page.getByRole("button", { name: "Put back src/plan.md, project-a", exact: true });
   await back.focus();
   const more = structuredClone(folders);
   const push = (state: object[]) => running.evaluate((_electron, all) => (globalThis as unknown as World).open.updateFolders(all as never), state);
@@ -247,9 +251,9 @@ test("connecting, linking and the list of folders", async () => {
   expect(await page.getByRole("button", { name: "Remove" }).nth(1).boundingBox()).toEqual(before);
   await expect(back).toBeFocused();
   await back.click();
-  await page.getByRole("button", { name: "Pause" }).first().click();
+  await page.getByRole("button", { name: "Pause, project-a", exact: true }).click();
   // Off, so nothing happens.
-  await page.getByRole("button", { name: "Go on" }).first().click({ force: true });
+  await page.getByRole("button", { name: "Go on, project-a", exact: true }).click({ force: true });
   await page.getByRole("button", { name: "Stop all work" }).click();
   await page.evaluate("own.act({ do: 'putBack', folderId: 'f1', callId: 'c1' }); own.act({ do: 'remove', folderId: 'x' }); own.act({ do: 'putBackAll', folderId: 'f2' })");
   await page.waitForTimeout(300);
@@ -277,7 +281,8 @@ test("each window has only its calls, and nothing leads out of it", async () => 
   await look("question");
   console.log("CALLS", JSON.stringify(has));
   expect(has).toEqual({ folders: "act,onChange,read,shown", address: "answer,read,shown", connect: "answer,read,shown", folder: "answer,read,shown", question: "answer,read,shown" });
-  const server = await hostileServer(), page = await question();
+  const server = await hostileServer();
+  await question();
   const tried = await running.evaluate(async ({ BrowserWindow }, to) => {
     const window = BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().endsWith("question.html")), contents = window?.webContents;
     // Without a debugger, so that the content policy holds.

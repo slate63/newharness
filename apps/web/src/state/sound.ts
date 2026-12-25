@@ -1,7 +1,8 @@
-/** Two short tones for a notification, made here so that no file is needed. */
-const tones = [660, 880];
+/** Short tones, made here so that no file is needed. */
+const forNotice = { tones: [660, 880], loudness: 0.15 };
+/** One soft tone: what was said has arrived, and the answer takes a moment. */
+const forWaiting = { tones: [440], loudness: 0.05 };
 const seconds = 0.12;
-const loudness = 0.15;
 
 let context: AudioContext | undefined;
 let unlocked = false;
@@ -23,15 +24,18 @@ export function unlockSound(): void {
   }
 }
 
+export const playSound = (): Promise<void> => play(forNotice);
+export const playWaiting = (): Promise<void> => play(forWaiting);
+
 /** Plays the tones, or nothing where the browser does not allow it now. Never later: a sound that is late tells of nothing. */
-export async function playSound(): Promise<void> {
+async function play({ tones, loudness }: typeof forNotice): Promise<void> {
   playing++;
   try {
     const audio = context ??= new AudioContext();
     await Promise.race([audio.resume(), new Promise((resolve) => { setTimeout(resolve, 1000); })]);
     if (audio.state !== "running") return;
     const begin = audio.currentTime + 0.02;
-    await Promise.all(tones.map((frequency, index) => playTone(audio, frequency, begin + index * seconds)));
+    await Promise.all(tones.map((frequency, index) => playTone(audio, frequency, loudness, begin + index * seconds)));
   } catch {
     // Silence is all there is to say here.
   } finally {
@@ -40,7 +44,7 @@ export async function playSound(): Promise<void> {
   }
 }
 
-function playTone(audio: AudioContext, frequency: number, begin: number): Promise<void> {
+function playTone(audio: AudioContext, frequency: number, loudness: number, begin: number): Promise<void> {
   const tone = new OscillatorNode(audio, { frequency });
   const volume = new GainNode(audio, { gain: 0 });
   // Begins and ends softly, because a sudden start is heard as a crack.

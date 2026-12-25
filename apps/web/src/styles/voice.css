@@ -16,3 +16,23 @@
 .dictate-level { inline-size: 6rem; block-size: 0.35rem; overflow: hidden; border-radius: 1rem; background: var(--line); }
 .dictate-level > span { display: block; block-size: 100%; border-radius: inherit; background: var(--accent); }
 .dictate-time { font-variant-numeric: tabular-nums; }
+.talk { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: calc(1.5rem + var(--bar-top)) calc(1rem + var(--bar-right)) calc(1.5rem + var(--bar-bottom)) calc(1rem + var(--bar-left)); border: 0; background: var(--page); color: var(--text); overflow-y: auto; overflow-wrap: anywhere; }
+.talk[open] { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; }
+/* The rest stays in view when a card needs room. */
+.talk-middle { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; width: 100%; max-width: 36rem; text-align: center; }
+.talk-sign { position: relative; display: grid; place-items: center; width: 10rem; height: 10rem; margin-block: 2rem 1rem; padding: 0; border: 0; border-radius: 50%; background: var(--accent-soft); color: var(--accent); cursor: pointer; }
+.talk-sign:focus-visible { border-radius: 50%; }
+.talk-ring { position: absolute; inset: 0; border: 3px solid var(--accent); border-radius: 50%; transition: transform 0.1s linear; pointer-events: none; }
+.talk[data-state="speaking"] .talk-sign { background: var(--accent-strong); color: var(--accent-text); }
+.talk[data-state="paused"] .talk-sign, .talk[data-state="starting"] .talk-sign { background: var(--sunken); color: var(--muted); }
+.talk[data-state="thinking"] .talk-sign > .icon { animation: talk-waits 1.4s ease-in-out infinite; }
+@keyframes talk-waits { 50% { opacity: 0.35; } }
+.talk-state { font-size: 1.25rem; font-weight: 650; text-wrap: balance; }
+.talk-hint { min-height: 1.55em; color: var(--muted); }
+.talk-last { max-height: 9rem; overflow-y: auto; font-size: 1.0625rem; }
+.talk > .pending { flex: none; width: 100%; max-width: var(--measure); }
+.talk:has(> .pending) .talk-sign { width: 5rem; height: 5rem; margin-block: 0; }
+.talk:has(> .pending) .talk-sign > .icon { width: 2rem; height: 2rem; }
+.talk-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+.talk-actions .button { min-width: 8rem; min-height: 3rem; justify-content: center; }
+@media (forced-colors: active) { .talk-sign { border: 2px solid ButtonText; } }

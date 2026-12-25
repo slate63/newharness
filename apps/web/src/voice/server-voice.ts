@@ -66,6 +66,7 @@ export const serverVoice: Speaker = {
       if (current === mine) current = null;
     }
   },
+  unlock() { unlocked(); },
   prepare(piece) {
     if (ahead?.piece === piece) return;
     ahead?.abort.abort();

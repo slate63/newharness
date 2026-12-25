@@ -3,7 +3,10 @@ import { findModel, modelLabel, models } from "../state/models.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
 import { Icon } from "../ui/icons.tsx";
+import { Button } from "../ui/button.tsx";
 import { MenuItem, Popover } from "../ui/popover.tsx";
+import { begin } from "../voice/talk-session.ts";
+import { useTalking } from "../voice/status.ts";
 import { ModelMenu } from "./model-menu.tsx";
 
 const words = strings.chat;
@@ -27,6 +30,14 @@ export function EffortPicker({ model, value, blocked, onSelect }: { model: Model
       {(close) => efforts.map((effort) => <MenuItem key={effort} checked={effort === value} onSelect={() => { close(); onSelect(effort); }}>{words.efforts[effort]}</MenuItem>)}
     </Popover>
   );
+}
+
+/** Begins to talk in this chat. */
+export function TalkButton({ id, blocked }: { id: string; blocked: string | null }) {
+  const { offered, reason } = useTalking();
+  const { talk, talkHint } = strings.voice.talk;
+  if (!offered) return null;
+  return <Button className="talk-button" look="quiet" small icon="talk" aria-label={talk} hint={talkHint} needsServer blocked={reason ?? blocked} onClick={() => void begin(id)}><span className="only-wide">{talk}</span></Button>;
 }
 
 const Caret = () => <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>;

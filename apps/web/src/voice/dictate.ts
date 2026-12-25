@@ -63,7 +63,7 @@ function put(draftId: string, text: string): void {
 }
 
 /** Tried once more before it is given up. */
-const hear = async (wav: Uint8Array<ArrayBuffer>): Promise<string> => {
+export const hear = async (wav: Uint8Array<ArrayBuffer>): Promise<string> => {
   const language = preferences.get().settings?.voice.language ?? null;
   return sendSound(wav, language).catch(() => sendSound(wav, language));
 };

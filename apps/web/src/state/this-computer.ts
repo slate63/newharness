@@ -1,6 +1,11 @@
-import { type ComputerState, desktop } from "../desktop-bridge.ts";
+import { type ComputerState, desktop, type Opened } from "../desktop-bridge.ts";
 import { strings } from "../strings.ts";
 import { attempt } from "./calls.ts";
+import { addFiles, changeDraft, draftOf, drafts, newChat } from "./drafts.ts";
+import { go, route } from "./route.ts";
+import { serverInfo } from "./server-info.ts";
+import { onLeft, session } from "./session.ts";
+import { sharedNotice } from "./shared.ts";
 import { createStore, useStore } from "./store.ts";
 import { showToast } from "./toasts.ts";
 import { loadWorkspaces, workspaces } from "./workspaces.ts";
@@ -16,6 +21,12 @@ export function watchComputer(open: (conversationId: string) => void): void {
   if (!app) return;
   app.onOpen(open);
   app.onState((state) => thisComputer.set(state));
+  let isWaiting = false;
+  const say = (): void => { if (isWaiting && ["signed-out", "setup"].includes(session.get().phase)) sharedNotice.set(words.opened.signIn); };
+  app.onOpened(() => { isWaiting = true; say(); void takeOpened(open); });
+  session.subscribe(() => { say(); if (session.get().phase === "signed-in") isWaiting = false; });
+  addEventListener("keydown", () => { typedAt = performance.now(); }, { capture: true });
+  onLeft(() => { visit = {}; dropLinkText(); });
   // Nobody asked for this, so nobody is told when it fails.
   void attempt(async () => thisComputer.set(await app.state()), () => undefined);
 }
@@ -38,3 +49,56 @@ export const revealLabel = (): string => words.reveal[desktop()?.platform ?? "li
 export const revealFile = (workspaceId: string, path: string): Promise<unknown> => attempt(async () => {
   if ((await desktop()?.reveal(workspaceId, path)) === false) showToast("error", words.notRevealed);
 });
+
+/** A text that a link brought and that is not in the message box, because something of the person stands there. Only the last one is kept. */
+export const linkText = createStore<{ text: string }>({ text: "" });
+export const dropLinkText = (): void => linkText.set({ text: "" });
+export function addLinkText(): void {
+  const { text } = linkText.get();
+  dropLinkText();
+  if (text) changeDraft(newChat, (draft) => ({ ...draft, text: draft.text ? `${draft.text}\n${text}` : text, fromLink: true }));
+}
+
+/** Another one after each signing out, so that nothing that was on its way reaches the next person at this page. */
+let visit = {};
+let typedAt = -Infinity;
+const justNow = 2000;
+/** Whether the person is in the middle of something. A link, which any web page can call, then does not change what is before them. */
+function isWriting(): boolean {
+  if (performance.now() - typedAt < justNow || document.querySelector("dialog[open]")) return true;
+  const at = document.activeElement;
+  return at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement ? at.value !== "" : at instanceof HTMLElement && at.isContentEditable;
+}
+
+let isTaking = false, isMore = false;
+/** Takes what was opened with the desktop app. The app keeps it until somebody is signed in, because until then nobody can say whose it is. */
+export async function takeOpened(open: (conversationId: string) => void): Promise<void> {
+  const app = desktop(), { info } = serverInfo.get();
+  if (!app || session.get().phase !== "signed-in" || !info || info.mustAddSecondFactor) return;
+  isMore = isTaking;
+  if (isTaking) return;
+  isTaking = true;
+  const now = visit;
+  try {
+    for (let next = await app.take(); next !== null && now === visit; next = await app.take()) show(next, open);
+  } catch { /* An older app cannot do this, and nobody asked for it. */ } finally { isTaking = false; }
+  if (isMore) await takeOpened(open);
+}
+
+function show(opened: Opened, open: (conversationId: string) => void): void {
+  const { files, notes, text: brought, chat, show: label } = words.opened;
+  const toNew = (): void => { if (route.get().screen !== "new") go({ screen: "new" }); };
+  const lead = (says: string, run: () => void): void => { if (isWriting()) showToast("info", says, { label, run }, undefined, 60); else run(); };
+  switch (opened.kind) {
+    case "file":
+      toNew();
+      addFiles(newChat, [opened.file]);
+      return showToast("info", files);
+    case "conversation": return lead(chat, () => open(opened.id));
+    case "text":
+      linkText.set({ text: opened.text });
+      if (draftOf(drafts.get(), newChat).text === "") addLinkText();
+      return route.get().screen === "new" ? undefined : lead(brought, toNew);
+    case "note": return showToast("error", opened.name ? `${opened.name}: ${notes[opened.note]}` : notes[opened.note]);
+  }
+}

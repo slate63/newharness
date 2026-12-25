@@ -16,6 +16,10 @@ export type ComputerState = { connected: boolean; folders: { id: string; name: s
 /** What the server's page can ask of this computer. Each decision in it is the person's, in a window of the app; the page only learns how it ended. */
 export type Computer = {
   state(): ComputerState;
+  /** Whether something runs on this computer for a linked folder right now. What the server does by itself does not count. */
+  isWorking(): boolean;
+  /** Hears whenever one of the two above is another. */
+  onChange(listener: () => void): void;
   /** Shows the list of linked folders. */
   openFolders(): void;
   /** Lets the person choose a folder and link it. Undefined when they did not. */
@@ -34,6 +38,7 @@ const notYet = (): Promise<never> => Promise.reject(new Refusal("not-available")
 /** The app does not connect to the server as a computer yet, so nothing can be linked, and it says so. The list of folders is there and empty. */
 export const computer: Computer = {
   state: () => ({ connected: false, folders: [] }),
+  isWorking: () => false, onChange: () => undefined,
   openFolders: () => showFolders([], () => undefined),
   chooseFolder: notYet, connect: notYet, fileInLinkedFolder: notYet,
 };

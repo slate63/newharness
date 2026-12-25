@@ -9,9 +9,11 @@ import { useProject } from "../state/projects.ts";
 import { go } from "../state/route.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
+import { addLinkText, dropLinkText, linkText } from "../state/this-computer.ts";
 import { strings } from "../strings.ts";
+import { Button } from "../ui/button.tsx";
 import { TextArea, Switch } from "../ui/field.tsx";
-import { Loading } from "../ui/parts.tsx";
+import { Loading, Notice } from "../ui/parts.tsx";
 import { AddModel, NoModelForMember } from "./add-model.tsx";
 import { LocationPicker, ProjectPicker } from "../workspaces/place.tsx";
 import { Composer } from "./composer.tsx";
@@ -59,6 +61,7 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
           <p className="new-chat-lead">{project ? strings.projects.newChatIn(project.name) : words.newLead}</p>
           <ModelTrouble model={model} />
           {!picked && <OwnModelAway />}
+          <TextFromLink />
           <Composer
             draftId={newChat} incognito={incognito} projectId={projectId} newChat={options} blocked={starting ? words.sending : model ? null : words.noModel} onSend={() => void start()}
             beside={<WebSwitch on={web.on} model={model} research={!incognito} onSwitch={web.choose} />}
@@ -79,5 +82,18 @@ function NewChatForm({ main, projectId }: { main: ModelRef | null; projectId: st
         </div>
       </div>
     </DropArea>
+  );
+}
+
+/** A text that a link brought while the person had written something of their own already. */
+function TextFromLink() {
+  const { text } = useStore(linkText);
+  const { waiting, add, drop } = strings.desktop.opened;
+  if (text === "") return null;
+  return (
+    <Notice action={<><Button small onClick={addLinkText}>{add}</Button><Button look="quiet" small onClick={dropLinkText}>{drop}</Button></>}>
+      <p role="status">{waiting}</p>
+      <p className="link-text pre-line" dir="auto">{text}</p>
+    </Notice>
   );
 }

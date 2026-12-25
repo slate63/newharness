@@ -26,7 +26,7 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 - A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
 - One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
 
-**The page can ask the app for six things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
+**The page can ask the app for seven things and no more.** It can take what the person opened with the app, of which more below, hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
 
 - Whatever links, allows, changes or connects is decided in a window of the app. The page hears only how it ended, and cannot give such a window any words.
 - The app checks at every call, in its own program, that the window's own page asks and that it is the server's page at that moment. A frame is refused, and so is a page of the server that is shown without its rights.
@@ -39,6 +39,25 @@ What the page gets is checked in the page as well, since app and server can be o
 **Notifications of the page are shown by the app.** The engine refuses the page's own, and at an address without a certificate it would have none. Signs that turn the direction of a text are taken out. On Linux "<" is replaced, because the system would read markup there and open a link in it without a question. They go away when the window comes to the front. After one that fails, no other is tried for a minute, and the page shows its own message instead.
 
 **The address is asked for in a window too.** There is no switch for it on the command line, because whoever can start the app with words of their own, such as a link, could name another server. The same window says when the server cannot be reached.
+
+### Links and files that open the app
+
+**A link only brings something in front of the person.** Any web page and any mail can call a link that begins with `newharness:`. There are three: one shows a conversation, one brings a text of at most 4,000 characters for a new chat, and one asks whether to connect this computer. What is not exactly one of these does nothing, and does not bring the window to the front either.
+
+- The text stands in the message box with the words that it came from a link. As long as some of it is there, Enter makes a new line and only the Send button sends, because the text can come while somebody types.
+- It never takes the place of what the person wrote. It then waits beside the message box until they add or discard it. Only the last one waits.
+- While the person writes, the page does not change what is before them. It offers to go there.
+- Characters that cannot be seen are taken out of the text, and long gaps are cut, so that nobody sends what they did not see.
+- A link that wants to connect the computer asks in a window of the app. It is refused when a server is connected, and after one question the next link has to wait a minute.
+- Five links in a minute do something. Those beyond do nothing, and each of them makes the wait longer.
+
+**Only the person names a file.** It comes from the icon or from "Open with", never from a link or the page. The app looks at it without opening it and takes regular files only: no folder, no link to a file, no device, no pipe. It reads each file once through one open handle, after it knows the size, and gives nothing when the file is not the one that was chosen or changes meanwhile. The page gets the bytes and the name, and never where the file lies. They go into a new chat and by the page's usual way to the server.
+
+**What was opened waits in the app until the page takes it.** The app only says that something waits. The page takes it once somebody is signed in, one thing at a time. The app checks before and after the reading that the server's page asks. At most 20 files wait, with 100 MB together, for ten minutes.
+
+**A second start hands over what it was given, and nothing else.** On Windows and Linux links and files come as words of a new start. That start reads them itself and hands over one link or a list of paths. No switch goes along. Where anything stands beside a link, the start ends, because the link may have brought it.
+
+**Two switches in the menu are off at first:** starting when the person signs in to the computer, and keeping it awake while something works on it. The page neither sees nor changes them.
 
 **A server never has Electron.** The image leaves the package out of its install, and the package fetches its program only when somebody asks for it.
 
@@ -71,3 +90,7 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 - The page cannot take a notification back. When the server signs somebody out while the window is behind others, those that stand stay until it comes to the front.
 - The app does not connect as a computer yet. It says so when it is asked for a folder, for connecting or for a file.
 - Another address of the server means that the app starts again.
+- On macOS the system brings the app to the front for each link, before the app can judge it.
+- The app cannot tell whether somebody is signed in. The page knows, so an altered page of the server could take what waits without that. It could do as much once the person signs in.
+- What was opened while no address of a server is known is lost on macOS, because the app starts again.
+- Keeping the computer awake has no effect yet, because nothing works on it before it can be connected. Starting at sign-in is offered on macOS and Windows only.

@@ -97,7 +97,7 @@ A job waits as well, also one that began by itself. Its state is then **Waiting 
 
 ## Folders that lie on a computer
 
-A computer can offer folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
+A computer can link folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
 
 - **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected, paused there or no longer linked.
 - **When the computer is not connected,** a new message there is not sent. Start it and send it again. A job waits. Nothing runs on the server instead.

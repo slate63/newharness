@@ -27,3 +27,5 @@ Whoever runs a runner can mount folders of that computer below `/folders`. Each 
 - Instruction files in the folder are not read by themselves, because nobody can say on a runner that they are trusted.
 - When one mounted folder lies in another, each has an undo of its own. What was changed through the one counts for the other as changed by somebody else.
 - At most 20 folders are offered. Those that were offered before go first.
+
+It was tried in real containers on Linux with Docker: files, commands, undo, protected names, a new container, a folder that was taken away, and other people on a shared runner. It was not tried on Docker Desktop, on a NAS or with a folder on a network disk.

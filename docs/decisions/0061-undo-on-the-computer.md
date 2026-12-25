@@ -34,7 +34,9 @@ Before the assistant changes a file in a folder that a person linked from their 
 
 ## What is given up
 
-- A folder is known by its name when a file in it is looked for. When somebody renames a folder, the assistant makes one of the old name, and the old one comes back in its place later, the files that were made in the old one are taken for gone in between. They stay, and are not named.
+- When a folder is renamed and another one of its name takes its place, what the assistant made in the first one is not found. It is named and can be put back once the first one is there again. When such a file had been moved there, its old text can go back to where it was, but only after a yes. When a program removes a folder for good and makes it anew, this is named for 30 days as well.
+- An empty folder that the assistant made can stay when it is not certain that it is the same one. It is named once.
+- While folders are swapped for others again and again, a file can be named as changed by somebody else although only its folder was. It waits for a yes. A change that failed at such a moment stays open until its folder is there again, and until then the assistant cannot change that file.
 - When the app ends in the middle of a write, an unfinished file named `.nh-….tmp` can stay beside the file. The assistant never sees it, and the file itself is whole.
 - On a Mac a file is moved in several steps. When the app ends between them, the file lies under such a name, and putting it back takes the kept content. A file over 64 MB has none, so there it has to be renamed by hand.
 - Before each change the old content is read and written once more, and the disk is waited for twice.

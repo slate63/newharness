@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { hostileServer, machine } from "./hostile.ts";
-import { asked, handedOver, launch, mainPage, runToItsEnd, seenBy } from "./launch.ts";
+import { asked, handedOver, launch, mainPage, quit, runToItsEnd, seenBy } from "./launch.ts";
 import { mayRequest, panelNamed, readAddress } from "../../apps/desktop/src/session-rules.ts";
 
 type View = { out: Record<string, string>; go(targets: object, udp: number): void; leaveBy: Record<string, (to: string) => void> };
@@ -30,7 +30,7 @@ test("without the app's rules nearly everything gets out, so the listeners hear 
   server.stop();
 });
 
-for (const loose of ["", "without the filter of requests", "without the proxy rule"]) test(`a hostile page reaches nobody ${loose}`, async () => {
+for (const loose of ["", "without the filter of requests", "without the proxy rule", ...[2, 3, 4, 5, 6].map((time) => `without the proxy rule, time ${time}`)]) test(`a hostile page reaches nobody ${loose}`, async () => {
   const server = await hostileServer();
   const running = await launch(`http://localhost:${server.port}`, { answer: false });
   const page = await mainPage(running);
@@ -42,7 +42,7 @@ for (const loose of ["", "without the filter of requests", "without the proxy ru
   const out = await go(page, server);
   const seen = await seenBy(running);
   console.log("APP", process.platform, loose || "whole", JSON.stringify(kinds(server.reached), null, 1), JSON.stringify(out, null, 1), JSON.stringify(asked), seen.opened);
-  if (loose) { await running.close(); server.stop(); return; }
+  if (loose) { await quit(running); server.stop(); return; }
   expect(server.reached).toEqual([]);
   expect(running.windows().filter((each) => each.url().startsWith("http"))).toHaveLength(1);
   expect(page.url()).toBe(`http://localhost:${server.port}/#`);

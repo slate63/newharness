@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -77,6 +77,17 @@ export const press = async (page: Page, button: string): Promise<void> => {
   await page.waitForTimeout(700);
   await page.locator(button).click({ noWaitAfter: true }).catch((error: unknown) => { if (!String(error).includes("has been closed")) throw error; });
   await expect.poll(() => page.isClosed()).toBe(true);
+};
+/** Closes the app like a person who quits. One that hangs is looked into and then stopped, and fails the test. */
+export const quit = async (running: ElectronApplication): Promise<void> => {
+  const child = running.process(), { pid } = child, begun = Date.now();
+  const closed = await Promise.race([running.close().then(() => true), new Promise<false>((done) => { setTimeout(() => done(false), 25_000); })]);
+  console.log("CLOSED", process.platform, closed, Date.now() - begun, "ms");
+  if (closed) return;
+  const look = spawnSync("sh", ["-c", process.platform === "darwin" ? `ps -axo pid,ppid,stat,command | grep -i electron | cut -c1-200; sample ${pid} 2 -mayDie 2>/dev/null | head -150` : `ps axo pid,ppid,stat,wchan,args | grep -i electron | cut -c1-200`], { encoding: "utf8" });
+  console.log("HUNG", look.stdout);
+  child.kill("SIGKILL");
+  throw new Error("The app did not close.");
 };
 export type Seen = { opened: string[]; relaunched: number; shown: string[]; openedPaths: string[]; notices: { title: string; body: string }[]; closedNotices: number; windows: { name: string; at: number; closed: number }[] };
 export const seenBy = (running: ElectronApplication): Promise<Seen> => running.evaluate(() => (globalThis as unknown as { seen: Seen }).seen);

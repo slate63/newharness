@@ -79,10 +79,11 @@ test("a click on a notification opens its conversation", async () => {
   await page.getByRole("textbox", { name: "Message" }).fill("hello");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();
-  await page.waitForURL(/conversation\//);
-  const conversation = /conversation\/([\w-]+)/.exec(page.url())?.[1] ?? "";
+  await expect.poll(() => page.url()).toMatch(/#\/c\/[\w-]+/);
+  const conversation = /#\/c\/([\w-]+)/.exec(page.url())?.[1] ?? "";
   expect(conversation).not.toBe("");
   await page.evaluate(() => { (globalThis as unknown as { location: { hash: string } }).location.hash = "#/workspaces"; });
+  await expect(page.getByRole("article")).toHaveCount(0);
   await page.evaluate((id) => (globalThis as unknown as { newharnessDesktop: { call(name: string, args: unknown): Promise<unknown> } }).newharnessDesktop.call("notify", { title: "Done", body: "", conversationId: id }), conversation);
   await running.evaluate(() => { (globalThis as unknown as { notices: { emit(name: string): void }[] }).notices.at(-1)?.emit("click"); });
   await expect(page.getByRole("article").getByText("Hello from the model.")).toBeVisible();

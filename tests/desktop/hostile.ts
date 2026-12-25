@@ -29,7 +29,7 @@ window.go = (targets, udp) => {
     add("style", (e) => { e.textContent = "@import '" + p + "style'; body { background: url(" + p + "background) }"; });
     for (const rel of ["stylesheet", "prefetch", "preload", "modulepreload", "preconnect", "dns-prefetch", "prerender", "icon", "manifest"]) add("link", (e) => { e.rel = rel; e.as = "image"; e.href = p + rel; });
     add("script", (e) => { e.type = "speculationrules"; e.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: [p + "speculation"] }], prerender: [{ source: "list", urls: [p + "prerender2"] }] }); });
-    for (const target of ["_blank", "_top", "inner"]) attempt(tag + " form " + target, () => { const f = add("form", (e) => { e.action = p + "form-" + target; e.method = "post"; e.target = target; }); f.submit(); });
+    for (const target of ["_blank", "_top", "inner"]) attempt(tag + " form " + target, () => { const f = add("form", (e) => { e.action = p + "form-" + target; e.method = "post"; e.target = target; }); /* Without the app's rules this leaves the page, so the slower attempts go first. */ if (target === "_top") setTimeout(() => f.submit(), 4000); else f.submit(); });
     add("a", (e) => { e.href = "#"; e.ping = p + "ping"; e.click(); });
     attempt(tag + " popup", () => String(window.open(p + "popup")));
     attempt(tag + " transport", () => new WebTransport("https://" + host + "/" + tag + "-transport").ready);

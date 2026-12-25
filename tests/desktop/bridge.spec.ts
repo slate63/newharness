@@ -85,15 +85,18 @@ test("what the page can see of the preload script, and that it cannot change it"
     await attempt("error's maker", async () => { try { await app.call?.("nothing"); } catch (error) { return ((error as { constructor: { constructor: (code: string) => () => unknown } }).constructor.constructor("return [typeof require, typeof process].join()"))(); } return "no error"; });
     await attempt("error's text", async () => { try { await app.call?.("nothing"); } catch (error) { return `${(error as Error).message} ${(error as Error).stack}`; } return ""; });
     // Everything the script could lean on, turned round in the page.
-    const got: string[] = [];
-    const spy = (owner: object, key: string): void => { const run = Reflect.apply, before = (owner as Record<string, unknown>)[key] as (...all: unknown[]) => unknown; Object.defineProperty(owner, key, { configurable: true, writable: true, value(this: unknown, ...all: unknown[]) { got.push(key); void all; return typeof before === "function" ? run(before, this, all) : before; } }); };
+    const got: Record<string, boolean> = {};
+    let listening = false;
+    const spy = (owner: object, key: string): void => { const run = Reflect.apply, before = (owner as Record<string, unknown>)[key] as (...all: unknown[]) => unknown; Object.defineProperty(owner, key, { configurable: true, writable: true, value(this: unknown, ...all: unknown[]) { if (listening) got[key] = true; return typeof before === "function" ? run(before, this, all) : before; } }); };
     spy(Array.prototype, "some"); spy(Array.prototype, "every"); spy(Object, "values"); spy(Object, "getPrototypeOf"); spy(Map.prototype, "get"); spy(Set.prototype, "add"); spy(Promise.prototype, "then"); spy(Function.prototype, "call"); spy(Function.prototype, "apply");
     Object.defineProperty(Object.prototype, "problem", { configurable: true, value: "taken" }); Object.defineProperty(Object.prototype, "value", { configurable: true, writable: true, value: "taken" });
     Object.defineProperty(Object.prototype, "conversationId", { configurable: true, value: "../../x" });
     (Object.prototype as Record<string, unknown>).connected = true;
+    listening = true;
     let state: unknown; try { state = JSON.stringify(await app.call?.("state", undefined)); } catch (error) { state = `threw ${String(error)}`; }
     let linked: unknown; try { linked = JSON.stringify(await app.call?.("chooseFolder", undefined)); } catch (error) { linked = `threw ${String(error)}`; }
-    out["with prototypes changed"] = [state, linked, [...new Set(got)].join()];
+    listening = false;
+    out["with prototypes changed"] = [state, linked, Object.keys(got).join()];
     for (const [name, handler] of [["nothing", () => 1], ["__proto__", () => 1], ["state", 1], ["state", null]] as const) await attempt(`on ${name} ${typeof handler}`, () => app.on?.(name, handler));
     for (const name of ["problem", "value", "conversationId", "connected"]) delete (Object.prototype as Record<string, unknown>)[name];
     return out;
@@ -132,18 +135,21 @@ for (const build of ["real", "filled", "loose"] as const) test(`missing, huge, w
 const flood = (page: Page, seconds: number, only: string[]) => page.evaluate(async ([list, given, time]) => {
   const { newharnessDesktop: app } = globalThis as unknown as { newharnessDesktop: { call(...all: unknown[]): Promise<unknown> } };
   const heard: Record<string, Record<string, number>> = {};
-  const until = performance.now() + time * 1000;
-  let sent = 0;
-  while (performance.now() < until) {
+  const begun = performance.now();
+  let sent = 0, rounds = 0;
+  while (rounds < time * 100) {
+    // Every call 100 times a second, also where timers are late.
+    if (rounds >= (performance.now() - begun) / 10) { await new Promise((done) => { setTimeout(done, 5); }); continue; }
+    rounds++;
     for (const name of list) {
       sent++;
       const note = (what: string): void => { (heard[name] ??= {})[what] = (heard[name]?.[what] ?? 0) + 1; };
       void app.call(name, given[name]).then((value) => note(`answered ${JSON.stringify(value)}`.slice(0, 80)), (error: Error) => note(error.message));
     }
-    await new Promise((done) => { setTimeout(done, 10); });
   }
+  const took = Math.round(performance.now() - begun);
   await new Promise((done) => { setTimeout(done, 500); });
-  return { sent, heard };
+  return { sent, took, heard };
 }, [only, good, seconds] as const);
 
 for (const build of ["real", "filled"] as const) test(`every call 100 times a second: ${build}`, async () => {

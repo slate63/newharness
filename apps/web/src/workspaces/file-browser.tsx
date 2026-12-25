@@ -4,6 +4,7 @@ import { Code } from "../code/code.tsx";
 import { languageOf } from "../code/languages.ts";
 import { pickFiles, useHostBlock } from "../host.ts";
 import { PictureView } from "../pictures/picture.tsx";
+import { isPage, openPreview } from "../state/previews.ts";
 import { useStore } from "../state/store.ts";
 import { adding, addFiles, fileClosed, fileLooked, type Place, showEntry, showFolder, useFile, useFileEdit, useFolder, usePlace } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
@@ -124,6 +125,7 @@ function FileView({ id, path, place, version, blocked, onClose, onHistory }: { i
         {file && <small>{formatBytes(file.bytes)}</small>}
         <span className="item-actions">
           {edit && <SaveActions edit={edit} />}
+          {file && isPage(path) && <Button small icon="play" needsServer onClick={() => void openPreview(id, path)}>{strings.previews.open}</Button>}
           {(edit || file?.text != null) && <CopyButton iconOnly small text={edit?.text ?? file?.text ?? ""} />}
           {file && <IconButton small icon="down" label={words.download} needsServer blocked={blocked} onClick={() => downloadEntry(id, path)} />}
           <IconButton small icon="close" label={words.closeFile} onClick={onClose} />

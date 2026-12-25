@@ -2,6 +2,7 @@ import type { FeatureModule } from "../feature.ts";
 import { previewRoute, previewUpgrade } from "./files.ts";
 import { previewsHandlers } from "./handlers.ts";
 import { Previews, setPreviews } from "./previews.ts";
+import { holdsReports, reportsRead } from "./reports.ts";
 import { rewriteCss, rewriteHtml, rewriteScript } from "./rewrite.ts";
 
 export const previewFeature: FeatureModule = {
@@ -17,6 +18,10 @@ export const previewFeature: FeatureModule = {
       handlers: previewsHandlers,
       routes: [previewRoute({ config, spaces }, all, { html: rewriteHtml, css: rewriteCss, script: rewriteScript })],
       upgrades: [previewUpgrade()],
+      reads: [all.reports.address],
+      hooks: { beforeTurn: async (space, { id }, _event, append) => { for (const notice of all.reports.notices(space, id)) append(notice); } },
+      outsideText: holdsReports,
+      privateText: reportsRead,
       remove: (userId) => all.endPerson(userId),
       close: () => all.clear(),
     };

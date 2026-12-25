@@ -227,6 +227,15 @@ test("connecting, linking and the list of folders", async () => {
   await running.evaluate((_electron, state) => { const world = globalThis as unknown as World; world.acts = []; world.open.showFolders(state as never, (act) => world.acts.push(act)); }, folders);
   page = await ownPage(running, "folders");
   expect(await page.locator("b").count()).toBe(0);
+  // Brought to the front by somebody else, under a click.
+  await page.waitForTimeout(700);
+  await running.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((each) => each.webContents.getURL().startsWith("data:"))?.focus(); });
+  await page.waitForTimeout(300);
+  const everything = await middle(page, ".folder button:text-is('Put back everything')");
+  await running.evaluate((_electron, state) => { const world = globalThis as unknown as World; world.open.showFolders(state as never, (act) => world.acts.push(act)); }, folders);
+  await click(everything);
+  await page.waitForTimeout(800);
+  expect(await running.evaluate(() => (globalThis as unknown as World).acts)).toEqual([]);
   const back = page.getByRole("button", { name: "Put back src/plan.md" });
   await back.focus();
   const more = structuredClone(folders);

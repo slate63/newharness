@@ -278,7 +278,7 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   if (told) return <p className="quiet-note" title={text}>{told}</p>;
   if (label === "shared-from") return <p className="marker" role="note"><span dir="auto">{text.split("\n")[0]}</span></p>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
-  const known = strings.agent.notices[label] ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
+  const known = strings.agent.notices[label] ?? (label === "copy" ? strings.copies.notice : undefined) ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;
   const said = kind === "offer" ? words.offered(name) : kind === "dismissed" ? words.dismissed(name) : label === "correction" ? words.correction : label;
   return <p className="quiet-note" title={text}>{said}</p>;

@@ -19,6 +19,10 @@ export interface WorkspaceSnapshots {
   /** One file of a snapshot. Undefined when it had none there, or a link or folder. Throws when it is damaged. */
   read(snapshot: string, path: string): Promise<Buffer | undefined>;
   hashOf(snapshot: string, path: string): Promise<string | undefined>;
+  /** What a snapshot has at a path, whatever it is. The content of a link is where it leads. */
+  entryOf(snapshot: string, path: string): Promise<{ kind: "file" | "run" | "link" | "folder"; hash: string; size: number } | undefined>;
+  /** The files and folders that the ignore rules leave out now, each folder once and with a slash at its end. At most `most`. */
+  ignored(most: number): Promise<string[]>;
   /**
    * Puts every file back that is in the snapshot, and removes those that are newer. What the snapshot left out stays. `failed` names what could
    * not be put back or removed; the rest is as it was. Doing it again finishes one that was cut short.

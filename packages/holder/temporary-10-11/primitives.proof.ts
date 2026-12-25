@@ -17,9 +17,9 @@ const ways: Record<string, Way> = {
 const attempts: Record<string, (outside: string, at: <T>(work: (at: string) => T) => T, i: number) => boolean> = {
   lstat: (outside, at) => at((a) => lstatSync(`${a}/only`, { throwIfNoEntry: false })) !== undefined,
   open: (_, at) => { const file = at((a) => openSync(`${a}/only`, constants.O_RDONLY | constants.O_NOFOLLOW)); closeSync(file); return true; },
-  "open without any link": (_, at) => { const file = at((a) => openSync(`${a}/only`, constants.O_RDONLY | constants.O_NOFOLLOW | anyLink)); closeSync(file); return true; },
+  "open without any link": (_, at) => { const file = at((a) => openSync(`${a}/only`, constants.O_RDONLY | anyLink)); closeSync(file); return true; },
   create: (outside, at, i) => { closeSync(at((a) => openSync(`${a}/c${i}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600))); return existsSync(join(outside, `c${i}`)); },
-  "create without any link": (outside, at, i) => { closeSync(at((a) => openSync(`${a}/e${i}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | anyLink, 0o600))); return existsSync(join(outside, `e${i}`)); },
+  "create without any link": (outside, at, i) => { closeSync(at((a) => openSync(`${a}/e${i}`, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | anyLink, 0o600))); return existsSync(join(outside, `e${i}`)); },
   readdir: (_, at) => at((a) => readdirSync(a)).includes("only"),
   readlink: (_, at) => at((a) => readlinkSync(`${a}/link`)) === "somewhere",
   mkdir: (outside, at, i) => { at((a) => mkdirSync(`${a}/m${i}`)); return existsSync(join(outside, `m${i}`)); },

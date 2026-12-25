@@ -139,7 +139,7 @@ describe.skipIf(windows)("putting back", () => {
     const yes = changed[0]?.yes as string; put("a", "mine as well"); expect((await f.back("all", [yes])).restored).toEqual([]); expect([text("a"), text("b")]).toEqual(["mine as well", "mine"]);
     const now = (await f.back("all")).changed[0]?.yes as string; expect((await f.back("all", [now])).changed).toEqual([]); expect(existsSync(join(root, "a")) || existsSync(join(root, "b"))).toBe(false);
     const by = { call: "z", ownerId: "u1", conversationId: "c1" }, files = openFiles(root, { caller: "model" });
-    await f.undo.change(files, by, { path: "n/m/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async () => { rmSync(join(root, "n"), { recursive: true }); return files.writeBytes("n/m/x", Buffer.from("x"), { base: null }); });
+    await f.undo.change(files, by, { path: "n/m/x", base: null, after: { hash: sha("x"), bytes: 1 }, signal: new AbortController().signal }, async (made) => { rmSync(join(root, "n"), { recursive: true }); return files.writeBytes("n/m/x", Buffer.from("x"), { base: null, made }); });
     const last = await f.back({ call: "z" }), named = [...last.stay, ...last.failed.map(({ path }) => path)];
     // A disk can give the new folder the number of the old one. Then it goes. Otherwise it is named.
     said("made again:", JSON.stringify(last)); for (const path of ["n", "n/m"]) expect(!existsSync(join(root, path)) || named.includes(path)).toBe(true);

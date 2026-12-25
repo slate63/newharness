@@ -25,7 +25,7 @@ export function ComputerSettings() {
   const mayAdd = useStore(serverInfo, ({ info }) => info?.mayAddComputers ?? false);
   const [problem, setProblem] = useState<string | null>(null);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const title = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
   const load = useCallback(() => { loadComputers().then(() => setProblem(null), (error: unknown) => setProblem(explain(error))); }, []);
   useEffect(load, [load]);
   const add = (): Promise<unknown> => attempt(async () => {
@@ -33,18 +33,18 @@ export function ComputerSettings() {
     setInvitation({ ...(await call("devices.pair", { kind: "runner" })), before });
   });
   return (
-    <div ref={title} tabIndex={-1}>
+    <>
       <Part title={words.title} help={words.lead} action={mayAdd && <ActionButton small icon="plus" action={add}>{words.add}</ActionButton>}>
         {problem && <Notice tone="error" action={<Button small onClick={load}>{strings.retry}</Button>}>{problem}</Notice>}
         {!list && !problem && <Loading />}
         {list?.length === 0 && <p className="empty">{words.none}{!mayAdd && ` ${words.notYours}`}</p>}
         {/* The button that had the focus goes away with the computer. */}
-        <ul className="rows">{list?.map((computer) => <ComputerRow key={computer.id} computer={computer} onRemoved={() => title.current?.focus()} />)}</ul>
+        <ul ref={rows} tabIndex={-1} aria-label={words.title} className="rows">{list?.map((computer) => <ComputerRow key={computer.id} computer={computer} onRemoved={() => rows.current?.focus()} />)}</ul>
         <p className="help">{words.whoReads}</p>
         {mayAdd && <p className="help">{words.mounts}</p>}
       </Part>
       {invitation && <AddDialog invitation={invitation} onClose={() => setInvitation(null)} />}
-    </div>
+    </>
   );
 }
 

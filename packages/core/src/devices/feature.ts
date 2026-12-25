@@ -8,6 +8,7 @@ export const devicesFeature: FeatureModule = {
   create: (services) => {
     const devices = provideDevices(services);
     const { upgrade, close } = holderLink(services, devices);
+    services.features.add("devices");
     services.accounts.onEverythingEnded((userId) => { devices.dropAll(userId); });
     return {
       handlers: {

@@ -7,6 +7,7 @@ import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
 import { CommentBox } from "./comments/comment-box.tsx";
 import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
 import { ConversationScreen } from "./conversation/conversation-screen.tsx";
+import { QuickView } from "./conversation/quick.tsx";
 import { NewChat } from "./conversation/new-chat.tsx";
 import { LibraryScreen } from "./library/library-screen.tsx";
 import { PreviewScreen } from "./panel/preview-panel.tsx";
@@ -31,6 +32,7 @@ import { ScanDialog } from "./skills/scan-dialog.tsx";
 import { SkillsScreen } from "./skills/skills-screen.tsx";
 import { conversations } from "./state/conversations.ts";
 import { panel as itemPanel } from "./state/panel.ts";
+import { isQuick } from "./state/quick.ts";
 import { useProject } from "./state/projects.ts";
 import { route, routeAddress, type Route } from "./state/route.ts";
 import { serverInfo } from "./state/server-info.ts";
@@ -91,7 +93,8 @@ function Screen({ phase }: { phase: ReturnType<typeof session.get>["phase"] }) {
 /** Who the user is decides what they see first, so nothing else is asked for until that is known. */
 function SignedIn() {
   const mustAdd = useStore(serverInfo, (state) => state.info?.mustAddSecondFactor ?? false);
-  return mustAdd ? <><Toasts floating /><MustAddFactor /></> : <Shell />;
+  if (mustAdd) return <><Toasts floating /><MustAddFactor /></>;
+  return isQuick() ? <QuickView /> : <Shell />;
 }
 
 function Shell() {

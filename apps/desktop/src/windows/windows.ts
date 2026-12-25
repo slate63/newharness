@@ -1,6 +1,6 @@
 import { strings } from "../strings/en.ts";
 import { linesOf, type Piece, piecesOf } from "./codes.ts";
-import type { AddressFacts, Answer, Calls, ConnectFacts, FolderAction, FolderChoice, FolderFacts, FolderState, Question } from "./shapes.ts";
+import type { AddressFacts, Answer, Calls, ConnectFacts, FolderAction, FolderChoice, FolderFacts, FolderState, KeyFacts, Question } from "./shapes.ts";
 
 /**
  * The script of the app's own windows. A text from outside becomes text and never markup: there is no way here that reads HTML, and the content policy
@@ -117,6 +117,35 @@ async function question(): Promise<void> {
   new ResizeObserver(measure).observe(subject);
 }
 
+async function key(): Promise<void> {
+  const field = at<HTMLInputElement>("keys"), problem = at("problem");
+  const show = (value: unknown): void => {
+    // Nothing comes back for what was pressed before the window took any key.
+    if (!value) return;
+    const facts = value as KeyFacts;
+    field.value = facts.label || words.keyNone;
+    problem.textContent = facts.problem;
+    if (facts.problem) field.setAttribute("aria-invalid", "true"); else field.removeAttribute("aria-invalid");
+  };
+  show(await own.read());
+  const send = (value: unknown): void => void own.answer?.(value).then(show);
+  field.addEventListener("keydown", (event) => {
+    const { code, ctrlKey: control, altKey: alt, shiftKey: shift, metaKey: meta } = event;
+    // These lead on, or are only held.
+    if (/^(?:Tab|Escape|Control|Shift|Alt|AltGraph|Meta|CapsLock|Fn)$/.test(event.key)) return;
+    // With one of them held it can be a key of the menu, such as the one that ends the app.
+    if ([control, alt, shift, meta].filter(Boolean).length > 1) event.preventDefault();
+    if (event.repeat) return;
+    // The letter that is on the key, also where Option or Shift make another sign of it.
+    send({ code, letter: String.fromCharCode(event.keyCode), control, alt, shift, meta });
+  });
+  at("off").addEventListener("click", () => { send("off"); field.focus(); });
+  const close = (): void => void own.answer?.("done");
+  at("done").addEventListener("click", close);
+  onEscape(close);
+  field.focus();
+}
+
 type Shown = { box: HTMLElement; update(state: FolderState): void };
 const time = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -199,6 +228,6 @@ const texts = words as unknown as Record<string, string>;
 for (const each of document.querySelectorAll<HTMLElement>("[data-text]")) each.textContent = texts[each.dataset.text ?? ""] ?? "";
 for (const each of document.querySelectorAll<HTMLElement>("[data-label]")) each.ariaLabel = texts[each.dataset.label ?? ""] ?? "";
 for (const each of document.querySelectorAll<HTMLInputElement>("[data-placeholder]")) each.placeholder = texts[each.dataset.placeholder ?? ""] ?? "";
-const start = { "/address.html": address, "/connect.html": connect, "/folder.html": folder, "/folders.html": folders, "/question.html": question }[location.pathname];
+const start = { "/address.html": address, "/connect.html": connect, "/folder.html": folder, "/folders.html": folders, "/question.html": question, "/key.html": key }[location.pathname];
 await start?.();
 await own.shown();

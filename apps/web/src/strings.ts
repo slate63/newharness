@@ -60,6 +60,7 @@ import { previews } from "./strings/en/previews.ts";
 import { privacy } from "./strings/en/privacy.ts";
 import { projects } from "./strings/en/projects.ts";
 import { pulls } from "./strings/en/pulls.ts";
+import { quick } from "./strings/en/quick.ts";
 import { research } from "./strings/en/research.ts";
 import { reset } from "./strings/en/reset.ts";
 import { reviews } from "./strings/en/reviews.ts";
@@ -89,5 +90,5 @@ export const strings = {
   setupOffer, settings, general, models, connectionForm, connectionCustom, account, api, mustAdd, storage, privacy, server, audit,
 
   notices, files, pictures, chats, import: importing, languages, web, research, services, commands, devices, items, shares, address, voice, workfiles,
-  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, goal, skillSources,
+  terminals, previews, comments, pulls, reviews, helpers, hooks, plugins, starts, copies, offers, folders, desktop, goal, skillSources, quick,
 } as const;

@@ -20,6 +20,8 @@ export type DesktopBridge = {
   notify(notice: { title: string; body: string; conversationId?: string }): Promise<boolean>;
   /** Shows a file of a linked folder in the computer's file manager, and opens it with nothing. */
   reveal(workspaceId: string, path: string): Promise<boolean>;
+  /** Shows a conversation in the main window. Only the small window can ask for this. Whether the main window had a page to show it. */
+  openConversation(conversationId: string): Promise<boolean>;
   onOpen(listener: (conversationId: string) => void): () => void;
   onState(listener: (state: ComputerState) => void): () => void;
 };
@@ -68,6 +70,7 @@ function read(given: unknown): DesktopBridge | null {
     connect: async (text) => readBoolean(await ask("connect", text)),
     notify: async ({ title, body, conversationId }) => readBoolean(await ask("notify", { title: title.slice(0, 200), body: body.slice(0, 300), ...(conversationId !== undefined && { conversationId }) })),
     reveal: async (workspaceId, path) => readBoolean(await ask("reveal", { workspaceId, path })),
+    openConversation: async (conversationId) => readBoolean(await ask("openConversation", conversationId)),
     onOpen: (listener) => listen("open", (value) => { if (isRecord(value) && isId(value.conversationId)) listener(value.conversationId); }),
     onState: (listener) => listen("state", (value) => listener(readState(value))),
   };

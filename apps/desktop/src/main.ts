@@ -2,13 +2,14 @@ import { join } from "node:path";
 import { app, type BrowserWindow, Menu, type MenuItemConstructorOptions } from "electron";
 import { computer } from "./computer.ts";
 import { openBridge } from "./page-bridge.ts";
-import { makePageWindow, openPage } from "./page-window.ts";
+import { bringForward, makePageWindow, openPage, prepareSession } from "./page-window.ts";
+import { addQuickWindow } from "./quick-window.ts";
 import { type Origins, resolverRules } from "./session-rules.ts";
 import { AppStorage } from "./storage.ts";
 import { strings } from "./strings/en.ts";
 import { askAddress, askQuestion, nameWindows, prepareWindows } from "./windows/open.ts";
 
-/** The desktop app: one window with the page of the one server it knows. */
+/** The desktop app: a window with the page of the one server it knows, and a small one that a key opens from every program. */
 function begin(): void {
   const storage = new AppStorage(app.getPath("userData"));
   const origins = storage.server();
@@ -65,21 +66,20 @@ async function start(storage: AppStorage, origins: Origins | undefined): Promise
     const { allow } = await askQuestion({ title: strings.panel, server: origins.server, note: strings.panelHelp, subject: panel, kind: "text" });
     if (allow) startAgain({ server: origins.server, panel });
   };
-  const window = await makePageWindow(origins, (panel) => void offerPanel(panel), (problem) => askServer(window, problem));
-  openBridge(window, origins, computer);
-  makeMenu(() => void askServer(window));
+  const own = await prepareSession(origins, (panel) => void offerPanel(panel));
+  const window = makePageWindow(own, origins, { path: "/", holdsWork: true, onLost: (problem) => askServer(window, problem) }, { width: 1280, height: 860, minWidth: 360, minHeight: 480 });
+  const bridge = openBridge(window, origins, computer);
+  const chooseKey = addQuickWindow({ own, origins, main: window, bridge }, storage);
+  makeMenu({ changeServer: () => void askServer(window), chooseKey });
   // The page came after all, for example because the person loaded it again from the menu.
   window.webContents.on("did-navigate", () => { lost = ""; });
-  app.on("second-instance", () => {
-    if (window.isMinimized()) window.restore();
-    window.focus();
-  });
+  app.on("second-instance", () => bringForward(window));
   await openPage(window, origins.server);
 }
 
 /** The menu that Electron makes by itself has links to its maker and the developer tools. */
-function makeMenu(changeServer?: () => void): void {
-  const server: MenuItemConstructorOptions[] = changeServer ? [{ label: strings.changeServer, click: changeServer }, { type: "separator" }] : [];
+function makeMenu(does?: { changeServer: () => void; chooseKey: () => void }): void {
+  const server: MenuItemConstructorOptions[] = does ? [{ label: strings.changeServer, click: does.changeServer }, { label: strings.chooseKey, click: does.chooseKey }, { type: "separator" }] : [];
   const first: MenuItemConstructorOptions = process.platform === "darwin"
     ? { label: strings.app, submenu: [{ role: "about" }, { type: "separator" }, ...server, { role: "services" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }, { role: "quit" }] }
     : { label: strings.file, submenu: [...server, { role: "quit" }] };

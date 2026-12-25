@@ -1,4 +1,5 @@
 import { type BrowserWindow, Notification } from "electron";
+import { bringForward } from "./page-window.ts";
 
 type Notice = { title: string; body: string; conversationId: string | undefined };
 
@@ -47,9 +48,7 @@ export class Notices {
     notice.on("click", () => {
       forget();
       if (this.#window.isDestroyed()) return;
-      if (this.#window.isMinimized()) this.#window.restore();
-      this.#window.show();
-      this.#window.focus();
+      bringForward(this.#window);
       if (conversationId !== undefined) this.#open(conversationId);
     });
     const isShown = await new Promise<boolean>((done) => {

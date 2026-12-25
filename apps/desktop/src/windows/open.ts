@@ -4,7 +4,7 @@ import { BrowserWindow, nativeTheme, protocol, type Session, session } from "ele
 import { readAddress } from "../session-rules.ts";
 import { strings } from "../strings/en.ts";
 import { piecesOf } from "./codes.ts";
-import type { AddressFacts, Answer, ConnectFacts, FolderAction, FolderChoice, FolderFacts, FolderState, Question, WindowName } from "./shapes.ts";
+import type { AddressFacts, Answer, ConnectFacts, FolderAction, FolderChoice, FolderFacts, FolderState, KeyFacts, Question, WindowName } from "./shapes.ts";
 
 /**
  * The windows in which the app itself asks the person. They are made from files packed with the app, in a session of their own that reaches nothing.
@@ -185,6 +185,18 @@ export const askQuestion = async (question: Question, signal?: AbortSignal): Pro
     return { answer: { allow, feedback: !allow && isRecord(value) && typeof value.feedback === "string" ? value.feedback.slice(0, 2000) : "" } };
   }, signal))) ?? { allow: false, feedback: "" };
 };
+
+let keys: BrowserWindow | undefined;
+/** Lets the person choose the keys that open the small window. `choose` hears what they pressed, or "off", and gives what counts from then on. */
+export function showKey(facts: () => KeyFacts, choose: (value: unknown) => KeyFacts, parent: BrowserWindow): void {
+  if (keys) return keys.show();
+  const window = makeWindow("key", {
+    size: [480, 400], facts, isAsking: false, parent,
+    calls: { answer: (value) => { if (value !== "done") return choose(value); setImmediate(() => { if (!window.isDestroyed()) window.close(); }); return undefined; } },
+  });
+  keys = window;
+  window.once("closed", () => { keys = undefined; });
+}
 
 let list: { window: BrowserWindow; state: FolderState[]; act: (action: FolderAction) => void } | undefined;
 

@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Keys, readKeys } from "./quick-keys.ts";
 import { type Origins, readAddress } from "./session-rules.ts";
 
 /** What the app keeps between two starts, in a folder that only the person can open. */
@@ -20,6 +21,17 @@ export class AppStorage {
     } catch { return undefined; }
   }
   saveServer({ server, panel }: Origins): void { this.#write("server.json", { address: server, panel }); }
+
+  /** The keys that open the small window. Undefined while there are none. */
+  keys(): Keys | undefined { return readKeys(this.#settings().key); }
+  saveKeys(keys: Keys | undefined): void { this.#write("settings.json", { ...this.#settings(), key: keys ?? null }); }
+
+  #settings(): Record<string, unknown> {
+    try {
+      const kept: unknown = JSON.parse(readFileSync(join(this.#folder, "settings.json"), "utf8"));
+      return typeof kept === "object" && kept !== null && !Array.isArray(kept) ? (kept as Record<string, unknown>) : {};
+    } catch { return {}; }
+  }
 
   /** The old file stays whole until the new one is. */
   #write(name: string, value: unknown): void {

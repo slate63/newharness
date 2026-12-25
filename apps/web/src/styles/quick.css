@@ -1,0 +1,5 @@
+/* The small page. It fills its window, and the message box stays at the bottom. */
+.quick { height: 100dvh; }
+.quick-lead { flex: 1; min-height: 0; display: grid; place-items: center; padding: 1rem; overflow-y: auto; }
+.quick-lead h1 { font-size: 1.125rem; font-weight: 650; text-align: center; }
+.quick-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); }

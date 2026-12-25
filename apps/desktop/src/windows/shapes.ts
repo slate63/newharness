@@ -1,11 +1,13 @@
 /** What goes between the app and its own windows. Both sides import only the types, so nothing here runs. */
 
-export type WindowName = "address" | "connect" | "folder" | "folders" | "question";
+export type WindowName = "address" | "connect" | "folder" | "folders" | "question" | "key";
 
 /** `problem`: why the person is asked again, in the app's own words. */
 export type AddressFacts = { address: string; problem: string };
 /** `words` stand for this computer's key, so that the person can compare them on two screens. */
 export type ConnectFacts = { server: string; account: string; words: string };
+/** `label`: the keys as the person knows them, empty while there are none. */
+export type KeyFacts = { label: string; problem: string };
 export type FolderFacts = { path: string; name: string };
 export type FolderChoice = { name: string; mode: "ask" | "accept-edits" };
 
@@ -31,7 +33,7 @@ export type Calls = {
   read(): Promise<unknown>;
   /** Everything stands in its place, so the window can appear. */
   shown(): Promise<unknown>;
-  /** Gives a problem in words when the answer was not taken. */
+  /** Gives a problem in words when the answer was not taken. In the window for the keys it takes those, "off" or "done", and gives `KeyFacts`. */
   answer?(value: unknown): Promise<unknown>;
   act?(value: FolderAction): Promise<unknown>;
   onChange?(listener: (state: unknown) => void): void;

@@ -12,6 +12,7 @@ import { pageUsed, reportPresence, watchPresence } from "./presence.ts";
 import { followBack } from "./layers.ts";
 import { followAddress, go, parseRoute, route, routeAddress } from "./route.ts";
 import { loadFolders } from "./folders.ts";
+import { isQuick, openInWindow, watchQuick } from "./quick.ts";
 import { watchComputer } from "./this-computer.ts";
 import { loadWorkspaces } from "./workspaces.ts";
 import "./users.ts";
@@ -38,12 +39,18 @@ export async function keepTimeZone(): Promise<void> {
   await attempt(() => updatePreferences({ timeZone }), () => undefined);
 }
 
+/** Who this page showed last. A page that was away while somebody else signed in, such as a hidden window, must not show them what the one before was writing. */
+let person: string | null = null;
+onLeft(() => { person = null; });
+
 /**
  * Asks for everything again. Who the user is comes first: while they still have to add a second factor,
  * the server refuses every other request.
  */
 export async function catchUp(): Promise<void> {
   const info = await refreshInfo();
+  if (person !== null && person !== info.user.id) return location.reload();
+  person = info.user.id;
   if (info.mustAddSecondFactor) return;
   void takeShared(info.user.id);
   reportPresence();
@@ -71,7 +78,10 @@ export async function catchUp(): Promise<void> {
 /** Where a click on a notification leads. */
 function openAt(address: string): void {
   pageUsed();
-  if (address.startsWith("#/")) go(parseRoute(address));
+  if (!address.startsWith("#/")) return;
+  const next = parseRoute(address);
+  if (isQuick() && next.screen === "conversation") void openInWindow(next.id);
+  else go(next);
 }
 /** The service worker took the click and brought this page to the front. */
 function watchWorker(): void {
@@ -130,6 +140,7 @@ export function startInterface(): void {
   watchWorker();
   watchComputer((id) => openAt(routeAddress({ screen: "conversation", id })));
   watchShared();
+  watchQuick();
   followBack();
   watchReturn();
   watchHiding();

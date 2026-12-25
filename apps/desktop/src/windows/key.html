@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>NewHarness</title>
+    <link rel="stylesheet" href="./windows.css">
+    <script type="module" src="./windows.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1 id="title" data-text="keyTitle"></h1>
+      <div class="field">
+        <label for="keys" data-text="keyLabel"></label>
+        <input id="keys" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="help problem">
+        <p id="problem" class="problem" role="alert"></p>
+      </div>
+      <div id="help" class="help field"><p data-text="keyHelp"></p><p data-text="keyReads"></p></div>
+      <footer><button id="off" type="button" data-text="keyOff"></button><button id="done" type="button" data-text="done"></button></footer>
+    </main>
+  </body>
+</html>

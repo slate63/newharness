@@ -1,8 +1,11 @@
 /** What goes between the server's page and the app. The page's side of the bridge and the app's own program both use this. */
 
 /** Everything a page can ask for. Nothing else is answered. */
-export const callNames = ["state", "chooseFolder", "openFolders", "connect", "notify", "reveal"] as const;
+export const callNames = ["state", "chooseFolder", "openFolders", "connect", "notify", "reveal", "openConversation"] as const;
 export type CallName = (typeof callNames)[number];
+/** All that the page in the small window can ask for, and what only that one can: to show a conversation in the main window. */
+export const quickCalls: readonly CallName[] = ["notify", "openConversation"];
+export const mainCalls: readonly CallName[] = callNames.filter((name) => name !== "openConversation");
 /** What the app tells the page by itself. */
 export const eventNames = ["open", "compose", "state"] as const;
 export type EventName = (typeof eventNames)[number];

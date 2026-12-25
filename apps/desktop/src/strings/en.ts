@@ -1,6 +1,6 @@
 export const strings = {
   app: "NewHarness", view: "View",
-  file: "File", changeServer: "Address of your server…",
+  file: "File", changeServer: "Address of your server…", chooseKey: "Key from anywhere…",
   outside: "Open this address in your browser?", open: "Open", cancel: "Cancel",
   panel: "Let this window reach a second address?", panelHelp: "Your server says that it shows the side panel there. Allow it only if you or your administrator set up such an address. The app then starts again.", allow: "Allow", refuse: "Don't allow",
   sentAway: (host: string) => `${host} led to another address, which this window does not open.`,
@@ -19,6 +19,14 @@ export const strings = {
     foldersTitle: "Folders", noFolders: "No folder is linked.", stopAll: "Stop all work", pause: "Pause", resume: "Go on", remove: "Remove", calls: "What was done here",
     putBack: "Put back", forFolder: (what: string, folder: string) => `${what}, ${folder}`, putBackTurn: "Put back the last turn", putBackAll: "Put back everything", refused: "refused",
     modes: { plan: "Only looks", ask: "Ask first", "accept-edits": "Accepts edits", "auto-run": "Runs by itself" }, states: { ready: "Ready", working: "Working", paused: "Paused", gone: "Not there any more" },
+    keyTitle: "A key from anywhere", keyLabel: "Keys", keyNone: "No keys", done: "Done", keyOff: "Switch off",
+    keyHelp: "These keys open a small window for a question while you work in another program. Click into the box and press the keys you want. Escape hides the window, and what you wrote stays there.",
+    keyReads: "The app does not read your screen, your clipboard or what you have marked.",
+    keyTaken: "Another program uses these keys.",
+    keyRule: {
+      mac: "These keys would be missing when you type. Hold Command or Control and one more of Shift, Option, Control and Command, and press a letter from A to Z or a number. With the space bar one of Command, Control and Option is enough, and with a key such as F5 any one.",
+      other: "These keys would be missing when you type. Hold Ctrl and one more of Shift and Alt, and press a letter from A to Z or a number. With the space bar Ctrl or Alt alone is enough, and with a key such as F5 any one.",
+    },
     chat: "Chat", subject: "What you are asked about", why: "Say why not (optional)", more: (lines: number, characters: number) => `There is more than fits here: ${lines.toLocaleString("en")} ${lines === 1 ? "line" : "lines"}, ${characters.toLocaleString("en")} characters. Scroll to see all.`,
   },
 } as const;

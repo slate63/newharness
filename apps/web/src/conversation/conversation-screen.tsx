@@ -116,7 +116,6 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
   const next = conversation.nextModel ?? current;
   useLengthCheck(next?.connectionId, next?.model, context?.assumed === true);
   const history = useMemo(() => buildItems(events, head), [events, head]);
-  const answered = useMemo(() => isAnswered(events, head), [events, head]);
   const { scroller, content, following, jump: toEnd } = useFollowing();
   const jump = (): void => {
     readingAlong.set({ on: false });
@@ -158,15 +157,10 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
     else showPanel(kind);
   };
 
-  // The event and the shorter list arrive one after the other.
-  const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
-  const own = useStore(sentDrafts, (all) => all);
   const last = history.at(-1);
   /** The conversation ends with a plan, and nobody has said yet what becomes of it. */
   const isPlan = isAgent && conversation.mode === "plan" && !busy && last?.type === "reply" && last.last?.body.finish === "stop";
-  const lastSaid = history.findLast((item) => item.type !== "marker");
   const lastUser = history.findLast((item) => item.type === "user")?.event ?? null;
-  const working = activity === "running" || activity === "queued" || partial !== null;
   const job = useJob(opened.jobId);
   // Stopping a job means pausing it, so that it can go on later.
   const stop = (): void => void (job ? changeJob(call("jobs.pause", { id: job.id })) : attempt(() => call("conversations.stop", { id })));
@@ -193,25 +187,7 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       {conversation.incognito && <div className="incognito-bar"><Icon name="incognito" />{words.incognitoOn}</div>}
       <div className="transcript" ref={scroller} tabIndex={-1} id="conversation">
         <div className="transcript-inner" ref={content}>
-          {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} isPlan={isPlan && item === last} conversation={conversation} onRewind={isAgent ? setRewinding : null} />)}
-          {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && (hasRunningTool(last) || (answered && !context?.compacting))) && (
-            <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
-          )}
-          {queued.length > 0 && (
-            <ul className="queued" aria-label={words.queuedList}>
-              {queued.map((message) => (
-                <li key={message.id} className="message message-user message-queued">
-                  {message.about && <AboutLine about={message.about} />}
-                  <p className="user-text" dir="auto"><WithChatLinks text={message.text} /></p>
-                  {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
-                  <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message, items)}>{words.takeBack}</Button>}</footer>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!working && !busy && last?.type === "user" && (
-            <Notice tone="warn" action={<ActionButton small icon="retry" action={() => attempt(() => call("conversations.regenerate", { id, eventId: last.event.id }))}>{words.noReplyRetry}</ActionButton>}>{words.noReply}</Notice>
-          )}
+          <Said opened={opened} conversation={conversation} history={history} items={items} isPlan={isPlan} onRewind={isAgent ? setRewinding : null} />
         </div>
       </div>
       <div className="dock">
@@ -249,6 +225,44 @@ function OpenedConversation({ opened, conversation, eventId }: { opened: OpenCon
       {talking && <TalkView cards={cards} />}
       {rewinding && <RewindDialog id={id} eventId={rewinding.id} text={rewinding.body.text} onClose={() => setRewinding(null)} />}
     </DropArea>
+  );
+}
+
+/** What was said so far: the messages, the reply that is growing, and what waits to be read. */
+export function Said({ opened, conversation, history, items, isPlan, onRewind }: { opened: OpenConversation; conversation: Conversation; history: Item[]; /** Those of the side panel. */ items: PanelItem[]; isPlan: boolean; onRewind: ((event: EventOf<"user">) => void) | null }) {
+  const { id, events, head, partial, pending, context } = opened;
+  const { activity } = conversation;
+  const model = context?.model ?? conversation.model;
+  const busy = activity !== "idle";
+  const working = activity === "running" || activity === "queued" || partial !== null;
+  const answered = useMemo(() => isAnswered(events, head), [events, head]);
+  const last = history.at(-1);
+  const lastSaid = history.findLast((item) => item.type !== "marker");
+  // The event and the shorter list arrive one after the other.
+  const queued = (opened.queued ?? []).filter((message) => !events.some((event) => event.id === message.id));
+  const own = useStore(sentDrafts, (all) => all);
+  return (
+    <>
+      {history.map((item) => <ItemView key={item.key} id={id} item={item} busy={busy} live={busy && item === last} newest={item === lastSaid} isPlan={isPlan && item === last} conversation={conversation} onRewind={onRewind} />)}
+      {working && (partial !== null || pending.length === 0) && !(last?.type === "reply" && activity === "running" && partial === null && (hasRunningTool(last) || (answered && !context?.compacting))) && (
+        <LiveReply partial={partial} model={model} showHead={last?.type !== "reply"} waiting={activity === "queued" ? words.queued : context?.compacting ? strings.context.compactingNow : words.reading} />
+      )}
+      {queued.length > 0 && (
+        <ul className="queued" aria-label={words.queuedList}>
+          {queued.map((message) => (
+            <li key={message.id} className="message message-user message-queued">
+              {message.about && <AboutLine about={message.about} />}
+              <p className="user-text" dir="auto"><WithChatLinks text={message.text} /></p>
+              {message.attachments.length > 0 && <p className="help">{message.attachments.map((file) => file.name).join(", ")}</p>}
+              <footer className="message-foot"><span role="status">{pending.length > 0 ? words.queuedForAnswer : busy ? words.queuedMessage : words.queuedForNext}</span>{canTakeBack(message, own) && <Button look="quiet" small needsServer onClick={() => void takeBack(id, message, items)}>{words.takeBack}</Button>}</footer>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!working && !busy && last?.type === "user" && (
+        <Notice tone="warn" action={<ActionButton small icon="retry" action={() => attempt(() => call("conversations.regenerate", { id, eventId: last.event.id }))}>{words.noReplyRetry}</ActionButton>}>{words.noReply}</Notice>
+      )}
+    </>
   );
 }
 

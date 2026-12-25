@@ -1,7 +1,8 @@
-import { type BrowserWindow, shell, type WebFrameMain } from "electron";
-import { type Answer, type CallName, callNames, type EventName, longestText } from "./bridge-shapes.ts";
+import { type BrowserWindow, shell, type WebContents, type WebFrameMain } from "electron";
+import { type Answer, type CallName, type EventName, longestText, mainCalls, quickCalls } from "./bridge-shapes.ts";
 import { type Computer, type ComputerState, Refusal } from "./computer.ts";
 import { Notices } from "./page-notices.ts";
+import { bringForward } from "./page-window.ts";
 import { isServer, type Origins } from "./session-rules.ts";
 
 /**
@@ -10,7 +11,7 @@ import { isServer, type Origins } from "./session-rules.ts";
  */
 
 /** So many calls of a kind are carried out within a minute. What brings something to the front is rare, because a person is behind it. */
-const mostInAMinute: Record<CallName, number> = { state: 60, chooseFolder: 5, openFolders: 5, connect: 5, notify: 10, reveal: 10 };
+const mostInAMinute: Record<CallName, number> = { state: 60, chooseFolder: 5, openFolders: 5, connect: 5, notify: 10, reveal: 10, openConversation: 10 };
 
 const refuse = (): never => { throw new Refusal("refused"); };
 const nothing = (args: unknown): void => { if (args !== undefined) refuse(); };
@@ -38,15 +39,22 @@ export type PageBridge = {
   tell(name: Exclude<EventName, "state">, value: Record<string, string>): void;
   /** Says anew which folders are linked. */
   stateChanged(): void;
+  /**
+   * Answers the page of the small window too, which gets two of the calls. The limits, the one window that asks and the notifications are the same ones,
+   * so a page gains nothing by being shown twice.
+   */
+  serveQuick(window: BrowserWindow): void;
 };
 
 export function openBridge(window: BrowserWindow, origins: Origins, computer: Computer): PageBridge {
-  const contents = window.webContents;
   /** Asked at every call, because the frame can hold another page by now. What a page of the server shows without its rights has the origin `null`. */
-  const isServersPage = (frame: WebFrameMain | null): frame is WebFrameMain =>
-    frame !== null && !frame.detached && frame.frameTreeNodeId === contents.mainFrame.frameTreeNodeId && frame.origin === origins.server && isServer(origins, frame.url);
-  const send = (name: EventName, value: unknown): void => {
-    if (!window.isDestroyed() && isServersPage(contents.mainFrame)) contents.mainFrame.send("bridge-event", name, value);
+  const isServersPage = ({ mainFrame }: WebContents, frame: WebFrameMain | null): frame is WebFrameMain =>
+    frame !== null && !frame.detached && frame.frameTreeNodeId === mainFrame.frameTreeNodeId && frame.origin === origins.server && isServer(origins, frame.url);
+  /** Whether there was a page to hear it. */
+  const send = (name: EventName, value: unknown): boolean => {
+    if (window.isDestroyed() || !isServersPage(window.webContents, window.webContents.mainFrame)) return false;
+    window.webContents.mainFrame.send("bridge-event", name, value);
+    return true;
   };
 
   const times = new Map<CallName, number[]>();
@@ -64,7 +72,7 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
   };
   const notices = new Notices(window, (conversationId) => send("open", { conversationId }));
 
-  const calls: Record<CallName, (args: unknown) => unknown> = {
+  const calls: Record<CallName, (args: unknown, from: BrowserWindow) => unknown> = {
     state: (args) => { nothing(args); return shown(computer.state()); },
     openFolders: (args) => { nothing(args); computer.openFolders(); return true; },
     chooseFolder: async (args) => {
@@ -85,19 +93,29 @@ export function openBridge(window: BrowserWindow, origins: Origins, computer: Co
       shell.showItemInFolder(file);
       return true;
     },
+    openConversation: (args, from) => {
+      const conversationId = text(args, 64, id);
+      // A person pressed a button there. A page that is hidden must not bring anything to the front.
+      if (!from.isVisible() || !from.isFocused()) return refuse();
+      const isHeard = send("open", { conversationId });
+      if (isHeard) from.hide();
+      bringForward(window);
+      return isHeard;
+    },
   };
 
-  contents.ipc.handle("bridge", async ({ senderFrame }, name: unknown, args: unknown): Promise<Answer> => {
+  const serve = (from: BrowserWindow, allowed: readonly CallName[]): void => from.webContents.ipc.handle("bridge", async ({ senderFrame }, name: unknown, args: unknown): Promise<Answer> => {
     try {
-      const asked = callNames.find((each) => each === name);
-      if (!isServersPage(senderFrame) || asked === undefined) return { problem: "refused" };
+      const asked = allowed.find((each) => each === name);
+      if (!isServersPage(from.webContents, senderFrame) || asked === undefined) return { problem: "refused" };
       count(asked);
-      return { value: await calls[asked](args) };
+      return { value: await calls[asked](args, from) };
     } catch (error) {
       if (error instanceof Refusal) return { problem: error.problem };
       console.error("A call of the page failed:", error);
       return { problem: "failed" };
     }
   });
-  return { tell: send, stateChanged: () => send("state", shown(computer.state())) };
+  serve(window, mainCalls);
+  return { tell: send, stateChanged: () => { send("state", shown(computer.state())); }, serveQuick: (quick) => serve(quick, quickCalls) };
 }

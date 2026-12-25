@@ -14,7 +14,7 @@ const builds: Record<string, UserConfig> = {
   /** The pages of the app's own windows. */
   windows: {
     root: "src/windows",
-    build: { target: "chrome156", outDir: "../../dist/windows", emptyOutDir: true, modulePreload: { polyfill: false }, rolldownOptions: { input: ["address", "connect", "folder", "folders", "question"].map((name) => join(import.meta.dirname, `src/windows/${name}.html`)) } },
+    build: { target: "chrome156", outDir: "../../dist/windows", emptyOutDir: true, modulePreload: { polyfill: false }, rolldownOptions: { input: ["address", "connect", "folder", "folders", "question", "key"].map((name) => join(import.meta.dirname, `src/windows/${name}.html`)) } },
   },
 };
 const configuration = defineConfig(({ mode }) => builds[mode] ?? {});

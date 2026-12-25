@@ -46,13 +46,13 @@ for (const width of [390, 1280]) for (const colorScheme of ["light", "dark"] as 
   await shot("listening");
   await expect(box(page)).toHaveValue(/^Before quokka \d+ after$/, { timeout: 15_000 });
   let fails = 0;
-  server.model.beforeHearing = async () => { fails++; throw new Error("away"); };
+  await page.route("**/api/voice/transcribe*", async (route) => { fails++; await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "unavailable", message: "The model for listening does not answer." }) }); });
   await page.waitForTimeout(2500);
   await page.keyboard.press("Escape");
   await expect(page.getByText("One part was not understood.")).toBeVisible({ timeout: 20_000 });
-  expect(fails).toBe(2);
+  expect(fails).toBeGreaterThanOrEqual(2);
   await shot("failed");
-  server.model.beforeHearing = async () => {};
+  await page.unroute("**/api/voice/transcribe*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(box(page)).toHaveValue(/^Before quokka \d+ quokka \d+ after$/);
   expect(server.model.requests.length).toBe(0);

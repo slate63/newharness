@@ -1,3 +1,7 @@
+/**
+ * Works on real files throughout.
+ * @module-tag slow
+ */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
@@ -6,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserError } from "../errors.ts";
 import type { UserSpace } from "../users/space.ts";
-import { FileError, type FilesCaller, type FilesOptions, isTemporary, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
+import { FileError, type FilesCaller, type FilesOptions, isTemporary, type MadeFolder, openFiles, refusalFor, type WorkspaceFiles } from "./files.ts";
 import { sandboxSource } from "./engines/sandbox.ts";
 import { LocalWorkspace } from "./local.ts";
 import { searchInWorker } from "./search.ts";
@@ -121,6 +125,8 @@ describe("writing a file", () => {
     expect(statSync(at("new")).mode & 0o777).toBe(0o755);
     await open().writeBytes("run.sh", bytes("y"), { executable: false });
     expect(statSync(at("run.sh")).mode & 0o777).toBe(0o644);
+    // One that is put back gets the rights it had, whatever stands there now.
+    for (const name of ["run.sh", "back"]) { await open().writeBytes(name, bytes("z"), { mode: 0o100600 }); expect((await open().stat(name))?.mode).toBe(0o600); }
   });
   it("does not replace a link, a folder or a pipe", async () => {
     put("a.txt");
@@ -275,8 +281,9 @@ describe("folders, moving and removing", () => {
   });
   it("makes folders, links and the right to run", async () => {
     const files = open();
-    await files.makeFolder("a/b");
-    await files.makeFolder("a/b");
+    const made: MadeFolder[] = []; await files.makeFolder("a/b", made); const stats = [await files.stat("a"), await files.stat("a/b")];
+    expect(made).toEqual([{ path: "a", inode: stats[0]?.inode, bornMs: stats[0]?.bornMs }, { path: "a/b", inode: stats[1]?.inode, bornMs: stats[1]?.bornMs }]);
+    await files.makeFolder("a/b", made); expect(made).toHaveLength(2);
     await files.makeFolder("");
     await files.link("a/link", "../x");
     expect(readlinkSync(at("a/link"))).toBe("../x");

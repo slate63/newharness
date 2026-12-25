@@ -1,64 +1,118 @@
+# The tests, in tiers. Each begins only when the one before it could tell nothing wrong.
+#
+#   1  types, rules and build    every push to a pull request
+#   2  unit tests                every push to a pull request, unless only documents changed
+#   3  slow tests, browser,      every push to a pull request that is no draft and leads to main, the merge queue,
+#      image and sandbox         main and tags (image.yml calls this), and every night (nightly.yml calls this)
+#
+# "All tests" is the one check that a merge needs. A draft cannot be merged, so there it has another name and that check stays open.
 name: Test
 
 on:
   pull_request:
-  # A push to main is tested by image.yml, which calls this.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+    types: [checks_requested]
   workflow_call:
 
 permissions:
   contents: read
 
+# A new push ends the run of the one before it. Runs that belong to no pull request never end each other.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     name: Types, rules and build
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      all: ${{ steps.changes.outputs.all }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
+        # A pull request is tested as it would be merged. The commit before that is what it is compared with.
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: What has to run
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          ALL: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == github.event.repository.default_branch) }}
+        # README.md is not among the documents: its commands are run by a test. The licences are part of the image.
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > changed.txt
+            if ! grep -qvE '^(docs/|(CONTRIBUTING|SECURITY|THIRD_PARTY_NOTICES)\.md$|LICENSE$)' changed.txt; then code=false; fi
+            rm changed.txt
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          echo "all=$ALL" | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup
       - run: pnpm lint
+      - run: pnpm typecheck
       - run: pnpm build
       # Only bundles the app's own code. Electron itself is not fetched.
       - run: pnpm --filter @newharness/desktop build
 
   unit:
-    # The core tests only. docs/decisions/0051-a-small-core-of-tests.md says what belongs to them.
+    # docs/decisions/0051-a-small-core-of-tests.md says what belongs to the tests.
     name: Unit tests
+    needs: checks
+    if: needs.checks.outputs.code == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: true
+      matrix: { shard: [1, 2] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - uses: ./.github/actions/setup
+      - run: pnpm test:unit --shard=${{ matrix.shard }}/2 --reporter=default --reporter=json --outputFile.json=report.json
+      - if: failure()
+        run: node scripts/test-report.ts failures report.json
+
+  slow:
+    # Real servers, databases, connections and files.
+    name: Slow tests
+    needs: checks
+    if: needs.checks.outputs.code == 'true' && needs.checks.outputs.all == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix: { shard: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup
+      - run: pnpm test:slow --shard=${{ matrix.shard }}/3 --reporter=default --reporter=json --outputFile.json=report.json
+      - if: failure()
+        run: node scripts/test-report.ts failures report.json
 
   browser:
     # The built interface in a real browser, against the real server and a scripted model.
     name: Browser tests
+    needs: checks
+    if: needs.checks.outputs.code == 'true' && needs.checks.outputs.all == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with: { version: 12.30.1 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 26, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: ~/.cache/ms-playwright, key: "playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}" }
       - run: pnpm exec playwright install --with-deps --only-shell chromium
         timeout-minutes: 8
       - run: pnpm build
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e --reporter=list,json
+        env: { PLAYWRIGHT_JSON_OUTPUT_FILE: "${{ github.workspace }}/report.json" }
+      - if: failure()
+        run: node scripts/test-report.ts failures report.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: pictures-browser, path: test-results }
@@ -66,6 +120,8 @@ jobs:
   sandbox:
     name: Docker image and sandbox
     # The command sandbox, attacked from inside the real image on x86-64.
+    needs: checks
+    if: needs.checks.outputs.code == 'true' && needs.checks.outputs.all == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -73,9 +129,47 @@ jobs:
         with: { persist-credentials: false }
       - name: Load the AppArmor profile, as the administration guide says
         run: sudo install -m 644 apps/server/security/newharness.apparmor /etc/apparmor.d/newharness && sudo apparmor_parser -r /etc/apparmor.d/newharness
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with: { driver: docker }
+      # Main, the nightly run and the merge queue build everything anew, with the newest system packages, and leave their layers for the pull requests.
+      # The published image is built by image.yml and uses none of them.
+      - name: Build the image and the one with the tests
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: tests/security/docker-bake.hcl
+          no-cache: ${{ github.event_name != 'pull_request' }}
+          pull: ${{ github.event_name != 'pull_request' }}
+          set: |
+            *.cache-from=type=gha,scope=test-image
+            ${{ github.event_name != 'pull_request' && 'security.cache-to=type=gha,scope=test-image,mode=max' || '' }}
       - run: sh tests/security/run.sh
+        env: { NH_BUILT: "1", NH_REPORT: report.json }
+      - if: failure()
+        run: node scripts/test-report.ts failures report.json
       - name: The commands in README.md start one container, also where the kernel can do less
         run: bash tests/container/readme-commands.sh
+
+  result:
+    # The name says what was run, so that a draft never answers the check that a merge needs.
+    name: ${{ (github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == github.event.repository.default_branch)) && 'All tests' || 'Quick tests' }}
+    needs: [checks, unit, slow, browser, sandbox]
+    # Also when a job before it failed: a check that is skipped counts as passed.
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job that had to run has passed
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -r '
+            .checks.outputs as $o
+            | to_entries[]
+            | (.key == "checks" or ($o.code == "true" and (.key == "unit" or $o.all == "true"))) as $needed
+            | select(.value.result != "success" and ($needed or .value.result != "skipped"))
+            | "\(.key): \(.value.result)"' <<< "$JOBS" > bad.txt
+          [ ! -s bad.txt ] || { sed 's/^/- /' bad.txt | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
 
   # TEMPORARY, taken out again: the desktop app is driven here and nowhere else.
   desktop:
@@ -107,6 +201,8 @@ jobs:
         with: { name: "pictures-${{ matrix.os }}", path: test-results }
 
   hang:
+    # Off while the desktop app waits: it takes a Mac for up to an hour at every push.
+    if: false
     name: Standstill ${{ matrix.part }} ${{ matrix.copy }}
     strategy: { fail-fast: false, matrix: { part: [split], copy: [1, 2] } }
     runs-on: macos-26

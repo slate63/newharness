@@ -71,8 +71,11 @@ export class Snapshots {
   /** `root` is the store's own folder. The folder above it must be there, and is never made here. */
   constructor(root: string) { this.#root = resolve(root); this.#objects = new Objects(this.#root); }
 
-  /** Stores one content and gives its hash. One that is there already becomes young again. Within an hour something must name it. */
-  put(bytes: Uint8Array): Promise<string> { return whileStoring(this.#root, () => this.#objects.put(bytes)); }
+  /**
+   * Stores one content and gives its hash. One that is there already becomes young again. Within an hour something must name it. `lasting`: it is there
+   * after a power cut too, which takes a moment longer.
+   */
+  put(bytes: Uint8Array, { lasting = false }: { lasting?: boolean } = {}): Promise<string> { return whileStoring(this.#root, () => this.#objects.put(bytes, undefined, lasting)); }
   /** The content, or undefined when it is not there. Throws `DamagedContent` when its bytes are no longer the same. */
   read(hash: string): Promise<Buffer | undefined> { return this.#objects.read(hash); }
   /** Which of these are not there. */
@@ -85,4 +88,6 @@ export class Snapshots {
   clean(keep: ReadonlySet<string> | (() => ReadonlySet<string>)): Promise<{ freed: number }> {
     return whileCleaning(this.#root, () => this.#objects.clean(typeof keep === "function" ? keep : () => keep));
   }
+  /** Removes all but these at once, however young they are. Only for a store that one user has alone: a content that is not named yet would go too. */
+  keepOnly(names: ReadonlySet<string>): Promise<void> { return whileCleaning(this.#root, () => this.#objects.keepOnly(names)); }
 }

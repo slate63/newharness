@@ -57,7 +57,12 @@ export async function openBelow(root: string, path: string, wanted: "file" | "fo
   await opened.close();
   return undefined;
 }
-/** A path to what was opened, whatever has its name by now: the descriptor on Linux, the volume and file number on macOS. */
+/**
+ * A path to what was opened. On Linux it is the descriptor, which stays the opened thing whatever has its name by now. On macOS it is the volume and the
+ * file number, and that promises less: the system makes names of them again before it follows them, so a link that is put in the place of a folder in that
+ * moment is followed. The server runs on Linux, and a Mac is only for development, so this is left as it is. See record 0055, and `inFolder` in the sandbox
+ * package for the way that holds on a Mac.
+ */
 export async function placeOf(opened: FileHandle): Promise<string> {
   if (process.platform === "linux") return `/proc/self/fd/${opened.fd}`;
   const { dev, ino } = await opened.stat({ bigint: true });
@@ -90,7 +95,8 @@ const kindOf = (stat: Stats): Entry["kind"] => (stat.isFile() ? "file" : stat.is
  * Everything in a folder that a command may be changing, each folder before what is in it. The command can swap a folder for a link
  * at any moment, so every step is opened from its opened parent and no link is followed. Leaving the loop early closes everything.
  * Fails when the root itself cannot be read, which would otherwise look like an empty one.
- * The server runs on Linux; on macOS, for development, it relies on a disk that can be read by file number, and fails on any other.
+ * That holds on Linux, where the server runs. On macOS, for development, a swap in the wrong moment can be followed, see `placeOf`, and the disk must be
+ * one that can be read by file number: on any other this fails.
  */
 export async function* walk(root: string, options: WalkOptions = {}): AsyncGenerator<Entry> {
   const folder = options.below ? await openBelow(root, options.below, "folder") : await openFolder(root);

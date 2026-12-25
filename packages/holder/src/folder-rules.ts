@@ -12,10 +12,10 @@ export type OwnFolder = { held: HeldFolder; host: string };
 const modes: readonly FolderMode[] = ["plan", "ask", "accept-edits", "auto-run"];
 export const stricter = (a: FolderMode, b: FolderMode): FolderMode => (modes.indexOf(a) <= modes.indexOf(b) ? a : b);
 /** Windows gives no way to be sure that a change stays inside a folder, so there everything is only looked at. */
-const onlyLooks = (system: NodeJS.Platform) => system !== "darwin" && system !== "linux";
+export const onlyLooks = (system: NodeJS.Platform) => system !== "darwin" && system !== "linux";
 /** What the server is told of a folder. */
 export const told = (held: HeldFolder, system: NodeJS.Platform = process.platform): HeldFolder =>
-  ({ ...held, mode: onlyLooks(system) ? "plan" : held.mode, instructionFiles: held.trusted ? held.instructionFiles : [] });
+  ({ ...held, mode: onlyLooks(system) ? "plan" : held.mode, undo: held.undo && !onlyLooks(system), instructionFiles: held.trusted ? held.instructionFiles : [] });
 
 /** The path of a call from the linked folder on: "" is the folder itself. */
 export const inner = (path: string): string => path.slice("/workspace/".length);

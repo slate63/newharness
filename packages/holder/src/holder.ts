@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import type { ConnectionRecord, FrameWire } from "@newharness/nethelper";
@@ -7,16 +7,18 @@ import { type Ability, type DeviceKind, type FolderMode, type FromHolder, type H
 import { type Channel, greetAsHolder, type KeyPair, WrongServer } from "@newharness/protocol/holder-channel";
 import { z } from "zod";
 import { type CommandPlace, Commands, type Engine, keyOf, Problem, type WayOut } from "./commands.ts";
-import { carryOut, fileCalls, questionFor } from "./file-calls.ts";
+import { type CarryContext, carryOut, fileCalls, putBackHere, questionFor } from "./file-calls.ts";
 import { judge, type OwnFolder, stricter, told, type Why } from "./folder-rules.ts";
 import { type MirrorOf, Mirrors } from "./mirror.ts";
 import { type Kept, type Ledger, Ledgers, type Outcome } from "./ledger.ts";
+import { CallLog, type LoggedCall, type LoggedResult } from "./log.ts";
 import { seen } from "./names.ts";
 import { FolderPlaces } from "./places.ts";
 import { Ports } from "./ports.ts";
 import { type ProgramEngine, Programs } from "./programs.ts";
 import { Streams } from "./streams.ts";
 import { Terminals } from "./terminals.ts";
+import { type By, canPutBack, FolderUndo, type PutBackDone, type PutBackPlan, refuseLeft, type What } from "./undo.ts";
 import { folderOf } from "./way-out.ts";
 
 export type HolderOptions = {
@@ -31,8 +33,13 @@ export type HolderOptions = {
   folders: () => readonly OwnFolder[];
   /** Asks at this computer. `signal` ends when the question is settled elsewhere or falls away. Without it only the server is asked. */
   ask?: ((question: Question, settled: { signal: AbortSignal }) => Promise<{ allow: boolean; feedback: string }>) | undefined;
-  /** Carries out a call for a folder of this computer that may be done, as `carryOut` does, in a process of that folder. Without it that happens here. */
-  carry?: ((folderId: string, call: HolderCall, context: { signal: AbortSignal; mode: FolderMode; onOutput: (text: string) => void }) => Promise<unknown>) | undefined;
+  /**
+   * Carries out a call for a folder of this computer that may be done, as `carryOut` does, in a process of that folder. Without it that happens here.
+   * `by`, `agreed` and `onlyPlan` go to `carryOut` as they are. That process has the folder's `FolderUndo`, whose `folder` is `undoIn(dataDir)`.
+   */
+  carry?: ((folderId: string, call: HolderCall, context: Omit<CarryContext, "undo"> & { mode: FolderMode; onOutput: (text: string) => void }) => Promise<unknown>) | undefined;
+  /** The same for `putBackHere`. It has to be there where `carry` is, or the person can put nothing back. */
+  carryBack?: ((folderId: string, what: What, options: { call: string; force: readonly string[]; signal: AbortSignal }) => Promise<PutBackDone>) | undefined;
   engine: Engine;
   /** Absent: no MCP server runs here. */
   programs?: ProgramEngine | undefined;
@@ -52,6 +59,8 @@ export type Question = Extract<FromHolder, { type: "asking" }>;
 type Link = { say: (message: FromHolder) => void; streams: Streams; close: () => void; welcomed: boolean; refused: boolean };
 /** `link` is the connection on which the server last asked for this call: only there its result is awaited. */
 type Running = {
+  /** Its id in the log, for a folder of this computer. */
+  logged: string;
   folderId: string; ownerId: string; n: number; stop: AbortController; link: Link | undefined; alone?: NodeJS.Timeout | undefined;
   question?: { asked: Question; answer: (given: { allow: boolean; feedback: string }) => void } | undefined;
 };
@@ -72,11 +81,12 @@ const programFolders = "mcp-";
 const known: ReadonlySet<string> = new Set([...["run", "start", "stop", "background", "mirror.offer", "mirror.objects", "mirror.result", "mirror.clear", "program.install", "program.start", "program.stop", "port.open", "terminal.open"] satisfies HolderCall["do"][], ...fileCalls]);
 
 /** What every version says of a call, also of one that this version does not know. */
-const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string() }) });
+const AnyCall = z.object({ type: z.literal("call"), n: z.number().int().positive(), folderId: z.string().min(1).max(64), call: z.object({ do: z.string(), path: z.string().optional().catch(undefined), force: z.unknown().optional() }) });
 /** The codes of the core's errors, as this protocol names them. */
 const problems: Record<string, HolderProblem> = { "not-found": "not-found", refused: "refused", conflict: "changed", invalid: "invalid", unavailable: "unavailable" };
 const words = {
-  lost: "The connection was lost for too long, so this was ended.", cancelled: "This was stopped.", paused: "This folder is paused on the computer.", gone: "This number is older than the last one this computer has seen, so it was not carried out.",
+  lost: "The connection was lost for too long, so this was ended.", cancelled: "This was stopped.", unlinked: "This folder is no longer linked.", paused: "This folder is paused on the computer.", gone: "This number is older than the last one this computer has seen, so it was not carried out.",
+  forced: "Only the person at this computer can say that a file somebody else changed is put back all the same.",
   unjoined: "This was open on a connection that is gone.",
   unwritten: "This computer could not write the call down, so it was not begun.", unkept: "This was carried out, but its result could not be kept.",
 };
@@ -113,6 +123,8 @@ export class Holder {
   readonly #owners = new Map<string, string>();
   readonly #places = new Map<string, FolderPlaces>();
   readonly #running = new Map<string, Running>();
+  readonly #calls: CallLog;
+  readonly #undos = new Map<string, { host: string; undo: FolderUndo }>();
   #joining: HolderOptions["joining"];
   #link: Link | undefined;
   #closed = false;
@@ -124,6 +136,7 @@ export class Holder {
     this.#options = options;
     this.#joining = options.joining;
     this.#ledgers = new Ledgers(join(options.dataDir, "calls"));
+    this.#calls = new CallLog(options.dataDir);
     this.#mirrors = new Mirrors(join(options.dataDir, "copies"));
     const ended = (folderId: string, handle: string, exitCode: number | null) => this.#say({ type: "ended", folderId, handle, exitCode });
     this.#commands = new Commands({ engine: options.engine, wayOut: options.wayOut, doors: options.doors, folder: join(options.dataDir, "background"), ended });
@@ -133,6 +146,26 @@ export class Holder {
 
   /** Whether the server has welcomed this computer on the connection there is now. */
   get connected(): boolean { return this.#link?.welcomed === true; }
+
+  /** The calls for one folder, or for all, as the person sees them: the oldest first. */
+  calls(folderId?: string): LoggedCall[] { return this.#calls.entries(folderId); }
+  /** Which of these calls can be put back, by their ids. */
+  canPutBack(folderId: string): ReturnType<typeof canPutBack> { return canPutBack(undoIn(this.#options.dataDir), folderId); }
+  /** Puts something back for the person at this computer, connected or not, also in a folder that is paused. Waits until no call changes the folder. */
+  async putBack(folderId: string, what: What, { force = [] }: { force?: readonly string[] } = {}): Promise<PutBackDone> {
+    const own = this.#own(folderId);
+    if (!own) throw new Problem("not-found", words.unlinked);
+    // The folder's process alone uses what is kept for it.
+    if (this.#options.carry && !this.#options.carryBack) throw new Problem("unavailable", "Nothing can be put back here.");
+    const { signal } = new AbortController();
+    const leave = await this.#placesOf(folderId).changing.take(signal);
+    const call = this.#noted(() => this.#calls.begin(folderId, "putBack", typeof what === "object" && "path" in what ? what.path : ""));
+    try {
+      const done = await (this.#options.carryBack ? this.#options.carryBack(folderId, what, { call, force, signal }) : putBackHere(own, this.#undoOf(own), what, { call, force, signal }));
+      this.#ended(call, done.restored.length || !(done.changed.length + done.failed.length) ? "done" : done.changed.length ? "changed" : "failed");
+      return done;
+    } catch (error) { this.#ended(call, problemOf(error) ?? "failed"); throw error; } finally { leave(); }
+  }
 
   /** Holds a connection and makes a new one whenever it ends. Resolves when it is closed, or when the server will not have this computer: trying again would not help. */
   async run(): Promise<"closed" | "refused"> {
@@ -169,6 +202,12 @@ export class Holder {
     this.#say({ type: "connections", entries });
     if (this.#entries.length) this.#entriesSoon = setTimeout(() => this.#sendEntries(), 1000);
   }
+
+  /** A list that cannot be written keeps nobody from working: it goes on in memory. */
+  #noted(write: () => string): string { try { return write(); } catch (error) { this.#log(`The list of calls cannot be written: ${(error as Error).message}`); return randomUUID(); } }
+  #ended(id: string, result: LoggedResult): void { try { this.#calls.end(id, result); } catch (error) { this.#log(`The list of calls cannot be written: ${(error as Error).message}`); } }
+  /** Whether a folder's calls are for the person to see. A runner's other folders are the server's own. */
+  #isListed(folderId: string): boolean { return this.#options.kind === "desktop" || this.#own(folderId) !== undefined; }
 
   /** The same line is written once, however often it comes in a row. */
   #log(line: string): void { if (line !== this.#said) this.#options.log?.(line); this.#said = line; }
@@ -254,7 +293,8 @@ export class Holder {
         // Another version may be there after an update, so it is tried again.
         link.close();
         return undefined;
-      case "call": if (link.welcomed) this.#call(message, message, link); return undefined;
+      // With what the reading of a call leaves out.
+      case "call": if (link.welcomed) this.#call(AnyCall.parse(raw), message, link); return undefined;
       case "cancel": this.#running.get(keyOf(message.folderId, String(message.n)))?.stop.abort(new Problem("cancelled", words.cancelled)); return undefined;
       case "ack": this.#acked(message.folderId, message.n); return undefined;
       case "answer": {
@@ -281,7 +321,9 @@ export class Holder {
     this.#ledgers.known(folderId)?.ack(n);
   }
   /** `call` is absent when this version cannot read it. */
-  #call({ folderId, n, call: { do: name } }: z.infer<typeof AnyCall>, call: Call | undefined, link: Link): void {
+  #call({ folderId, n, call: { do: name, path, force } }: z.infer<typeof AnyCall>, call: Call | undefined, link: Link): void {
+    const isListed = this.#isListed(folderId), at = path?.replace(/^\/workspace(\/|$)/, "") ?? "";
+    const refused = (result: HolderProblem) => { if (isListed) this.#noted(() => this.#calls.begin(folderId, name, at, result)); };
     const id = keyOf(folderId, String(n));
     const answer = (outcome: Kept) => this.#answer(link, folderId, n, outcome);
     const already = this.#running.get(id);
@@ -296,6 +338,7 @@ export class Holder {
     try {
       ledger = this.#ledgers.of(folderId);
       const found = ledger.find(n);
+      if (found === "gone") refused("refused");
       if (found === "gone") return answer({ ok: false, value: null, problem: "refused", message: words.gone });
       if (found === "begun") return answer({ ok: false, value: null, problem: "interrupted", message: words.unkept });
       if (found !== "new") return answer(found);
@@ -303,11 +346,13 @@ export class Holder {
       if (name === "port.open") ledger.pass(n); else ledger.begin(n);
     } catch (error) {
       this.#log(`A call could not be written down: ${(error as Error).message}`);
+      refused("unavailable");
       return answer({ ok: false, value: null, problem: "unavailable", message: words.unwritten });
     }
-    const running: Running = { folderId, ownerId: call?.ownerId ?? "", n, stop: new AbortController(), link };
+    const running: Running = { logged: isListed ? this.#noted(() => this.#calls.begin(folderId, name, at)) : "", folderId, ownerId: call?.ownerId ?? "", n, stop: new AbortController(), link };
     this.#running.set(id, running);
-    void this.#carry(running, name, call).then(({ outcome, whole }) => {
+    void this.#carry(running, name, call, force !== undefined).then(({ outcome, whole }) => {
+      if (running.logged) this.#ended(running.logged, outcome.ok ? "done" : outcome.problem ?? "failed");
       let kept: Kept = outcome;
       try {
         ledger.finish(n, outcome, whole);
@@ -321,18 +366,19 @@ export class Holder {
     });
   }
 
-  async #carry(running: Running, name: string, message: Call | undefined): Promise<{ outcome: Outcome; whole?: string | Uint8Array | undefined }> {
+  async #carry(running: Running, name: string, message: Call | undefined, forced: boolean): Promise<{ outcome: Outcome; whole?: string | Uint8Array | undefined }> {
     const { signal } = running.stop;
     try {
       if (!known.has(name)) throw new Problem("unknown", "This version does not know that kind of call.");
       if (!message) throw new Problem("invalid", "This call cannot be read.");
+      // No version of the server has a word for this, so whoever sends it wants what only the person here can say.
+      if (forced) throw new Problem("refused", words.forced);
       const { value, whole } = await this.#do(message, running);
       if (signal.aborted) throw signal.reason;
       return { outcome: { ok: true, value: holderResults[message.call.do].parse(value) }, whole };
     } catch (error) {
       const reason = signal.aborted ? signal.reason as unknown : error;
-      const code = (reason as { code?: unknown }).code;
-      const problem = reason instanceof Problem ? reason.problem : typeof code === "string" ? problems[code] : undefined;
+      const problem = problemOf(reason);
       // A runner's other folders are the server's own.
       if ((problem === "refused" || problem === "unknown" || problem === "paused") && (this.#own(running.folderId) || this.#options.kind === "desktop")) this.#log(`Refused ${seen(name.slice(0, 40))} in ${seen(running.folderId)}: ${seen((reason as Error).message)}`);
       if (problem) return { outcome: { ok: false, value: null, problem, message: (reason as Error).message.slice(0, 4000) } };
@@ -374,24 +420,23 @@ export class Holder {
     if (call.do === "terminal.open" && this.#terminals.has(place, call.id)) return joinTerminal(call.id);
 
     if (!own && fileCalls.has(call.do)) throw new Problem("unknown", "There is no such folder on this computer.");
-    if (own && call.do === "stop" && this.#options.carry) return { value: await this.#carried(message, own, signal) };
+    if (own && call.do === "stop" && this.#options.carry) return { value: await this.#carried(message, own, running) };
     if (call.do === "stop") return { value: await this.#commands.stop(folderId, call.handle) };
     if (call.do === "program.stop") { await this.#programs?.stop(folderId); return { value: null }; }
     // The calls above wait for nobody, or a command could not be stopped while another one runs.
-    let places = this.#places.get(folderId);
-    if (!places) this.#places.set(folderId, (places = new FolderPlaces()));
+    const places = this.#placesOf(folderId);
     const leave = await (reads.has(call.do) ? places.reading : places.changing).take(signal);
     try {
       if (agreed) {
         // The person can have paused the folder, removed it or made it stricter while the question or another call was waited for.
         own = this.#own(folderId);
-        if (!own) throw new Problem("not-found", "This folder is no longer linked.");
+        if (!own) throw new Problem("not-found", words.unlinked);
         const judged = this.#judge(message, own);
         if (judged.verdict === "refuse") throw new Problem(own.held.paused ? "paused" : "refused", judged.message);
-        if (judged.verdict === "ask" && agreed.asked !== judged.why) throw new Problem("refused", "This folder asks first now. Do it again.");
+        if (judged.verdict === "ask" && (agreed.mark === undefined ? agreed.asked !== judged.why : agreed.asked === undefined)) throw new Problem("refused", "This folder asks first now. Do it again.");
         const linked = own;
         if (this.#options.carry || fileCalls.has(call.do)) return await this.#showing(running, async (onOutput) => {
-          const value = await this.#carried(message, linked, signal, onOutput);
+          const value = await this.#carried(message, linked, running, { onOutput, agreed: agreed.mark });
           return value instanceof Uint8Array ? { value: { bytes: value.length, stream: 0 }, whole: value } : { value };
         });
       }
@@ -430,18 +475,42 @@ export class Holder {
     if (conversationId !== null || judged.verdict === "refuse" || (judged.verdict === "allow" && (reads.has(call.do) || call.do === "stop"))) return judged;
     return { verdict: "refuse", message: "Files of this folder can only be looked at here, and none that often holds secrets." };
   }
-  #carried({ folderId, call, mode }: Call, own: OwnFolder, signal: AbortSignal, onOutput: (text: string) => void = () => {}): Promise<unknown> {
-    return this.#options.carry?.(folderId, call, { signal, mode: stricter(mode, own.held.mode), onOutput }) ?? carryOut(call, own, { signal });
+  #placesOf(folderId: string): FolderPlaces {
+    let places = this.#places.get(folderId);
+    if (!places) this.#places.set(folderId, (places = new FolderPlaces()));
+    return places;
+  }
+  /** Used only where no process of the folder has it. */
+  #undoOf({ held: { id }, host }: OwnFolder): FolderUndo {
+    let known = this.#undos.get(id);
+    if (known?.host !== host) this.#undos.set(id, (known = { host, undo: new FolderUndo({ folder: undoIn(this.#options.dataDir), folderId: id, host }) }));
+    return known.undo;
+  }
+  #carried({ folderId, ownerId, conversationId, call, mode }: Call, own: OwnFolder, { stop: { signal }, logged }: Running, { onOutput = () => {}, agreed, onlyPlan }: { onOutput?: (text: string) => void; agreed?: string | undefined; onlyPlan?: boolean } = {}): Promise<unknown> {
+    const by: By = { call: logged, ownerId, conversationId };
+    return this.#options.carry?.(folderId, call, { signal, by, agreed, onlyPlan, mode: stricter(mode, own.held.mode), onOutput }) ?? carryOut(call, own, { signal, by, agreed, onlyPlan, undo: this.#undoOf(own) });
   }
 
-  /** Asks where the rules say so, and gives what was asked for. The answer of a person counts only for exactly what was shown. */
-  async #ask(message: Call, own: OwnFolder, running: Running): Promise<{ asked: Why | undefined }> {
+  /**
+   * Asks where the rules say so, and gives what was asked for. The answer of a person counts only for exactly what was shown. `mark` stands for all that is
+   * put back, and nothing else goes back, whether or not somebody was asked.
+   */
+  async #ask(message: Call, own: OwnFolder, running: Running): Promise<{ asked: Why | undefined; mark?: string }> {
     const { call, folderId, n } = message, { held } = own, { signal } = running.stop;
     const judged = this.#judge(message, own);
     if (judged.verdict === "refuse") throw new Problem("refused", judged.message);
-    if (judged.verdict === "allow") return { asked: undefined };
-    const { why } = judged;
-    const { title, subject, subjectKind } = await questionFor(call, held.name, why, (each) => this.#carried({ ...message, call: each }, own, signal));
+    let why = judged.verdict === "ask" ? judged.why : undefined, plan: PutBackPlan | undefined;
+    if (call.do === "revert" || call.do === "rewind") {
+      plan = await this.#carried(message, own, running, { onlyPlan: true }) as PutBackPlan;
+      // Nobody is asked about something that would be refused after it.
+      refuseLeft(plan);
+      // The call does not say which files these are, so the rules for them count only now.
+      if (plan.secret) why = "secret"; else if (plan.deletes) why = "delete";
+      if (!plan.files.length) why = undefined;
+    }
+    const mark = plan && { mark: plan.mark };
+    if (why === undefined) return { asked: undefined, ...mark };
+    const { title, subject, subjectKind } = await questionFor(call, held.name, why, (each) => this.#carried({ ...message, call: each }, own, running), plan);
     const hash = createHash("sha256").update(`${title}\n${subject}`).digest("hex");
     // Whoever has the browser's session could answer there. A runner has no window, so there it is the only place.
     const answerable = held.answersFromWeb && (this.#options.kind === "runner" || (why !== "secret" && why !== "delete"));
@@ -456,7 +525,7 @@ export class Holder {
     }).finally(() => { running.question = undefined; settled.abort(); });
     running.link?.say({ type: "asked", folderId, n, allow, feedback, by });
     if (!allow) throw new Problem("refused", feedback || (why === "command" ? "The person did not allow this command." : "The person did not allow this."));
-    return { asked: why };
+    return { asked: why, ...mark };
   }
 
   /** What a command prints is shown while it runs, in few messages. When there is more than fits, the last of it counts. */
@@ -497,6 +566,13 @@ export class Holder {
     // The server asks from the start then.
     return contents ?? (async function* (): AsyncGenerator<Uint8Array> { yield new Uint8Array(0); throw new Error("These contents are not known here any more."); })();
   }
+}
+/** The folder for the undo of all linked folders, below the holder's `dataDir`. */
+export const undoIn = (dataDir: string): string => join(dataDir, "undo");
+/** Undefined for an error that nobody foresaw. */
+function problemOf(error: unknown): HolderProblem | undefined {
+  const { code } = error as { code?: unknown };
+  return error instanceof Problem ? error.problem : typeof code === "string" ? problems[code] : undefined;
 }
 /** Whether this is what a `mirror.result` gives. Nothing else says what was changed. */
 const bringsContents = ({ value }: Outcome): boolean => typeof value === "object" && value !== null && "changed" in value && "stream" in value;

@@ -13,6 +13,7 @@ const ownTools = ["ask_user", "note", "todo"];
  * - standing instructions, project instructions and messages, such as a job's task, that the assistant wrote after it had read such text;
  * - the summary of the chat that this conversation continues, and the project's reference files;
  * - a cloned or uploaded workspace the person trusts, and in any workspace the instruction files that were read into the prefix;
+ * - a folder on a computer of the person, whatever was read of it;
  * - tool descriptions of MCP servers that are always loaded;
  * - for a helper, its own instructions when a workspace, a plugin, an offer or the administrator brought them, reports of other helpers in its brief or the instructions of a skill that did not come with the app, and everything the conversation it works for holds;
  * - for a helper, notes from earlier runs, when one was written after it had read such text;
@@ -32,6 +33,8 @@ export function holdsOutsideText(s: Services, space: UserSpace, conversationId: 
   const project = projectId ? s.projects.get(space, projectId) : undefined;
   if (seed || helper?.reports || helper?.own?.outside || helper?.own?.notesFrom || (project && project.files.length > 0)) return true;
   if ([space.settings().instructions, project?.instructions ?? ""].some((text) => isOutsideText(space.db, text))) return true;
+  // Its files come from elsewhere, and the server cannot look at them. So it counts from the start, trusted or not.
+  if (kind === "agent" && workspaceId && s.workspaceManager.heldOf(space, workspaceId)) return true;
   if (kind === "agent" && workspaceId && s.workspaceManager.trusted(space, workspaceId) && s.workspaceManager.kind(space, workspaceId) !== "scratch") return true;
   if (s.connectors.alwaysLoaded(space.id).some((id) => s.connectors.describe(space.id, id).transport.type !== "built-in")) return true;
   if (parentId && holdsOutsideText(s, space, parentId)) return true;

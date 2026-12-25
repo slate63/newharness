@@ -14,7 +14,7 @@ export type Place = keyof typeof words.places;
 export type Target = { to: Params<"panel.keep">["to"]; called: string };
 
 /** Why nothing can be put into it now. Only a folder of the server's machine can say so. */
-const refusalOf = ({ offered }: Workspace): string => (!offered ? "" : offered.problem || (offered.writable ? "" : strings.folders.rights.read));
+const refusalOf = ({ offered, held }: Workspace): string => (held ? strings.folders.onlyThere(held.deviceName) : !offered ? "" : offered.problem || (offered.writable ? "" : strings.folders.rights.read));
 
 /**
  * The choice of a project or a folder of a workspace, beginning with those of the conversation. `place` is undefined when there is nothing to choose

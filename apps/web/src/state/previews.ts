@@ -80,7 +80,8 @@ export async function openProgram(place: ProgramPlace, port: number, opened?: ()
   show(preview, beside);
 }
 /** Why no program of a workspace can be previewed, or null. */
-export function programBlock({ commands }: Workspace): string | null {
+export function programBlock({ commands, held }: Workspace): string | null {
+  if (held) return strings.folders.onlyThere(held.deviceName);
   switch (commands?.engine) {
     case "none": case "built-in": return strings.previews.noPrograms;
     case "runner": return strings.previews.noRunner;

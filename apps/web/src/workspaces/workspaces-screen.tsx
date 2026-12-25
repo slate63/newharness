@@ -8,7 +8,7 @@ import { WorkflowQuestion } from "../pulls/workflow-question.tsx";
 import { Part } from "../settings/part.tsx";
 import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
-import { aboutFolder } from "../state/folders.ts";
+import { aboutFolder, heldBlock, heldName } from "../state/folders.ts";
 import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
 import { forgetWorkspace } from "../state/workfiles.ts";
@@ -53,7 +53,7 @@ function WorkspaceList({ list }: { list: Workspace[] }) {
   const gitProblem = useGitProblem();
   return (
     <>
-      <p>{list.some((each) => each.offered) ? strings.folders.workspacesLead : words.lead}</p>
+      <p>{list.some((each) => each.held) ? strings.folders.heldLead : list.some((each) => each.offered) ? strings.folders.workspacesLead : words.lead}</p>
       {gitProblem && <p className="help">{gitProblem}</p>}
       <p><Button look="primary" icon="plus" needsServer onClick={() => setAdding(true)}>{words.add}</Button></p>
       {list.length === 0 && <p className="empty">{words.none}</p>}
@@ -61,8 +61,8 @@ function WorkspaceList({ list }: { list: Workspace[] }) {
         {list.filter(({ copyOf }) => !copyOf || !list.some(({ id }) => id === copyOf)).toSorted((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt)).map((workspace) => (
           <li key={workspace.id} className="row-card">
             <div className="row-main">
-              <h2 className="row-title-link"><a href={routeAddress({ screen: "workspaces", id: workspace.id })}>{workspace.name}</a> {isUntrusted(workspace) && <Badge tone="warn">{words.needsTrust}</Badge>}</h2>
-              <p className="facts"><span>{words.kinds[workspace.kind]}</span>{workspace.git && <span>{words.branchState(workspace.git.branch, workspace.git.changed)}</span>}<span>{workspace.offered ? rightsIn(workspace.offered) : formatBytes(workspace.bytes)}</span><span>{formatWhen(workspace.lastUsedAt)}</span></p>
+              <h2 className="row-title-link"><a href={routeAddress({ screen: "workspaces", id: workspace.id })}>{heldName(workspace)}</a> {isUntrusted(workspace) && <Badge tone="warn">{words.needsTrust}</Badge>}</h2>
+              <p className="facts"><span>{words.kinds[workspace.kind]}</span>{workspace.git && <span>{words.branchState(workspace.git.branch, workspace.git.changed)}</span>}<span>{workspace.held ? strings.folders.heldStates[workspace.held.state] : workspace.offered ? rightsIn(workspace.offered) : formatBytes(workspace.bytes)}</span><span>{formatWhen(workspace.lastUsedAt)}</span></p>
               <Busy workspace={workspace} />
               <CopyRows of={workspace} />
             </div>
@@ -74,9 +74,10 @@ function WorkspaceList({ list }: { list: Workspace[] }) {
   );
 }
 
+/** Trust in a folder on a computer is said on that computer, so nobody is asked here. */
+export const isUntrusted = (workspace: Workspace): boolean => !workspace.trusted && workspace.kind !== "scratch" && workspace.kind !== "held" && !workspace.offered?.problem;
 /** What may be done in a folder of the server's machine. While it cannot be used, `Busy` says why instead. */
 const rightsIn = ({ writable, problem }: NonNullable<Workspace["offered"]>): string => (problem ? "" : strings.folders.rights[writable ? "change" : "read"]);
-export const isUntrusted = (workspace: Workspace): boolean => !workspace.trusted && workspace.kind !== "scratch" && !workspace.offered?.problem;
 
 export function Busy({ workspace: { busy, offered, ...workspace } }: { workspace: Workspace }) {
   const problem = workspace.problem || offered?.problem;
@@ -86,7 +87,7 @@ export function Busy({ workspace: { busy, offered, ...workspace } }: { workspace
 function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const place = useChosen(workspace);
-  const { id, name, kind, origin, bytes, limitBytes, trusted, git, offered } = workspace;
+  const { id, name, kind, origin, bytes, limitBytes, trusted, git, offered, held } = workspace;
   // While the server is busy with its files it cannot say how git stands. What is being done here stays meanwhile.
   const [lastGit, setLastGit] = useState(git);
   if (git && git !== lastGit) setLastGit(git);
@@ -104,27 +105,27 @@ function WorkspaceDetail({ workspace }: { workspace: Workspace }) {
       {isUntrusted(workspace) && <TrustQuestion workspace={workspace} />}
       <Part plain title={words.title}>
         <Busy workspace={workspace} />
-        <p className="facts"><span>{words.kinds[kind]}</span>{offered ? <><span className="full-address">{offered.name}</span><span>{rightsIn(offered)}</span></> : origin && <span className="full-address">{words.from(origin)}</span>}{trusted && kind !== "scratch" && <span title={words.trustedHelp}>{words.trusted}</span>}</p>
-        {offered ? !offered.problem && <p>{aboutFolder(offered)}</p> : <div className="space"><meter value={bytes} max={limitBytes} high={limitBytes * 0.85} aria-label={words.sizeLabel} /><span className="help">{words.size(formatBytes(bytes), formatBytes(limitBytes))}</span></div>}
-        {!offered && <p className="help">{strings.commands.kept}</p>}
+        <p className="facts"><span>{words.kinds[kind]}</span>{offered ? <><span className="full-address">{offered.name}</span><span>{rightsIn(offered)}</span></> : held ? <><span dir="auto">{held.deviceName}</span><span>{strings.folders.heldStates[held.state]}</span></> : origin && <span className="full-address">{words.from(origin)}</span>}{trusted && kind !== "scratch" && <span title={words.trustedHelp}>{words.trusted}</span>}</p>
+        {held ? <p dir="auto">{heldBlock(held) ?? strings.folders.heldHelp(held.deviceName)}</p> : offered ? !offered.problem && <p>{aboutFolder(offered)}</p> : <div className="space"><meter value={bytes} max={limitBytes} high={limitBytes * 0.85} aria-label={words.sizeLabel} /><span className="help">{words.size(formatBytes(bytes), formatBytes(limitBytes))}</span></div>}
+        {!offered && !held && <p className="help">{strings.commands.kept}</p>}
         <div className="row-actions">
           <CompareButton workspace={workspace} />
           <Button small needsServer icon="terminal" blocked={terminalBlock(workspace)} onClick={() => { go({ screen: "terminal", id }); void showTerminals(id); }}>{strings.terminals.title}</Button>
           {/* Where programs run, the button stands beside each of them. */}
           {programBlock(workspace) !== null && <Button small icon="play" blocked={programBlock(workspace)}>{strings.previews.portTitle}</Button>}
-          <Button small needsServer onClick={() => setDialog("rename")}>{words.rename}</Button>
-          <Button small needsServer onClick={() => setDialog("delete")}>{offered ? strings.remove : words.delete}</Button>
+          {!held && <Button small needsServer onClick={() => setDialog("rename")}>{words.rename}</Button>}
+          <Button small needsServer onClick={() => setDialog("delete")}>{offered || held ? strings.remove : words.delete}</Button>
         </div>
       </Part>
       {!workspace.copyOf && canCopy(workspace) && <Part title={strings.copies.part}><p className="help">{strings.copies.lead(name)}</p><CopyRows of={workspace} /><MakeCopy workspace={workspace} /></Part>}
       {shownGit && <GitPart workspace={{ ...workspace, git: shownGit }} />}
       {kind === "clone" && shownGit && <PullList workspace={workspace} />}
       <Part title={words.files}><FileBrowser workspace={workspace} /></Part>
-      {!isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
+      {!held && !isUntrusted(workspace) && <WorkspaceServers workspace={workspace} />}
       <CommandsPlace workspace={workspace} />
-      <HostChoices workspace={workspace} />
+      {!held && <HostChoices workspace={workspace} />}
       {dialog === "rename" && <RenameWorkspace workspace={workspace} onClose={() => setDialog(null)} />}
-      {dialog === "delete" && <ConfirmDialog danger title={offered ? strings.folders.removeTitle(name) : words.deleteTitle(name)} text={offered ? strings.folders.removeText : words.deleteText} action={offered ? strings.remove : words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove()}>{place && !place.online && <p>{strings.commands.copyLater(place.name)}</p>}</ConfirmDialog>}
+      {dialog === "delete" && <ConfirmDialog danger title={offered || held ? strings.folders.removeTitle(name) : words.deleteTitle(name)} text={held ? strings.folders.heldRemoveText : offered ? strings.folders.removeText : words.deleteText} action={offered || held ? strings.remove : words.delete} onClose={() => setDialog(null)} onConfirm={() => void remove()}>{place && !place.online && <p>{strings.commands.copyLater(place.name)}</p>}</ConfirmDialog>}
     </>
   );
 }
@@ -189,8 +190,8 @@ function GitPart({ workspace }: { workspace: Workspace }) {
     <Part title={words.git}>
       <p className="facts"><span>{words.branchState(git.branch, git.changed)}</span><span>{words.aheadBehind(git.ahead, git.behind)}</span></p>
       <div className="place"><BranchPicker workspace={workspace} /></div>
-      {workspace.offered && <p className="help">{strings.folders.gitThere}</p>}
-      {!workspace.offered && git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={busy ? words.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+      {workspace.held ? <p className="help">{strings.folders.onlyThere(workspace.held.deviceName)}</p> : workspace.offered && <p className="help">{strings.folders.gitThere}</p>}
+      {!workspace.offered && !workspace.held && git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={busy ? words.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
       {git.branch && <ReviewsOfWorkspace workspace={workspace} />}
       {committing && <CommitDialog workspaceId={id} onClose={() => setCommitting(false)} />}
       {workflows && <WorkflowQuestion files={workflows} onClose={() => setWorkflows(null)} onConfirm={() => { setWorkflows(null); void run("push", workflows)(); }} />}

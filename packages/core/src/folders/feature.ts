@@ -1,8 +1,11 @@
 import { notFound, UserError } from "../errors.ts";
 import type { FeatureModule } from "../feature.ts";
+import { devicesOf } from "../devices/devices.ts";
 import { rootOf } from "../online/root.ts";
 import type { Handlers } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
+import { enginesOf } from "../workspace/engines/engines.ts";
+import { provideHeld } from "./held.ts";
 import { OfferedFolders } from "./offered.ts";
 import { TemporaryNotes } from "./temporary.ts";
 import { FolderTurns } from "./turns.ts";
@@ -12,13 +15,30 @@ const aboutFolder = "The workspace is a folder the user also uses with other pro
 
 export const foldersFeature: FeatureModule = {
   name: "folders",
-  create: ({ accounts, bus, config, db, engine, spaces, workspaceManager, workspaces }) => {
+  create: (services) => {
+    const { accounts, bus, config, db, engine, spaces, workspaceManager, workspaces } = services;
     const offered = new OfferedFolders({ db, root: config.offeredDir, ownPlaces: config.ownPlaces });
     const notes = new TemporaryNotes(config.dataDir, config.offeredDir);
     workspaceManager.offered = offered;
     workspaceManager.temporaryIn = (folder, path, there) => notes.note(folder, path, there);
     const isOffered = (space: UserSpace, id: string | null): id is string => id !== null && workspaceManager.has(space, id) && workspaceManager.offeredName(space, id) !== undefined;
-    workspaces.agentRoot = (space, { workspaceId }) => (isOffered(space, workspaceId) ? workspaceManager.rootFor(space, workspaceId) : undefined);
+    const isHeld = (space: UserSpace, id: string | null): id is string => id !== null && workspaceManager.heldOf(space, id) !== undefined;
+    workspaces.agentRoot = (space, { workspaceId }) => (isOffered(space, workspaceId) ? workspaceManager.rootFor(space, workspaceId) : isHeld(space, workspaceId) ? null : undefined);
+    // Folders on people's own computers.
+    const held = provideHeld(services);
+    const devices = devicesOf(services);
+    workspaceManager.held = held;
+    workspaces.held = (space, conversation, own) => held.forConversation(space, conversation, own);
+    enginesOf(services).set("held", held.source());
+    devices.onFolders((deviceId, folders) => {
+      const owner = devices.ownerOf(deviceId);
+      if (owner !== undefined && accounts.user(owner)) held.update(spaces.get(owner), deviceId, folders);
+    });
+    devices.onMoved((deviceId) => { const owner = devices.ownerOf(deviceId); if (owner !== undefined && accounts.user(owner)) held.tell(spaces.get(owner), deviceId); });
+    // It has no owner any more, so whoever has a folder on it is looked for.
+    devices.onGone((deviceId) => { for (const { id } of accounts.users()) held.tell(spaces.get(id), deviceId); });
+    workspaceManager.onDelete(async (space, id) => { held.removed(space, id); });
+    spaces.onDeleted.push((_space, conversationId) => { held.forget(conversationId); });
     // Each run of a conversation counts its steps in an object of its own, which tells it from the next.
     const turns = new FolderTurns((id) => engine.turnsOf(id));
     workspaces.takeTurn = async (space, { id, workspaceId }, signal, say) => {
@@ -58,7 +78,7 @@ export const foldersFeature: FeatureModule = {
     };
     return {
       handlers,
-      hooks: { prefixParts: async (space, { workspaceId }) => (isOffered(space, workspaceId) ? [{ name: "Folder", text: aboutFolder }] : []) },
+      hooks: { prefixParts: async (space, { workspaceId }) => (isOffered(space, workspaceId) || isHeld(space, workspaceId) ? [{ name: "Folder", text: aboutFolder }] : []) },
       start: () => {
         for (const name of offered.stopOwn()) config.log(`Offered folder ${name}: switched off, because it overlaps the server's own data`);
         notes.clear();

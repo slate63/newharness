@@ -124,7 +124,7 @@ function Files({ form: { watched, pattern, settle }, onChange }: Props) {
       <SelectField label={words.watchedWorkspace} help={workspace && (workspace.offered ? words.filesOffered : words.filesHere)} value={watched} onChange={(next) => onChange({ watched: next })}>
         <option value="">{words.chooseWorkspace}</option>
         {watched && !workspace && <option value={watched}>{strings.jobs.workspaceGone}</option>}
-        {list.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        {list.filter(({ held }) => !held).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </SelectField>
       <div className="grid-two">
         <TextField label={words.pattern} help={words.patternHelp} value={pattern} onChange={(next) => onChange({ pattern: next })} maxLength={300} spellCheck={false} autoCapitalize="none" autoComplete="off" />

@@ -8,6 +8,7 @@ import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
 import { filesToTake, takeFiles } from "../files/keep.ts";
 import { cannotGoBack } from "../files/overview.ts";
+import { heldOf } from "../folders/held.ts";
 import { isOffered, offeredChanges, offeredRevert } from "../folders/undo.ts";
 import { helpersOf } from "../helpers/own.ts";
 import { hooksChanged } from "../hooks/feature.ts";
@@ -117,6 +118,7 @@ export const workspaceHandlers: Handlers = {
   "workspaces.git": {
     run: async ({ id, action, credential, workflows }, caller, s) => {
       const { space } = caller;
+      s.workspaceManager.needHere(space, id);
       let commit: string | null = null;
       if (action === "push") {
         // A push is what a person clicked in a browser.
@@ -145,9 +147,12 @@ export const workspaceHandlers: Handlers = {
   "workspaces.download": {
     run: async ({ id, path = "", leaveOut }, { space }, s) => {
       const { workspaceManager: manager } = s;
-      const file = await manager.open(space, id, path);
-      if (file) {
-        await file.close();
+      // A single file of a folder on a computer is fetched only once, when it is sent.
+      const isThere = manager.heldOf(space, id) !== undefined;
+      if (isThere && (path === "" || (await manager.files(space, id).hash(path)) === null)) manager.needHere(space, id);
+      const file = isThere ? undefined : await manager.open(space, id, path);
+      await file?.close();
+      if (file || isThere) {
         return s.tickets.issue(space.id, { name: path.split("/").at(-1) || "file", mediaType: "application/octet-stream", open: async () => {
           const opened = await manager.open(space, id, path);
           if (!opened) throw new UserError("not-found", "This file is no longer there.");
@@ -172,6 +177,8 @@ export const workspaceHandlers: Handlers = {
   "changes.list": {
     run: async ({ conversationId }, { space }, s) => {
       if (isOffered(s, space, conversationId)) return (await offeredChanges(s, space, conversationId)).map(({ undo: _undo, ...change }) => change);
+      const held = heldOf(s);
+      if (held?.isHeld(space, conversationId)) return (await held.changes(space, conversationId)).changes;
       const from = baseline(s, space, conversationId)?.snapshot;
       return from ? ((await checkpointsOf(s, space, conversationId)?.changes(from)) ?? []) : [];
     },
@@ -185,6 +192,13 @@ export const workspaceHandlers: Handlers = {
         s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
         sayChanged(s, space, space.conversation(conversationId).workspaceId as string, paths, "person");
         return (await offeredChanges(s, space, conversationId)).map(({ undo: _undo, ...change }) => change);
+      }
+      const held = heldOf(s);
+      if (held?.isHeld(space, conversationId)) {
+        await held.revert(space, conversationId, path);
+        s.engine.append(space, conversationId, "notice", { label: "reverted", text: `The user put ${path} back as it was before this conversation. Read it again before you rely on it.` });
+        s.bus.toOpen(space.id, conversationId, { type: "changes.changed", conversationId });
+        return (await held.changes(space, conversationId)).changes;
       }
       const from = baseline(s, space, conversationId)?.snapshot;
       const checkpoints = checkpointsOf(s, space, conversationId);
@@ -203,7 +217,14 @@ export const workspaceHandlers: Handlers = {
       if (event.kind !== "user") throw new UserError("invalid", "Rewind to one of your own messages.");
       const notes: string[] = [];
       const failed: string[] = [];
-      if (what !== "conversation") {
+      const held = heldOf(s);
+      if (what !== "conversation" && held?.isHeld(space, conversationId)) {
+        const busy = atWork(s, space, conversationId, conversationId);
+        if (busy) throw new UserError("conflict", busy);
+        await s.workspaces.opened(conversationId)?.close();
+        await held.rewind(space, conversationId, eventId);
+        notes.push(...notCovered);
+      } else if (what !== "conversation") {
         if (isOffered(s, space, conversationId)) throw new UserError("refused", "In this folder, put single files back under Changes.");
         const reason = misplaced(s, space, conversationId, eventId);
         if (reason) throw new UserError("conflict", reason);
@@ -252,6 +273,8 @@ export const workspaceHandlers: Handlers = {
     run: async ({ id, workspaceId, files }, { space }, s) => {
       const chat = space.conversation(id);
       s.workspaceManager.folder(space, workspaceId);
+      // Before the summary, which costs a request to a model.
+      if (files) s.workspaceManager.needHere(space, workspaceId);
       const taken = files ? await filesToTake(s, space, id) : [];
       const summary = await s.engine.summarise(space, id);
       await takeFiles(s, space, workspaceId, taken);

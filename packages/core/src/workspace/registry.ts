@@ -25,8 +25,10 @@ export class Workspaces {
   readonly #engines: Pick<Engines, "status" | "open">;
   /** Where an agent conversation's own folder is; set by the workspaces feature. */
   agentFolder: (space: UserSpace, conversation: StoredConversation) => string = () => { throw new Error("Agent workspaces are not available."); };
-  /** The folder of an agent conversation where that is not one of the server's own; undefined for all others. Asked at every call, and throws when the person may not use it now. */
-  agentRoot: (space: UserSpace, conversation: StoredConversation) => Root | undefined = () => undefined;
+  /** The folder of an agent conversation where that is not one of the server's own; undefined for all others. Asked at every call, and throws when the person may not use it now. Null: it lies on another computer, so the server has none. */
+  agentRoot: (space: UserSpace, conversation: StoredConversation) => Root | null | undefined = () => undefined;
+  /** The workspace of a conversation whose folder lies on a computer of the person, asked before all others. `own` serves the roots that stay on the server. */
+  held: (space: UserSpace, conversation: StoredConversation, own: LocalWorkspace) => Workspace | undefined = () => undefined;
   /** Waits until a conversation may change files in the folder it works in, where others work too; set by the feature of such folders. */
   takeTurn: (space: UserSpace, conversation: StoredConversation, signal: AbortSignal, say: (text: string) => void) => Promise<void> = async () => {};
   egressSocket: (space: UserSpace, conversation: StoredConversation) => Promise<string | undefined> = async () => undefined;
@@ -76,10 +78,13 @@ export class Workspaces {
       { inside: "/received", host: parts.received, writable: false },
     ];
     let own: Root | undefined = conversation.kind === "agent" ? undefined : { inside: "/workspace", host: parts.scratch, writable: true };
-    const workspaceRoot = (): Root => own ?? this.agentRoot(space, conversation) ?? (own = { inside: "/workspace", host: this.agentFolder(space, conversation), writable: true });
+    const workspaceRoot = (): Root[] => {
+      const root = own ?? this.agentRoot(space, conversation);
+      return root === null ? [] : [root ?? (own = { inside: "/workspace", host: this.agentFolder(space, conversation), writable: true })];
+    };
     /** Whether a path needs that root. The others stay within reach while it is away. */
     const isElsewhere = (path: string) => /^\/(?!workspace(\/|$))./.test(path);
-    const workspace = new LocalWorkspace({
+    const local = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
       ended: () => { this.programEnded(space.id); this.backgroundEnded(space, conversation.id); }, doors: () => this.doors, port: (handle, port) => this.portOpened(space, conversation.id, handle, port), author: () => this.authorFor(space),
@@ -87,8 +92,9 @@ export class Workspaces {
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },
-      roots: (path) => [...(path !== undefined && isElsewhere(path) ? [] : [workspaceRoot()]), ...fixed, ...this.alsoReads(space), ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
+      roots: (path) => [...(path !== undefined && isElsewhere(path) ? [] : workspaceRoot()), ...fixed, ...this.alsoReads(space), ...(existsSync(parts.skills) ? readdirSync(parts.skills).map((name) => ({ inside: `/skills/${name}`, host: join(parts.skills, name), writable: false })) : [])],
     });
+    const workspace = this.held(space, conversation, local) ?? local;
     this.#open.set(conversation.id, workspace);
     return workspace;
   }

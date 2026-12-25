@@ -56,7 +56,7 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
         {why && <p className="help">{why}</p>}
         {overview?.since && <p className="help">{more.since(formatDay(overview.since))}</p>}
         {overview?.why === "nothing-yet" && <p className="help">{more.nothingYet}</p>}
-        {workspace?.git && !workspace.offered && workspace.git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={workspace.busy ? strings.workspaces.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+        {workspace?.git && !workspace.offered && !workspace.held && workspace.git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={workspace.busy ? strings.workspaces.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
         {workspace && <PullsBeside workspace={workspace} conversationId={conversationId} />}
         <ReviewsBeside conversationId={conversationId} />
         {list && list.length > 0 && <p className="help" role="status">{words.files(list.length)} <DiffCount {...total} /></p>}

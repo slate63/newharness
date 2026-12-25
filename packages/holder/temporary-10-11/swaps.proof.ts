@@ -75,8 +75,8 @@ it.skipIf(windows)("looking as the thread of a search does, beside plain looking
     return told;
   };
   expect((await counts(false, 20)).leaks).toBeGreaterThan(0);
-  const told = await counts(true, 120); expect(told.leaks).toBe(0); expect(told.went).toBeGreaterThan(1000);
-}, 300_000);
+  const told = await counts(true, 480); expect(told.leaks).toBe(0); expect(told.went).toBeGreaterThan(1000);
+}, 900_000);
 it.each([["without a pause", 0], ["ten at a time", 10]])("reading, swaps %s", async (_, burst) => {
   const leaks: string[] = [];
   const { went } = await during(reading, { burst, look: (seen) => { try { nothingOutside(seen); } catch (error) { leaks.push((error as Error).message); } } });

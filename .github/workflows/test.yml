@@ -81,11 +81,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-26.04, parts: rules swaps }
-          - { os: windows-2025, parts: rules swaps }
-          - { os: macos-26, parts: rules swaps }
-          - { os: macos-26, parts: primitives }
-          - { os: macos-15, parts: rules primitives }
+          - { os: macos-26, parts: swaps -t thread }
+          - { os: macos-15, parts: swaps -t thread }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

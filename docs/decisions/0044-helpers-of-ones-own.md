@@ -88,3 +88,18 @@ Added 2026-12-23. A helper is chosen by one sentence about it, and nobody can te
 `pnpm conformance --tier agent --only helpers` measures the choice on a real model: eight helpers, twelve requests that fit one and eight that fit none. It passes with 16 of 20 right and at most one helper started where another or none belonged. It has not been run on a real model yet.
 
 Checked by `tests/unit/agents/try-choice.test.ts` and `tests/e2e/helpers-of-ones-own.spec.ts`.
+
+## Offering them to others
+
+Added 2026-12-24. A person can offer a helper or a skill to the others on the server.
+
+- **An offer is a copy in the server's own tables.** Nobody's request opens the tables or the folder of somebody else. It holds the file of the helper, or the files of the skill, and never the notes.
+- **What is added is a copy again.** It stays when the offer ends or its owner is deleted, and changes only when the person takes the newer version after seeing what differs. A request to add names the hash of what was shown, so an offer that changed in between is refused and shown again.
+- **It rests on the switch for sharing.** While that is off, members offer and find nothing. What an administrator offers to everybody is there all the same. It counts as offered to everybody only as long as its owner is an administrator.
+- **A helper for everybody is listed without being added,** switched off, and is agreed to by its content like one from a workspace. A skill for everybody has to be added, because a skill has no such agreement: its files would change under the person's feet.
+- **A copy of a helper cannot choose a connection.** Two people can have a connection of the same name that leads to different companies. The line becomes `inherit`, and the rest of the file stays as it was written.
+- **A copy of a helper goes on being a stranger's text,** also after the person changed it. It marks the helper's conversation from its first step.
+- **Only a person in a browser offers and withdraws,** as with shares. Adding a skill needs the password, because it can bring scripts.
+- **Another skill or helper of the same name is never replaced** by adding an offer.
+
+One person offers at most 100 things, 50 MB together, and 5 MB for one skill.

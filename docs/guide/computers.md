@@ -50,7 +50,7 @@ Without this step the log of the runner says `This computer cannot confine comma
 
 **A Mac with an Apple processor.** The published image is for x86-64. It starts on such a Mac, but cannot confine commands there. Build the image on the Mac, as the [quickstart](../../README.md#quickstart) shows, and put `newharness-server` in place of `ghcr.io/slate63/newharness-server:edge`, which stands in the command twice.
 
-On both, the runner works only while Docker Desktop runs. None of this has been tried with Docker Desktop yet.
+On both, the runner works only while Docker Desktop runs. The Linux kernel of WSL lets a runner start and connect. Docker Desktop itself has not been tried yet, neither on Windows nor on a Mac.
 
 ## Who may use it
 

@@ -1,4 +1,5 @@
 import { assetsIn, isAsset, leftOver, ownCache, pageAddress, pageCache, soonOr, whatToDo } from "./keep.ts";
+import { answerPush } from "./push.ts";
 import { dropOld, dropShared, fromElsewhere, keepShared, sharedMark } from "./share.ts";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -34,6 +35,8 @@ self.addEventListener("fetch", (event) => {
     }
   }
 });
+
+answerPush();
 
 type Later = (work: Promise<unknown>) => void;
 /** Storage may be full or switched off. Then everything comes from the server, as without a worker. */

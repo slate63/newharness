@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Part } from "../settings/part.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
 import { loadNoticeDevices, noticeDevices } from "../state/notice-devices.ts";
+import { pushBlock, switchOffPush } from "../state/push.ts";
 import { serverInfo } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
 import { strings } from "../strings.ts";
@@ -32,7 +33,7 @@ export function NoticeDevices() {
       {!found && !problem && <Loading />}
       {found?.devices.length === 0 && <p className="empty">{words.none}</p>}
       <ul className="rows">{found?.devices.map((device) => <DeviceRow key={device.id} device={device} onRemoved={() => addButton.current?.focus()} />)}</ul>
-      {adding && <AddDevice blocked={found?.blocked ?? ""} onClose={() => setAdding(false)} onAdded={(made) => { setAdding(false); setTopic(made); void attempt(loadNoticeDevices); }} />}
+      {adding && <AddDevice blocked={found ? pushBlock(found) : strings.loading} onClose={() => setAdding(false)} onAdded={(made) => { setAdding(false); setTopic(made); void attempt(loadNoticeDevices); }} />}
       {topic && <TopicDialog {...topic} onClose={() => setTopic(null)} />}
     </Part>
   );
@@ -42,7 +43,7 @@ export function NoticeDevices() {
 type Outcome = Result<"notices.test"> & { lastOkAt: string | null };
 
 function DeviceRow({ device, onRemoved }: { device: NoticeDevice; onRemoved: () => void }) {
-  const { id, name, kind, address, text, quiet, paused, lastOkAt, problem } = device;
+  const { id, here, name, kind, address, text, quiet, paused, lastOkAt, problem } = device;
   const offline = useStore(serverInfo, ({ info }) => info?.offline ?? false);
   const [open, setOpen] = useState<"change" | "remove" | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -56,7 +57,7 @@ function DeviceRow({ device, onRemoved }: { device: NoticeDevice; onRemoved: () 
   const remove = async (): Promise<void> => {
     setOpen(null);
     await attempt(async () => {
-      await call("notices.removeDevice", { id });
+      if (here) await switchOffPush(); else await call("notices.removeDevice", { id });
       await loadNoticeDevices();
       // The button that had the focus goes away with the device.
       onRemoved();
@@ -68,7 +69,7 @@ function DeviceRow({ device, onRemoved }: { device: NoticeDevice; onRemoved: () 
     <li className="row-card notice-device">
       <div className="row-main">
         <p className="download-name">{name} {paused && <Badge tone="warn">{words.paused}</Badge>}</p>
-        <p className="facts"><span>{words.kinds[kind]}</span><span>{address}</span><span>{lastOkAt ? words.last(formatWhen(lastOkAt)) : words.never}</span></p>
+        <p className="facts"><span>{kind === "push" && !here ? words.otherBrowser : words.kinds[kind]}</span><span>{address}</span><span>{lastOkAt ? words.last(formatWhen(lastOkAt)) : words.never}</span></p>
         <p className="facts"><span>{words.says[text]}</span>{quiet && <span>{words.quiet(quiet.from, quiet.to)}</span>}</p>
         <div className="notice-said" role="status">
           {offline ? <p className="help">{words.offline}</p> : problems.length > 0 ? problems.map((each) => <p key={each} className="problem">{each}</p>) : fresh?.sent && <p className="help">{words.sent}</p>}

@@ -55,11 +55,15 @@ const sameStat = (a: FileStat, b: FileStat) => a.kind === b.kind && a.inode === 
 const above = (path: string): string[] => path.split("/").slice(0, -1).map((_, index, steps) => steps.slice(0, index + 1).join("/"));
 
 type Now = State | "other";
-/** `away`: the name of a folder above it that is not there now, or is no folder. Then nobody knows what became of the file. */
+/**
+ * `away`: the name of a folder above it that is not there now, or is no folder. Then nobody knows what became of the file. Empty when that is all that is
+ * known, because the looks at it contradicted each other.
+ */
 type Seen = { now: Now; stat?: FileStat; away?: string };
 /** What stands under a name now. "other": a link, or something that cannot be looked at. That nothing is there is only said of a folder that was opened and read. */
 async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
-  let last: Seen = { now: "other" };
+  const unclear: Seen = { now: "other", away: "" };
+  let last = unclear;
   // While folders are renamed, one look can contradict the next.
   for (let tries = 0; tries < 3; tries++) {
     try {
@@ -72,10 +76,11 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
       const folder = posix.dirname(path), name = foldedName(posix.basename(path));
       const names = (await files.list(folder === "." ? "" : folder)).map((each) => each.name);
       if (!names.some((each) => foldedName(each) === name)) return { now: null };
-      last = { now: names.includes(posix.basename(path)) ? "other" : null };
+      last = names.includes(posix.basename(path)) ? unclear : { now: null };
     } catch (error) {
       if (!(error instanceof FileError)) throw error;
-      last = { now: "other" };
+      if (error.fileCode === "EACCES") return { now: "other" };
+      last = unclear;
     }
     for (const step of above(path)) {
       const kind = (await files.stat(step).catch(() => undefined))?.kind;

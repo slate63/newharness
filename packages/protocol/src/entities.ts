@@ -608,6 +608,8 @@ export const UserSettings = z.object({
   /** For new chats and new agent work that name none. Null: the server's main model, and medium effort. A model that cannot be chosen now is passed over and kept. */
   newChat: z.object({ model: ModelRef.nullable(), effort: ReasoningEffort.nullable() }),
   voice: VoiceSettings,
+  /** Whose name a commit carries that the person makes here. Empty until they have said it. `forAssistant`: the assistant's own commits carry it too. */
+  git: z.object({ name: z.string().max(200), email: z.string().max(200), forAssistant: z.boolean() }),
 });
 export type UserSettings = z.infer<typeof UserSettings>;
 

@@ -35,6 +35,20 @@ GitHub's fine-grained tokens, Forgejo and Gitea do not tell what a token may do.
 
 A sign-in that you entered for one workspace comes first there.
 
+## Commit and push
+
+**Commit** is in the **Git** part of a workspace and in **Changes** beside agent work, whenever git finds changed files.
+
+1. Tick the files the commit should hold. Everything is ticked at first. What you leave out stays changed.
+2. Write the message. A model suggests one from the changes. If none answers within 20 seconds, the field stays empty. **Suggest a message** asks again for the files that are ticked.
+3. The first time, enter your name and email address. Every commit you make carries them, and whoever can read the repository sees them. They are kept in your settings, and **Change** in the dialog replaces them.
+
+A commit cannot be made while an agent or a command works in the workspace. No hook of the repository runs, and nothing is signed.
+
+Commits that the assistant makes with a command say `Assistant <assistant@localhost>`. With **Use my name for the assistant's commits too** they carry your name from the next command on.
+
+**Push** sends the commits to the git host. When commits that are not pushed yet change a file that the host runs by itself (`.gitlab-ci.yml`, a file below `.gitlab/ci`, or below `workflows` or `actions` in `.github`, `.forgejo` or `.gitea`), you are shown these files first: such a file runs on the host with the repository's secrets. A program with an API key cannot push.
+
 ## Change or remove it
 
 **Change** takes a new token. For another address you need a new token too, and the old one is deleted before the new address is asked anything.
@@ -51,3 +65,5 @@ A sign-in that you entered for one workspace comes first there.
 | "... is a private address the administrator has not listed." | An administrator allows the address in the server settings |
 | "You have saved ... already. Change that entry." | There is one entry for each host. Press **Change** beside it |
 | "The git host sends this repository on to another address" | The repository was moved or renamed. Clone it again from its new address |
+| "An agent is working in this workspace. Wait until it is done, or stop it first." | A commit waits until nothing else changes the files |
+| "This changes what runs on the host with the repository's secrets." | Other workflow files were committed since you were asked. Press **Push** again and look at the list |

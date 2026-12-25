@@ -15,4 +15,15 @@ export const pulls = {
     ["Forgejo and Gitea", "repository: write. issue: write. user: read."],
   ],
   cloneHelp: "Not needed for a host you saved in the settings under Git hosts.",
+  commit: {
+    action: "Commit", title: "Commit", looking: "Looking at what changed", nothing: "Nothing has changed since the last commit.", files: "Files", all: "All files", states: { new: "New", changed: "Changed", deleted: "Deleted" },
+    chosen: (count: number, all: number) => `${count} of ${all} chosen`, many: "More files changed than can be listed here. Commit these first.",
+    message: "Message", messageHelp: "What this commit is about. The first line is its title.", suggesting: "A model is writing a suggestion. You can write your own meanwhile.", suggest: "Suggest a message",
+    name: "Your name", email: "Your email address", authorHelp: "Every commit you make here carries them, and whoever can read the repository sees them. You are asked only once.",
+    as: (name: string, email: string) => `As ${name} <${email}>`, changeAuthor: "Change",
+    forAssistant: "Use my name for the assistant's commits too", forAssistantHelp: "Commits that the assistant makes with a command say Assistant <assistant@localhost> otherwise.", needsName: "Enter your name and address above first.",
+    noFiles: "Choose at least one file.", noMessage: "Write what the commit is about.", noAuthor: "Enter your name and address.", busy: "Committing",
+    done: (count: number) => (count === 1 ? "1 file was committed." : `${count} files were committed.`),
+    workflowsTitle: "Push files that run on the host?", workflowsText: "This changes what runs on the host with the repository's secrets.", workflowsFiles: "Files that the host runs", workflowsAction: "Push all the same",
+  },
 } as const;

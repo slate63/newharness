@@ -1,6 +1,7 @@
 import type { Result, Workspace } from "@newharness/protocol";
 import { useEffect, useState } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
+import { CommitDialog } from "../pulls/commit-dialog.tsx";
 import { Part } from "../settings/part.tsx";
 import { useGitProblem } from "../skills/facts.tsx";
 import { attempt, call, explain } from "../state/calls.ts";
@@ -155,15 +156,32 @@ function GitPart({ workspace }: { workspace: Workspace }) {
   const [credential, setCredential] = useState<Credential | null>(null);
   const { id, git, busy, kind } = workspace;
   if (!git) return null;
+  const [committing, setCommitting] = useState(false);
+  /** Files that the host runs and that a push would bring there, while the person is asked about them. */
+  const [workflows, setWorkflows] = useState<string[] | null>(null);
   const given = credential?.username && credential.password ? { credential } : {};
-  const run = (action: "fetch" | "fetch-all" | "pull" | "push") => async (): Promise<void> => {
-    if (await changeWorkspace(call("workspaces.git", { id, action, ...given }))) setCredential(null);
+  const run = (action: "fetch" | "fetch-all" | "pull" | "push", shown?: string[]) => async (): Promise<void> => {
+    if (action === "push" && !shown) {
+      // Asked right before, so that the question shows what the server will find.
+      const found = await attempt(() => call("workspaces.gitFiles", { id }));
+      if (!found) return;
+      if (found.workflows.length) { setWorkflows(found.workflows); return; }
+    }
+    if (await changeWorkspace(call("workspaces.git", { id, action, ...given, ...(shown && { workflows: shown }) }))) setCredential(null);
   };
   return (
     <Part title={words.git}>
       <p className="facts"><span>{words.branchState(git.branch, git.changed)}</span><span>{words.aheadBehind(git.ahead, git.behind)}</span></p>
       <div className="place"><BranchPicker workspace={workspace} /></div>
       {workspace.offered && <p className="help">{strings.folders.gitThere}</p>}
+      {!workspace.offered && git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={busy ? words.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
+      {committing && <CommitDialog workspaceId={id} onClose={() => setCommitting(false)} />}
+      {workflows && (
+        <ConfirmDialog title={strings.pulls.commit.workflowsTitle} text={strings.pulls.commit.workflowsText} action={strings.pulls.commit.workflowsAction} onClose={() => setWorkflows(null)} onConfirm={() => { setWorkflows(null); void run("push", workflows)(); }}>
+          <p className="card-label">{strings.pulls.commit.workflowsFiles}</p>
+          <ul className="names workflow-files">{workflows.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+        </ConfirmDialog>
+      )}
       {kind === "clone" && (
         <>
           <div className="row-actions">

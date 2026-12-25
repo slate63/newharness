@@ -1,9 +1,12 @@
 import type { ChangesOverview, FileChange } from "@newharness/protocol";
 import { useState } from "react";
+import { CommitDialog } from "../pulls/commit-dialog.tsx";
 import { attempt } from "../state/calls.ts";
 import { changes, isShared, loadChanges, revertFile, whyNoUndo } from "../state/changes.ts";
 import { openComment } from "../state/comments.ts";
+import { conversations } from "../state/conversations.ts";
 import { useStore } from "../state/store.ts";
+import { useWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/dialog.tsx";
@@ -34,6 +37,9 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
   const shared = overview !== null && isShared(overview);
   const say = shared ? { action: strings.folders.putBack, title: strings.folders.putBackTitle, text: strings.folders.putBackText } : { action: words.revert, title: words.revertTitle, text: words.revertText };
   const [reverting, setReverting] = useState<FileChange | null>(null);
+  // A commit holds what git finds changed, which can be more than this conversation changed. The dialog lists it.
+  const workspace = useWorkspace(useStore(conversations, ({ byId }) => byId[conversationId]?.workspaceId));
+  const [committing, setCommitting] = useState(false);
   const revert = async (path: string): Promise<void> => {
     await attempt(() => revertFile(conversationId, path));
     setReverting(null);
@@ -48,6 +54,7 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
         {why && <p className="help">{why}</p>}
         {overview?.since && <p className="help">{more.since(formatDay(overview.since))}</p>}
         {overview?.why === "nothing-yet" && <p className="help">{more.nothingYet}</p>}
+        {workspace?.git && !workspace.offered && workspace.git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={workspace.busy ? strings.workspaces.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}
         {list && list.length > 0 && <p className="help" role="status">{words.files(list.length)} <DiffCount {...total} /></p>}
         {overview?.changes.some((change) => change.diff) && <p className="help">{strings.comments.help}{!isTouch && ` ${strings.comments.helpKeys}`}</p>}
         {overview?.changes.map((change) => {
@@ -61,6 +68,7 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
           );
         })}
       </div>
+      {committing && workspace && <CommitDialog workspaceId={workspace.id} onClose={() => setCommitting(false)} />}
       {reverting && <ConfirmDialog danger title={say.title} text={say.text(reverting.path, reverting.status)} action={say.action} onClose={() => setReverting(null)} onConfirm={() => void revert(reverting.path)} />}
     </>
   );

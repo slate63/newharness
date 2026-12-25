@@ -8,6 +8,7 @@ import type { UserSpace } from "../users/space.ts";
 import { LocalWorkspace } from "./local.ts";
 import type { Engines } from "./engines/engines.ts";
 import { runsInSandbox } from "./engines/sandbox.ts";
+import type { GitAuthor } from "./git/git-work.ts";
 import type { Root, Workspace } from "./workspace.ts";
 
 /** What a file tool of the model is about to do. `base` is the hash of what stands at `path`, or null for nothing. A move names its new path in `to`. */
@@ -39,6 +40,8 @@ export class Workspaces {
 
   /** Told when a conversation is done with its workspace. */
   closed: (conversationId: string) => void = () => {};
+  /** Whose name the commits carry that this person's assistant makes with a command. Null: the assistant's own. Set by the feature for commits. */
+  authorFor: (space: UserSpace) => GitAuthor | null = () => null;
 
   constructor(engines: Pick<Engines, "status" | "open">) { this.#engines = engines; }
 
@@ -63,7 +66,7 @@ export class Workspaces {
     const workspace = new LocalWorkspace({
       files: writableFiles(conversation), spillFolder: parts.spill, refusedHosts: () => this.refusedHosts(conversation.id),
       egressSocket: () => this.egressSocket(space, conversation), hosts: () => this.hosts(space, conversation),
-      ended: () => this.backgroundEnded(space, conversation.id),
+      ended: () => this.backgroundEnded(space, conversation.id), author: () => this.authorFor(space),
       takeTurn: (signal, say) => this.takeTurn(space, conversation, signal, say),
       of: { userId: space.id, conversationId: conversation.id, workspaceId: conversation.kind === "agent" ? conversation.workspaceId : null },
       commands: { status: () => this.#engines.status(space, conversation), open: (place) => this.#engines.open(space, conversation, place) },

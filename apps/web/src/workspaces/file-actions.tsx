@@ -2,6 +2,7 @@ import type { FileAct, FileEntry } from "@newharness/protocol";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { saveTicket, useHostBlock } from "../host.ts";
 import { attempt, call, explain } from "../state/calls.ts";
+import { isPage, openPreview } from "../state/previews.ts";
 import { useStore } from "../state/store.ts";
 import { type Done, makeFile, makeFolder, moveEntry, question, removeEntry, undoAct, useFolder } from "../state/workfiles.ts";
 import { strings } from "../strings.ts";
@@ -184,6 +185,7 @@ export function EntryMenu({ id, entry, singly, changeable, onOpen, onAct, onGone
         return (
           <>
             {kind !== "link" && <MenuItem icon={kind === "folder" ? "folder" : "skill"} onSelect={then(onOpen)}>{words.open}</MenuItem>}
+            {kind === "file" && isPage(path) && <MenuItem icon="play" onSelect={then(() => void openPreview(id, path))}>{strings.previews.open}</MenuItem>}
             {mayChange && <MenuItem icon="edit" onSelect={then(() => onAct("rename"))}>{words.rename}</MenuItem>}
             {mayChange && <MenuItem icon="chevronRight" onSelect={then(() => onAct("move"))}>{words.move}</MenuItem>}
             <MenuItem icon="clock" onSelect={then(() => onAct("history"))}>{words.history}</MenuItem>

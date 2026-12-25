@@ -9,6 +9,7 @@ import { ConnectorsScreen } from "./connectors/connectors-screen.tsx";
 import { ConversationScreen } from "./conversation/conversation-screen.tsx";
 import { NewChat } from "./conversation/new-chat.tsx";
 import { LibraryScreen } from "./library/library-screen.tsx";
+import { PreviewScreen } from "./panel/preview-panel.tsx";
 import { SidePanel } from "./panel/side-panel.tsx";
 import { PullScreen } from "./pulls/pull-panel.tsx";
 import { ReviewScreen } from "./reviews/review-panel.tsx";
@@ -159,6 +160,7 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "workspaces": return <WorkspacesScreen id={current.id} />;
     case "pull": return <PullScreen key={current.id} id={current.id} />;
     case "review": return <ReviewScreen key={current.id} id={current.id} />;
+    case "preview": return <PreviewScreen key={current.id} id={current.id} />;
     case "connectors": return <ConnectorsScreen id={current.id} />;
     // It is shown in place of all this.
     case "address-check": return null;
@@ -170,7 +172,7 @@ function usePageTitle(): void {
   const current = useStore(route);
   const conversationTitle = useStore(conversations, ({ byId }) => (current.screen === "conversation" ? (byId[current.id]?.title ?? "") : ""));
   const project = useProject(current.screen === "project" ? current.id : null);
-  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, library: strings.items.library.title, shared: strings.shares.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, pull: strings.pulls.page.list, review: strings.reviews.title, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
+  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, library: strings.items.library.title, shared: strings.shares.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, pull: strings.pulls.page.list, review: strings.reviews.title, preview: strings.previews.title, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
   const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
   const unread = useStore(conversations, ({ byId }) => countUnread(byId));
   const info = useStore(serverInfo, (state) => state.info);

@@ -6,7 +6,7 @@ import { github } from "./github.ts";
 import { gitlab } from "./gitlab.ts";
 import { kindOf } from "./kinds.ts";
 import { type HostPurpose, HostRequests, unknownRepository, type Waits, type Way } from "./request.ts";
-import type { HostAdapter, HostRequest, LookState, News, Repository, SignIn } from "./types.ts";
+import type { FullAdapter, HostRequest, LookState, News, Repository, SignIn } from "./types.ts";
 import { type Look, lookAt } from "./watch.ts";
 
 export type { HostAdapter, HostKind, HostRequest, LookState, News, Repository, SignIn } from "./types.ts";
@@ -30,7 +30,7 @@ const isRepository = (address: string, path: string) => { const names = path.spl
 export class GitHosts {
   readonly requests: HostRequests;
   /** By the address of the host, once it has answered as one. */
-  readonly #known = new Map<string, HostAdapter>();
+  readonly #known = new Map<string, FullAdapter>();
   /** The saved accounts of a person. */
   signIns: (space: UserSpace) => readonly SignIn[] = () => [];
   /** The account that would be used for a repository, without its token. */
@@ -95,7 +95,7 @@ export class GitHosts {
   }
 
   /** What is needed to ask the host of a repository: its kind, and the way to it for this person. */
-  async connect(space: UserSpace, given: Repository, { hostId, ...options }: Options & { hostId?: string | null | undefined }): Promise<{ adapter: HostAdapter; ask: HostRequest; way: Way; repository: Repository; signIn: SignIn | undefined }> {
+  async connect(space: UserSpace, given: Repository, { hostId, ...options }: Options & { hostId?: string | null | undefined }): Promise<{ adapter: FullAdapter; ask: HostRequest; way: Way; repository: Repository; signIn: SignIn | undefined }> {
     const address = hostOf(given.address);
     if (!address || !isRepository(address.origin, given.path)) throw new UserError("invalid", "That is not the address of a repository.");
     const signIn = this.#signIn(space, address, hostId);
@@ -104,7 +104,7 @@ export class GitHosts {
     return { adapter, ask: this.requests.ask(its), way: its, repository: { address: address.origin, path: given.path }, signIn };
   }
   /** The same for a host itself, with a sign-in that need not be saved yet. */
-  async at(space: UserSpace, signIn: SignIn, signal: AbortSignal): Promise<{ adapter: HostAdapter; ask: HostRequest }> {
+  async at(space: UserSpace, signIn: SignIn, signal: AbortSignal): Promise<{ adapter: FullAdapter; ask: HostRequest }> {
     const way = { space, address: new URL(signIn.address), signIn, purpose: "git" as const, signal }, adapter = await this.#adapter(way);
     return { adapter, ask: this.requests.ask({ ...way, adapter }) };
   }
@@ -117,7 +117,7 @@ export class GitHosts {
     return chosen;
   }
   /** The kind is found by asking, without the sign-in, because each kind takes it in another way. */
-  async #adapter(way: Omit<Way, "adapter">): Promise<HostAdapter> {
+  async #adapter(way: Omit<Way, "adapter">): Promise<FullAdapter> {
     const { origin } = way.address, known = origin === GitHubItself ? github : origin === GitLabItself ? gitlab : this.#known.get(origin);
     if (known) return known;
     const found = await kindOf(this.requests, { ...way, signIn: undefined });

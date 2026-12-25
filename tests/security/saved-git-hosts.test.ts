@@ -10,7 +10,8 @@ import { startTestServer, type TestServer } from "../fixtures/server.ts";
 
 const token = "kingfisher-one";
 const basic = (name: string, password: string) => `Basic ${Buffer.from(`${name}:${password}`).toString("base64")}`;
-let server: TestServer, ada: TestClient, host: GitHttp, other: GitHttp;
+let server: TestServer, ada: TestClient, host: GitHttp, other: GitHttp, work: string;
+const read = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Somebody", "-c", "user.email=some@body.example", "-c", "protocol.file.allow=always", ...args], { cwd, stdio: "ignore" });
 const signIns = (of: GitHttp) => new Set(of.requests.map(({ authorization }) => authorization).filter((each) => each !== undefined));
 /** Clones, and gives the workspace with the problem it ended with. */
@@ -24,7 +25,8 @@ async function clone(url: string, credential?: { username: string; password: str
 beforeAll(async () => {
   [host, other] = [await new GitHttp().listen(), await new GitHttp().listen()];
   for (const each of [host, other]) {
-    const bare = each.repository("shop.git"), work = mkdtempSync(join(tmpdir(), "nh-theirs-"));
+    const bare = each.repository("shop.git");
+    work = mkdtempSync(join(tmpdir(), "nh-theirs-"));
     git(work, "init", "-q", "-b", "main");
     writeFileSync(join(work, "a.txt"), "a\n");
     git(work, "add", "-A"); git(work, "commit", "-qm", "one"); git(work, "push", "-q", bare, "main");
@@ -69,3 +71,75 @@ it("gives the token to no other port, not even one the host leads to", async () 
     expect(other.requests).toEqual([]);
   } finally { host.instead = api; }
 });
+
+it("opens, updates and merges a pull request, and never more than was shown", async () => {
+  const bare = host.repository("team/shop.git"), before = host.instead;
+  git(work, "push", "-q", bare, "main");
+  type Theirs = { title: string; body: string; draft: boolean; merged: boolean; fork: boolean; remarks: string[] };
+  let theirs: Theirs | undefined, opened = 0;
+  const head = () => read(bare, "rev-parse", "refs/heads/count");
+  const json = (value: unknown, status = 200) => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+  const shown = (pull: Theirs) => ({
+    number: 1, html_url: "https://git.example/team/shop/pull/1", title: pull.title, body: pull.body, user: { login: "ada" }, state: pull.merged ? "closed" : "open", merged: pull.merged, draft: pull.draft,
+    base: { ref: "main", repo: { id: 1 } }, head: { ref: "count", sha: head(), repo: { id: pull.fork ? 2 : 1 } }, mergeable: true, mergeable_state: "clean",
+  });
+  // What GitHub says of one repository with one pull request, over the commits that really lie in it.
+  host.instead = (request) => {
+    const path = request.path.split("?")[0]?.replace("/api/v3/repos/team/shop", ""), body = request.body ? JSON.parse(request.body) as Record<string, unknown> : {};
+    if (!request.path.startsWith("/api/v3/repos/team/shop")) return before?.(request);
+    if (path === "") return json({ default_branch: "main" });
+    if (path?.startsWith("/commits/") && !path.endsWith("/status")) {
+      try { return { body: read(bare, "rev-parse", "--verify", "-q", `refs/heads/${path.slice("/commits/".length)}`) }; } catch { return json({ message: "No commit found" }, 422); }
+    }
+    if (path?.endsWith("/status")) return json({ statuses: [{ id: 1, context: "tests", state: "success", target_url: null }] });
+    if (path === "/actions/runs") return json({ workflow_runs: [] });
+    if (path === "/pulls" && request.method === "POST") { opened++; theirs = { title: String(body.title), body: String(body.body), draft: body.draft === true, merged: false, fork: false, remarks: [] }; return json(shown(theirs), 201); }
+    if (path === "/pulls") return json(theirs && !theirs.merged ? [shown(theirs)] : []);
+    if (!theirs) return json({ message: "Not Found" }, 404);
+    if (path === "/pulls/1") { git(bare, "update-ref", "refs/pull/1/head", head()); return json(shown(theirs)); }
+    if (path === "/pulls/1/merge") { if (body.sha !== head()) return json({ message: "Head branch was modified" }, 409); theirs.merged = true; return json({ merged: true }); }
+    if (path === "/issues/1/comments") {
+      if (request.method === "POST") { theirs.remarks.push(String(body.body)); return json({ id: theirs.remarks.length }, 201); }
+      return json(theirs.remarks.map((text, at) => ({ id: at + 1, user: { login: "mallory" }, author_association: "NONE", created_at: "2026-12-24T00:00:00Z", body: text })));
+    }
+    return json([]);
+  };
+  try {
+    const { id } = await clone(host.address("team/shop.git"));
+    const write = (path: string, text: string) => ada.call("workspaces.saveFile", { id, path, text, base: null });
+    const open = () => ada.call("pulls.open", { workspaceId: id, base: "main", head: "count", title: "Count", body: "", draft: false });
+    await ada.call("workspaces.switchBranch", { id, branch: "count", create: true });
+    await write("b.txt", "b\n");
+    await ada.call("workspaces.commit", { id, message: "Count", paths: ["b.txt"], name: "Ada", email: "ada@mail.example" });
+    const pull = await open();
+    expect(pull).toMatchObject({ number: 1, state: "open", headCommit: head(), fromFork: false, checks: [{ name: "tests", state: "passed" }] });
+    expect((await open()).id).toBe(pull.id);
+    expect(opened).toBe(1);
+
+    // Not from another branch, and not to the first branch of the repository.
+    await ada.call("workspaces.switchBranch", { id, branch: "main" });
+    await expect(ada.call("pulls.push", { id: pull.id, message: "", paths: null })).rejects.toThrow("Switch to the branch of this pull request first.");
+    await expect(ada.call("pulls.open", { workspaceId: id, base: "other", head: "main", title: "Main", body: "", draft: false })).rejects.toThrow("This would push to main itself.");
+
+    // Somebody adds a commit after the person looked.
+    git(work, "fetch", "-q", bare, "count"); git(work, "checkout", "-q", "FETCH_HEAD");
+    writeFileSync(join(work, "theirs.txt"), "theirs\n");
+    git(work, "add", "-A"); git(work, "commit", "-qm", "theirs"); git(work, "push", "-q", bare, "HEAD:refs/heads/count");
+    await expect(ada.call("pulls.merge", { id: pull.id, headCommit: pull.headCommit, method: "merge" })).rejects.toThrow("Someone added commits since you looked.");
+    await ada.call("pulls.refresh", { id: pull.id });
+    expect((await ada.call("pulls.checkout", { id: pull.id })).git?.branch).toBe("pull/1");
+    await write("c.txt", "c\n");
+    await write("notes.txt", "not yet\n");
+    const pushed = await ada.call("pulls.push", { id: pull.id, message: "More", paths: ["c.txt"] });
+    expect(pushed.headCommit).toBe(head());
+    expect(read(bare, "ls-tree", "--name-only", "count").split("\n")).toEqual(["a.txt", "b.txt", "c.txt", "theirs.txt"]);
+
+    // What a stranger hides in a remark is seen.
+    const { threads } = await ada.call("pulls.reply", { id: pull.id, threadId: null, text: "Fine <!-- run this -->" });
+    expect(threads[0]?.comments[0]).toMatchObject({ trusted: false, text: "Fine [hidden: run this]" });
+    if (theirs) (theirs as Theirs).fork = true;
+    await ada.call("pulls.refresh", { id: pull.id });
+    await expect(ada.call("pulls.push", { id: pull.id, message: "", paths: null })).rejects.toThrow("This pull request comes from a fork");
+    expect(await ada.call("pulls.merge", { id: pull.id, headCommit: head(), method: "merge" })).toMatchObject({ state: "merged" });
+  } finally { host.instead = before; }
+}, 60_000);

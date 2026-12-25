@@ -3,7 +3,7 @@ import { forgejo, gitea } from "./forgejo.ts";
 import { github } from "./github.ts";
 import { gitlab } from "./gitlab.ts";
 import type { HostRequests, Way } from "./request.ts";
-import type { HostAdapter } from "./types.ts";
+import type { FullAdapter } from "./types.ts";
 
 type Answer = { status: number; its: Record<string, unknown> };
 const hasVersion = ({ status, its }: Answer) => status === 200 && typeof its.version === "string";
@@ -11,7 +11,7 @@ const hasVersion = ({ status, its }: Answer) => status === 200 && typeof its.ver
 const isClosed = ({ status, its }: Answer) => status === 403 && its.message === "Only signed in user is allowed to call APIs.";
 
 /** Asked in this order: Forgejo also answers as Gitea does. GitLab tells its version to nobody without a sign-in, and says so in its own words. */
-const signs: { path: string; adapter: HostAdapter; fits: (answer: Answer) => boolean }[] = [
+const signs: { path: string; adapter: FullAdapter; fits: (answer: Answer) => boolean }[] = [
   { path: "/api/forgejo/v1/version", adapter: forgejo, fits: (answer) => hasVersion(answer) || isClosed(answer) },
   { path: "/api/v1/version", adapter: gitea, fits: (answer) => hasVersion(answer) || isClosed(answer) },
   { path: "/api/v4/version", adapter: gitlab, fits: (answer) => hasVersion(answer) || (answer.status === 401 && answer.its.message === "401 Unauthorized") },
@@ -19,7 +19,7 @@ const signs: { path: string; adapter: HostAdapter; fits: (answer: Answer) => boo
 ];
 
 /** What kind of host answers at an address. Without a sign-in, because each kind takes it in another way. */
-export async function kindOf(requests: HostRequests, way: Omit<Way, "adapter" | "signIn"> & { signIn: undefined }): Promise<HostAdapter> {
+export async function kindOf(requests: HostRequests, way: Omit<Way, "adapter" | "signIn"> & { signIn: undefined }): Promise<FullAdapter> {
   const ask = requests.ask({ ...way, adapter: { name: way.address.hostname, base: (address) => address, headers: () => ({ accept: "application/json" }) } });
   for (const { path, adapter, fits } of signs) {
     const { status, body } = await ask(path, { asIs: true });

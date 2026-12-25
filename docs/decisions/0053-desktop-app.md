@@ -6,7 +6,7 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 
 **Electron opens the server's own page.** The interface stays one, `apps/web`, and is always the one that fits the server. The app brings an engine that is known, so what holds a page back can be tested once.
 
-**The page gets no more than in a browser, and less.** It is sandboxed and separate from the app's own code, without Node. It gets no permission but putting text on the clipboard. It cannot open windows or leave the server's address. An address elsewhere opens in the person's browser, after a question that shows it in full.
+**The page gets no more than in a browser, and less.** It is sandboxed and separate from the app's own code, without Node. It gets no permission but putting text on the clipboard, and from the app only the few calls named below. It cannot open windows or leave the server's address. An address elsewhere opens in the person's browser, after a question that shows it in full.
 
 **Three walls hold the page to the server's address and that of its side panel.** The filter of requests is the first and knows ports and paths. It does not see everything the engine sends, so there are two more:
 
@@ -25,6 +25,18 @@ The owner wants a small app for the Mac, and later for other systems. It shows t
 - "Allow" is never chosen beforehand, and Enter never presses it. It takes a click, or going to it and pressing Space.
 - A window takes no key and no click in its first half second, and waits as long again after each that came too early. A key that was held since before does not count.
 - One question is asked at a time. Each is a new window with a wait of its own, and what it shows does not change.
+
+**The page can ask the app for six things and no more.** It can hear which folders are linked, bring up the app's windows for choosing a folder, for connecting and for the list of folders, have a notification shown, and have a file of a linked folder shown in the file manager. It gets no power by that:
+
+- Whatever links, allows, changes or connects is decided in a window of the app. The page hears only how it ended, and cannot give such a window any words.
+- The app checks at every call, in its own program, that the window's own page asks and that it is the server's page at that moment. A frame is refused, and so is a page of the server that is shown without its rights.
+- Each call takes exactly its arguments, and each is carried out only a few times a minute. Only one window that asks can be open for the page.
+- The page never learns where a folder is. When something fails it gets one of five words, never the system's own message.
+- A file is only shown in its folder. The app opens none, because that could run it.
+
+What the page gets is checked in the page as well, since app and server can be of different versions.
+
+**Notifications of the page are shown by the app.** The engine refuses the page's own, and at an address without a certificate it would have none. Signs that turn the direction of a text are taken out. On Linux "<" is replaced, because the system would read markup there and open a link in it without a question. They go away when the window comes to the front. After one that fails, no other is tried for a minute, and the page shows its own message instead.
 
 **The address is asked for in a window too.** There is no switch for it on the command line, because whoever can start the app with words of their own, such as a link, could name another server. The same window says when the server cannot be reached.
 
@@ -46,9 +58,16 @@ Electron 45.8.2, with Chromium 156, on GitHub's machines with macOS and Ubuntu. 
 | Can a page open, read, cover or answer a question? | **No.** It tried to load the window's address in six ways, and to come to the front, to grow and to fill the screen while the question stood there. The question stayed in front and kept the keyboard |
 | Does a text from outside stay a text? | **Yes.** Markup is shown letter for letter. Turned and unseen characters, 5,000 spaces, 400 empty lines and 300 marks on one letter are shown as codes. With 200,000 characters the buttons stay in view |
 | Does a window of the app reach anything? | **No.** Its own script could load, open and connect to nothing, and could not write markup |
+| Can a page get more out of the six calls than they give? | **No.** Every call with some fifty missing, huge, wrong and nested arguments: refused, in a build without the checks on the page's side too. Every call 100 times a second: a few were carried out, one window that asks opened, and the app answered within milliseconds. No folder was linked. The part of the app was played by a stand-in, since the app cannot link yet |
+| Who may call? | Only the server's page in the window itself. Frames of the same and of another address, a page of another address in the window, and a page of the server without its rights were refused. Back at the server's page the same calls worked |
+| Can the page change what the app gave it, or see more? | **No.** It is frozen, nothing of Electron or Node is in sight, and with the page's basic functions replaced the answers stayed the same |
+| Does the system show a notification? | **Not shown.** GitHub's machines show none: on both the app noticed and told the page. A click on one was played |
 
 ## What is given up
 
 - A server with a certificate that the computer does not trust cannot be opened. There is no way to say yes to it.
-- Dictating and notices do not work in the window yet, because those permissions are refused.
+- Dictating does not work in the window yet, because that permission is refused.
+- macOS shows notifications only of a signed app. In one that is not signed they appear in the page.
+- The page cannot take a notification back. When the server signs somebody out while the window is behind others, those that stand stay until it comes to the front.
+- The app does not connect as a computer yet. It says so when it is asked for a folder, for connecting or for a file.
 - Another address of the server means that the app starts again.

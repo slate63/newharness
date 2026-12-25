@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { app, BrowserWindow, dialog, type Session, session, shell } from "electron";
 import { isServer, isWebAddress, mayRequest, mayUse, type Origins, panelNamed, proxyRules } from "./session-rules.ts";
 import { strings } from "./strings/en.ts";
@@ -14,7 +15,7 @@ export async function makePageWindow(origins: Origins, onPanel: (address: string
   const window = new BrowserWindow({
     width: 1280, height: 860, minWidth: 360, minHeight: 480, title: strings.app,
     webPreferences: {
-      session: own, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true,
+      session: own, preload: join(app.getAppPath(), "dist", "page-preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true,
       webviewTag: false, plugins: false, devTools: false, disableDialogs: true, navigateOnDragDrop: false, enableWebSQL: false,
       // Elsewhere than on macOS the engine would fetch dictionaries from its maker.
       spellcheck: isMac,

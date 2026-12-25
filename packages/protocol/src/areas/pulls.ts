@@ -71,6 +71,8 @@ export const pullsMethods = {
   "pulls.push": method(z.object({ id, message: z.string().trim().max(5000), paths: z.array(z.string().max(1000)).min(1).max(5000).nullable(), workflows }), Pull),
   /** `threadId` null: a remark on the whole. */
   "pulls.reply": method(z.object({ id, threadId: z.string().max(200).nullable(), text: z.string().trim().min(1).max(20_000) }), Pull),
+  /** Whether the server asks the host again and again, and tells the person what is new. It ends when the pull request is merged or closed, and after 14 days without change. */
+  "pulls.watch": method(z.object({ id, on: z.boolean() }), Pull),
   /** Merges only while `headCommit` is still the newest commit. */
   "pulls.merge": method(z.object({ id, headCommit: z.string().max(64), method: z.enum(["merge", "squash", "rebase"]) }), Pull),
 };
@@ -78,6 +80,6 @@ export const pullsAccess = {
   "gitHosts.list": "read", "gitHosts.save": "browser", "gitHosts.remove": "browser", "gitHosts.test": "browser",
   "workspaces.gitFiles": "read", "workspaces.suggestCommit": "change", "workspaces.commit": "change",
   "pulls.list": "read", "pulls.get": "read", "pulls.refresh": "change", "pulls.changes": "change", "pulls.log": "change", "pulls.checkout": "change",
-  "pulls.open": "browser", "pulls.push": "browser", "pulls.reply": "browser", "pulls.merge": "browser",
+  "pulls.open": "browser", "pulls.push": "browser", "pulls.reply": "browser", "pulls.watch": "browser", "pulls.merge": "browser",
 } as const satisfies AccessOf<typeof pullsMethods>;
 export const pullsEvents = [z.object({ type: z.literal("pull.changed"), pull: Pull }), z.object({ type: z.literal("gitHosts.changed") })] as const;

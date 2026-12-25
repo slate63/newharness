@@ -39,6 +39,7 @@ export const pulls = {
     answer: "Answer", remark: "Write a remark", text: "Your text", send: "Send", sendHelp: "It is sent to the host in your name.",
     changes: "Changes", showChanges: "Show the changes", noChanges: "It changes no file.", moreFiles: "Only the first 3,000 files are shown.", noLines: "The host does not show the lines of this file.",
     checkout: "Switch to this branch", checkoutHelp: "Moves the workspace to the newest commits of this pull request.", push: "Push", onBranch: (workspace: string) => `${workspace} stands on the branch of this pull request.`, fork: "This pull request comes from a fork, so changes cannot be pushed to it here.",
+    watch: "Watch", unwatch: "Stop watching", watching: "You are told when a check fails or all have passed, when somebody remarks on it, and when it is merged or closed.",
     merge: "Merge", mergeTitle: (number: number, base: string) => `Merge #${number} into ${base}?`, mergeText: (commit: string) => `Exactly the commit ${commit} is merged, the newest one you were shown. This changes the repository for everybody.`, mergeUnknown: "The host has not said yet whether it can be merged. Look again in a moment.",
     how: "How", methods: { merge: "Keep all commits, and add one that joins them", squash: "Make one commit of all", rebase: "Put the commits on top, one by one" }, merged: (number: number) => `#${number} was merged.`,
     link: "This link was written by somebody at the git host. Look at the whole address before you open it.",

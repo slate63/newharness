@@ -7,6 +7,7 @@ import type { TestClient } from "../fixtures/client.ts";
 import { FakeGitHost } from "../fixtures/git-host.ts";
 import { GitHttp } from "../fixtures/git-http.ts";
 import { startTestServer, type TestServer } from "../fixtures/server.ts";
+import { pullWatch } from "../../packages/core/src/pulls/watch.ts";
 
 const token = "kingfisher-one";
 const basic = (name: string, password: string) => `Basic ${Buffer.from(`${name}:${password}`).toString("base64")}`;
@@ -76,7 +77,7 @@ it("opens, updates and merges a pull request, and never more than was shown", as
   const bare = host.repository("team/shop.git"), before = host.instead;
   git(work, "push", "-q", bare, "main");
   type Theirs = { title: string; body: string; draft: boolean; merged: boolean; fork: boolean; remarks: string[] };
-  let theirs: Theirs | undefined, opened = 0;
+  let theirs: Theirs | undefined, opened = 0, checks = "success";
   const head = () => read(bare, "rev-parse", "refs/heads/count");
   const json = (value: unknown, status = 200) => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
   const shown = (pull: Theirs) => ({
@@ -91,7 +92,7 @@ it("opens, updates and merges a pull request, and never more than was shown", as
     if (path?.startsWith("/commits/") && !path.endsWith("/status")) {
       try { return { body: read(bare, "rev-parse", "--verify", "-q", `refs/heads/${path.slice("/commits/".length)}`) }; } catch { return json({ message: "No commit found" }, 422); }
     }
-    if (path?.endsWith("/status")) return json({ statuses: [{ id: 1, context: "tests", state: "success", target_url: null }] });
+    if (path?.endsWith("/status")) return json({ statuses: [{ id: 1, context: "tests", state: checks, target_url: null }] });
     if (path === "/actions/runs") return json({ workflow_runs: [] });
     if (path === "/pulls" && request.method === "POST") { opened++; theirs = { title: String(body.title), body: String(body.body), draft: body.draft === true, merged: false, fork: false, remarks: [] }; return json(shown(theirs), 201); }
     if (path === "/pulls") return json(theirs && !theirs.merged ? [shown(theirs)] : []);
@@ -133,6 +134,18 @@ it("opens, updates and merges a pull request, and never more than was shown", as
     const pushed = await ada.call("pulls.push", { id: pull.id, message: "More", paths: ["c.txt"] });
     expect(pushed.headCommit).toBe(head());
     expect(read(bare, "ls-tree", "--name-only", "count").split("\n")).toEqual(["a.txt", "b.txt", "c.txt", "theirs.txt"]);
+
+    // Whoever watches it is told once that a check failed, and nothing of what was there before.
+    expect(await ada.call("pulls.watch", { id: pull.id, on: true })).toMatchObject({ watching: true });
+    const watch = pullWatch(server.core.services), news: string[] = [];
+    watch.onNews((_space, _pull, what) => news.push(what));
+    const look = async () => { const { length } = host.requests; await expect.poll(() => { watch.tick(Date.now() + 3_600_000); return host.requests.slice(length).some(({ path }) => path.endsWith("/pulls/1/comments")); }).toBe(true); };
+    await look();
+    checks = "failure";
+    await expect.poll(async () => { await look(); return news; }).toEqual(["failed"]);
+    await look();
+    expect(news).toEqual(["failed"]);
+    checks = "success";
 
     // What a stranger hides in a remark is seen.
     const { threads } = await ada.call("pulls.reply", { id: pull.id, threadId: null, text: "Fine <!-- run this -->" });

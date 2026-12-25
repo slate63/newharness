@@ -13,22 +13,23 @@ export const folderOf = ({ user }: Pick<ConnectionRecord, "user">): string | nul
  */
 export function wayOutOf(options: { folder: string; dial: Dialer; control: Pick<HelperControl, "apply">; refused: (entry: ConnectionRecord) => void }): WayOut {
   const egress = new SandboxEgress(options.folder, options.dial);
-  const open = new Map<string, { folderId: string; hosts: readonly string[] }>();
-  const apply = () => options.control.apply({ ...closedPolicy, hosts: { sandbox: [...new Set([...open.values()].flatMap(({ hosts }) => hosts))] } });
+  type Purpose = "sandbox" | "package";
+  const open = new Map<string, { folderId: string; hosts: readonly string[]; purpose: Purpose }>();
+  const hostsFor = (purpose: Purpose) => [...new Set([...open.values()].flatMap((each) => (each.purpose === purpose ? each.hosts : [])))];
+  const apply = () => options.control.apply({ ...closedPolicy, hosts: { sandbox: hostsFor("sandbox"), package: hostsFor("package") } });
+  const refuse = (folderId: string, purpose: Purpose, host: string) => options.refused({ at: new Date().toISOString(), user: write(folderId), purpose, host, port: 0, allowed: false, reason: "not allowed for this command", bytesUp: 0, bytesDown: 0 });
   return {
-    open: async (key, folderId, hosts) => {
-      open.set(key, { folderId, hosts });
+    open: async (key, folderId, hosts, { purpose = "sandbox", atOnce = false } = {}) => {
+      open.set(key, { folderId, hosts, purpose });
       await apply();
       // Also without a host, because a refusal tells the person what the command wanted.
-      return await egress.socket(key, { user: write(folderId), purpose: "sandbox", hosts: () => [...hosts], evenIfNone: true }) as string;
+      return await egress.socket(key, { user: write(folderId), purpose, hosts: () => [...hosts], evenIfNone: true, ...(atOnce ? { refused: (host: string) => refuse(folderId, purpose, host) } : {}) }) as string;
     },
     close: async (key) => {
       const entry = open.get(key);
       if (!entry) return;
       open.delete(key);
-      for (const host of egress.takeRefused(key)) {
-        options.refused({ at: new Date().toISOString(), user: write(entry.folderId), purpose: "sandbox", host, port: 0, allowed: false, reason: "not allowed for this command", bytesUp: 0, bytesDown: 0 });
-      }
+      for (const host of egress.takeRefused(key)) refuse(entry.folderId, entry.purpose, host);
       egress.close(key);
       await apply();
     },

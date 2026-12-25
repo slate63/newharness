@@ -121,7 +121,7 @@ export function spawnSeatbelt(policy: SandboxPolicy, command: readonly string[],
       // The system's own service for certificates stays closed, because it fetches addresses that a certificate names.
       CURL_CA_BUNDLE: certificates, SSL_CERT_FILE: certificates, GIT_SSL_CAINFO: certificates,
       ...(existsSync(commandLineTools) ? { DEVELOPER_DIR: commandLineTools } : {}),
-      ...policy.environment,
+      ...policy.environment, ...policy.secrets,
     },
   });
 }

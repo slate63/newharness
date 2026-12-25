@@ -67,6 +67,9 @@ export class Calls {
   /** A short break in the connection does not count as away. */
   get online(): boolean { return this.#line !== undefined || this.#away !== undefined; }
 
+  /** Whether there is a connection at this moment. */
+  get isConnected(): boolean { return this.#line !== undefined; }
+
   async call<Call extends HolderCall>(folderId: string, ownerId: string, call: Call, { mode, conversationId = null, jobId = null, signal, onOutput, onAnswer }: CallOptions): Promise<HolderResult<Call["do"]>> {
     signal?.throwIfAborted();
     if (!this.online) throw this.#notConnected();

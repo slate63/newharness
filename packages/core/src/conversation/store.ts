@@ -59,6 +59,8 @@ export type PrefixBody = {
   carries?: string | string[];
   /** It was built with text the person did not write. Absent when not, and on older ones. */
   outside?: boolean;
+  /** Where commands ran when it was built: `sandbox`, `built-in`, `none` or `runner:` and the id of the computer. Absent on older ones. */
+  commandsFrom?: string;
   /** Changes when the user edits instructions, so the next message starts a new prefix. */
   instructionsHash: string;
 };

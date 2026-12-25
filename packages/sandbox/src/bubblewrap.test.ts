@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { bubblewrapArguments, closeMounts, openMounts, openProtectedMounts, type SandboxPolicy } from "./bubblewrap.ts";
+import { bubblewrapArguments, closeMounts, openMounts, openProtectedMounts, type SandboxPolicy, secretArguments } from "./bubblewrap.ts";
 import { openInside } from "./open-inside.ts";
 
 let host: string;
@@ -30,6 +30,23 @@ describe("writable paths in a read-only mount", () => {
     const protectedPaths = ["/workspace/.git/hooks", "/workspace/own/.git/hooks"];
     expect(opened({ protectedPaths, writablePaths: ["/workspace/.git/hooks", "/workspace/own/../.git/hooks", "/workspace/own"] }))
       .toEqual(["rw /workspace/own", "rw /workspace/own/.git", "ro /workspace/own/.git/hooks"]);
+  });
+});
+
+describe("secrets", () => {
+  it("are in no argument, and reach bubblewrap by a descriptor of their own", () => {
+    const mounts = openProtectedMounts(policy({ writablePaths: ["/workspace/file"] }));
+    const given = policy({ environment: { A: "seen" }, secrets: { KEY: "zanzibar" } });
+    const args = bubblewrapArguments(given, ["true"], mounts);
+    closeMounts(mounts);
+    expect(args.join(" ")).not.toContain("zanzibar");
+    expect(args.join(" ")).toMatch(/--clearenv .*--args 5 .*-- true$/);
+    expect(secretArguments(given)?.toString()).toBe("--setenv\0KEY\0zanzibar\0");
+    expect(bubblewrapArguments(policy({}), ["true"])).not.toContain("--args");
+  });
+  it("cannot bring an argument of their own, nor another way out", () => {
+    expect(() => secretArguments(policy({ secrets: { KEY: "a\0--bind\0/\0/" } }))).toThrow(/zero character/);
+    expect(secretArguments(policy({ secrets: { HTTPS_PROXY: "http://elsewhere" }, egressSocket: "/run/x/egress.sock" }))).toBeUndefined();
   });
 });
 

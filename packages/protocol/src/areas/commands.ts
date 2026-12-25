@@ -20,8 +20,10 @@ export const commandsMethods = {
   "background.output": method(z.object({ conversationId: id, handle: z.string().max(20) }), z.object({ text: z.string().max(200_000), more: z.boolean() })),
   /** Deletes the copy of a workspace on the computer that its commands run on, with all that lies only there. The next command makes a new one. */
   "workspaces.clearCopy": method(z.object({ id }), done),
+  /** Where an MCP server that is a program runs for this person: on one of their computers, or with null on the server. The place is part of what is agreed to, so it then waits for a new agreement. */
+  "connectors.runOn": method(z.object({ id, device: id.nullable() }), done),
 };
-export const commandsAccess = { "background.output": "read", "workspaces.clearCopy": "browser" } as const satisfies AccessOf<typeof commandsMethods>;
+export const commandsAccess = { "background.output": "read", "workspaces.clearCopy": "browser", "connectors.runOn": "browser" } as const satisfies AccessOf<typeof commandsMethods>;
 export const commandsEvents = [
   /** To connections that opened the conversation: its work waits until the state of the files is saved. Only when that takes more than a moment. */
   z.object({ type: z.literal("snapshots.saving"), conversationId: id, on: z.boolean() }),

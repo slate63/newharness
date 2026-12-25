@@ -6,6 +6,7 @@ import { readBundle, readConfig } from "../connectors/config.ts";
 import { withListed } from "../connectors/add-service.ts";
 import { toolHash } from "../connectors/history.ts";
 import { appSecret } from "../connectors/manager.ts";
+import { devicesOf } from "../devices/devices.ts";
 import { notFound, UserError } from "../errors.ts";
 import { newId } from "../storage/ids.ts";
 import { readBody } from "./body.ts";
@@ -37,9 +38,11 @@ function mayMount(s: Services, { space }: Caller, workspaces: readonly string[])
     if (refusal) throw new UserError("refused", refusal);
   }
 }
+/** Whether a program can run for this person at all: here, or on one of their computers. */
+const runsPrograms = (s: Services, { user }: Pick<Caller, "user">): boolean => s.sandbox().available || devicesOf(s).list(user.id).some(({ abilities }) => abilities.includes("programs"));
 export const connectorHandlers: Handlers = {
   "connectors.list": { run: (_p, { user, by }, s) => { if (by.kind !== "key" || by.access === "change") s.connectors.wake(user.id); return s.connectors.list(user.id); } },
-  "connectors.readConfig": { run: ({ text }, _caller, s) => readConfig(text, { runsPrograms: s.sandbox().available }).map((draft) => withListed(s, draft)) },
+  "connectors.readConfig": { run: ({ text }, caller, s) => readConfig(text, { runsPrograms: runsPrograms(s, caller) }).map((draft) => withListed(s, draft)) },
   "connectors.save": {
     sensitive: true,
     run: async (input, caller, s) => {
@@ -59,6 +62,7 @@ export const connectorHandlers: Handlers = {
   "connectors.setValues": { sensitive: true, run: ({ id, values }, caller, s) => { mayGive(s, caller, id, values); return s.connectors.setValues(caller.user.id, id, values); } },
   "connectors.enable": { sensitive: ({ enabled }) => enabled, run: ({ id, enabled }, { user }, s) => s.connectors.enable(user.id, id, enabled) },
   "connectors.consent": { sensitive: true, run: ({ id, consent, hosts, workspaces }, caller, s) => { isEditable(s, caller, id); mayMount(s, caller, workspaces ?? []); return s.connectors.consent(caller.user.id, id, consent, hosts, workspaces); } },
+  "connectors.runOn": { run: async ({ id, device }, { user }, s) => { await s.connectors.runOn(user.id, id, device); return {}; } },
   "connectors.allowHost": { sensitive: true, run: ({ id, host }, { user }, s) => s.connectors.allowHost(user.id, id, host) },
   "connectors.restart": { run: ({ id }, { user }, s) => s.connectors.restart(user.id, id) },
   "connectors.setTool": { sensitive: ({ setting }) => setting === "allow", run: ({ id, tool, setting, hash }, { user }, s) => {
@@ -107,7 +111,7 @@ export const connectorRoutes = (s: Services): Route => async (request, response,
     const bytes = await readBody(request, 200_000_000);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     try {
-      const draft = withListed(s, readBundle(bytes, folder, id, { runsPrograms: s.sandbox().available }));
+      const draft = withListed(s, readBundle(bytes, folder, id, { runsPrograms: runsPrograms(s, caller) }));
       // It is larger unpacked than it was on the way here.
       // The room held for the upload itself is given back first, because its files are now counted.
       (await s.disk.ensureRoom(caller.user.id, -bytes.length, 0))();

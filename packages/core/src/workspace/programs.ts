@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Mount, runSandboxed, type SandboxPolicy, spawnSandboxed } from "@newharness/sandbox";
 
 export type ProgramFolders = { home: string; install: string; bundle: string | null; extra: Mount[] };
@@ -7,7 +8,7 @@ export type ProgramFolders = { home: string; install: string; bundle: string | n
 /** What a program calls its own folder. */
 export const programHome = "/home/user";
 /** A connector program sees its own home, its install, and what the user granted; nothing else. */
-function policyFor(folders: ProgramFolders, environment: Record<string, string>, egressSocket: string | undefined, installing: boolean): SandboxPolicy {
+function policyFor(folders: ProgramFolders, secrets: Record<string, string>, egressSocket: string | undefined, installing: boolean): SandboxPolicy {
   for (const folder of [folders.home, folders.install]) mkdirSync(folder, { recursive: true, mode: 0o700 });
   return {
     mounts: [
@@ -15,7 +16,9 @@ function policyFor(folders: ProgramFolders, environment: Record<string, string>,
       ...(folders.bundle ? [{ host: folders.bundle, inside: "/bundle", writable: false }] : []), ...folders.extra,
     ],
     protectedPaths: [], workingDirectory: programHome, home: programHome, ...(egressSocket ? { egressSocket } : {}),
-    environment: { PATH: "/install/node_modules/.bin:/install/bin:/usr/local/bin:/usr/bin:/bin", PYTHONPATH: "/install", ...environment },
+    environment: { PATH: "/install/node_modules/.bin:/install/bin:/usr/local/bin:/usr/bin:/bin", PYTHONPATH: "/install" },
+    // Keys are among them, so none of them may stand in a command line.
+    secrets,
   };
 }
 export function startProgram(folders: ProgramFolders, command: string[], environment: Record<string, string>, egressSocket?: string): ChildProcess {
@@ -23,6 +26,21 @@ export function startProgram(folders: ProgramFolders, command: string[], environ
 }
 export function installPackage(folders: ProgramFolders, command: string[], egressSocket: string, signal: AbortSignal) {
   return runSandboxed(policyFor(folders, { npm_config_cache: "/home/user/.npm", UV_CACHE_DIR: "/home/user/.uv" }, egressSocket, true), command, { timeoutMs: 300_000, signal });
+}
+
+/** All that can be reached while a package is installed. */
+export const packageHosts = ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
+export type PackageKind = "npm" | "python";
+/** What installs a package into `/install`, once. The programs in it are not run by that. */
+export const installCommand = (kind: PackageKind, name: string): string[] => (kind === "npm"
+  ? ["npm", "install", "--prefix", "/install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", name]
+  : ["uv", "pip", "install", "--python", "/usr/bin/python3", "--target", "/install", "--no-config", name]);
+/** The program that an npm package brings, when nobody named one, and the version that was installed. */
+export function npmProgram(install: string, spec: string): { program: string; version: string } {
+  const name = spec.replace(/(?<=.)@[^/]*$/, "");
+  const manifest = JSON.parse(readFileSync(join(install, "node_modules", name, "package.json"), "utf8")) as { bin?: string | Record<string, string>; version: string };
+  const short = name.split("/").at(-1) as string;
+  return { program: typeof manifest.bin === "string" ? short : ((manifest.bin && (short in manifest.bin ? short : Object.keys(manifest.bin)[0])) ?? short), version: manifest.version };
 }
 
 /** One of the server's own commands on a person's files, run as confined as the model's would be. */

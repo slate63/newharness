@@ -20,6 +20,7 @@ import { swarmFromMessage } from "../helpers/swarm.ts";
 import { nobodyThere } from "../starts/present.ts";
 import { toolHint } from "../tools/call-tool.ts";
 import type { UserSpace } from "../users/space.ts";
+import { runHere } from "../workspace/engines/place.ts";
 import type { Handlers, Services } from "./services.ts";
 import { wentBack } from "./workspace-handlers.ts";
 import { workspaceCopies } from "../workspace/copies.ts";
@@ -210,11 +211,14 @@ export const conversationHandlers: Handlers = {
       // Allowing a host opens a route, so it needs the password like a standing rule does.
       return answer.always === true || (request?.kind === "permission" && request.tool === "network");
     },
-    run: ({ id, requestId, answer }, { space, by }, s) => {
+    run: ({ id, requestId, answer }, caller, s) => {
+      const { space, by } = caller;
       // These cards are there so that a person looks. A program that holds a key can make the same change itself, within what its key may do.
       const forPerson = () => { const request = s.engine.pendingRequest(id, requestId); return request?.kind === "permission" && request.personOnly === true; };
       space.conversation(id);
       if (by.kind !== "session" && (answer.kind === "change" || (answer.kind === "permission" && answer.allow && forPerson()))) throw new UserError("refused", "Only a person can answer this, in a browser.");
+      const request = s.engine.pendingRequest(id, requestId);
+      if (answer.kind === "device" && answer.here && request?.kind === "device") runHere(s, caller, id, request.device.id);
       s.engine.answer(space, id, requestId, answer);
       return {};
     },

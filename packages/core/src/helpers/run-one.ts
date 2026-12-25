@@ -81,7 +81,7 @@ export function runOneWith(spaces: UserSpaces, workspaces: Workspaces, engine: (
     const child = space.createConversation({
       kind: "agent", pinned: false, incognito: parent.incognito, projectId: parent.projectId, workspaceId: parent.workspaceId, model: task.model ?? named ?? engine().modelInUse(space, parent.id) ?? parent.model, window: parent.window, effort: task.effort ?? own?.effort ?? parent.effort, mode: modeUnder(parent.mode, helper), instructions: parent.instructions, title: "Subtask", parentId: parent.id, helper, ...(hostsClosed(space, parent) ? { hostsClosed: true } : {}),
     });
-    const ask: ToolContext["ask"] = (request) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, signal));
+    const ask: ToolContext["ask"] = (request, taken) => away(() => context.ask({ ...request, helper: { id: task.id, kind: task.kind } }, taken ? AbortSignal.any([signal, taken]) : signal));
     const stop = () => void engine().stop(child.id);
     /** What it read of the person's own. The workspace and the project are left out as long as those who get the report have them themselves, and files that only wait to be sent. */
     const whatItRead = (): PrivateSource[] | undefined => {

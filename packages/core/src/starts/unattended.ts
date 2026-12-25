@@ -17,7 +17,9 @@ import { startsOf } from "./starts.ts";
 export { present } from "./present.ts";
 
 const nobodyAnswers = "Nobody is there to answer. Take the simplest meaning and say so.";
-const no = (request: Ask): Answer => {
+const no = (request: Ask): Answer | undefined => {
+  // It waits for a computer and not for a person.
+  if (request.kind === "device") return undefined;
   if (request.kind === "question") return { kind: "question", text: nobodyAnswers };
   return request.kind === "permission" || request.kind === "change" ? { kind: request.kind, allow: false } : { kind: request.kind, accept: false };
 };

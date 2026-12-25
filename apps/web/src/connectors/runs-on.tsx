@@ -1,7 +1,7 @@
 import type { Connector } from "@newharness/protocol";
 import { useEffect } from "react";
 import { attempt, call } from "../state/calls.ts";
-import { change } from "../state/connectors.ts";
+import { loadConnectors } from "../state/connectors.ts";
 import { computers, loadComputers } from "../state/devices.ts";
 import { useIsAdministrator } from "../state/server-info.ts";
 import { useStore } from "../state/store.ts";
@@ -25,7 +25,7 @@ export function RunsOn({ connector: { id, runsOn, sharedCredential, workspaceId,
       <h2 className="group-title">{words.title}</h2>
       <Popover menu label={words.title} button={{ look: "quiet", small: true, className: "picker", "aria-label": `${words.title}: ${name}`, children: <><Icon name="server" size={16} /><span className="picker-text">{name}</span></> }}>
         {(close) => {
-          const choose = (device: string | null) => (): void => { close(); if ((device ?? "server") !== runsOn) void change(call("connectors.runOn", { id, device })); };
+          const choose = (device: string | null) => (): void => { close(); if ((device ?? "server") !== runsOn) void attempt(async () => { await call("connectors.runOn", { id, device }); await loadConnectors(); }); };
           return (
             <>
               <MenuItem checked={runsOn === "server"} onSelect={choose(null)}>{words.server}</MenuItem>

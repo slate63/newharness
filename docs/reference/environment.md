@@ -204,4 +204,4 @@ In `/data`:
 
 Do not change anything there by hand. Conversations, memories and settings are in the database. The files and the database belong together, so copy and restore them together: [Backup and restore](../administration.md#backup-and-restore).
 
-On a runner, `/data` holds `runner/identity.json`, which is its key, and the copies of the files it works on. If you delete it, add the runner again.
+On a runner, `/data` holds `runner/identity.json`, which is its key, `runner/folders.json`, which keeps the ids of the folders mounted there, and below `runner/servers` the copies of the files it works on and how files in those folders were before the assistant changed them. If you delete it, add the runner again.

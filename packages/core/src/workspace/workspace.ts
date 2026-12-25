@@ -13,6 +13,8 @@ export type Root = {
   refusal?: string;
   /** Commands only read here, whatever `writable` says, and nothing is ever removed after one. Such a folder is not the server's own. */
   commands?: "read";
+  /** Somebody's own folder on their computer, where they work too. Nothing in it is deleted after a command: what was made under a protected name gets another one. */
+  person?: true;
   /** Told of each temporary file here before it is made and when it is gone. */
   temporary?: FilesOptions["temporary"];
 };

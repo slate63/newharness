@@ -54,6 +54,7 @@ export function ChangesPanel({ conversationId }: { conversationId: string }) {
         {problem && <Notice tone="error" action={<ActionButton small action={() => loadChanges(conversationId)}>{strings.retry}</ActionButton>}>{problem}</Notice>}
         {!list && !problem && <Loading />}
         {why && <p className="help">{why}</p>}
+        {!why && workspace?.held && <p className="help">{strings.folders.heldUndo}</p>}
         {overview?.since && <p className="help">{more.since(formatDay(overview.since))}</p>}
         {overview?.why === "nothing-yet" && <p className="help">{more.nothingYet}</p>}
         {workspace?.git && !workspace.offered && !workspace.held && workspace.git.changed > 0 && <div className="row-actions"><Button small needsServer blocked={workspace.busy ? strings.workspaces.gitBusy : null} onClick={() => setCommitting(true)}>{strings.pulls.commit.action}</Button></div>}

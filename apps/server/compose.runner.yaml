@@ -30,5 +30,8 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ${NH_DATA_FOLDER:-data}:/data
+      # A folder of this computer in which the assistant works itself, one line for each. With :ro at the end it only reads there.
+      # Read "Work in a folder of that computer" in docs/guide/computers.md first.
+      # - /home/ada/project:/folders/project
 volumes:
   data:

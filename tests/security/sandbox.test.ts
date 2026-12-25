@@ -271,6 +271,21 @@ it("a terminal that is open protects what a command would, and leaves only what 
   } finally { await server.stop(); }
 }, 60_000);
 
+it("in a folder that is a person's own, a command changes nothing protected, and what turns up meanwhile is set aside and not deleted", async () => {
+  const host = join(root, "own");
+  mkdirSync(join(host, ".git"), { recursive: true });
+  writeFileSync(join(host, ".npmrc"), "theirs");
+  const folder = [{ inside: "/workspace", host, writable: true, person: true as const }];
+  const engine = sandboxSource(() => ({ available: true })).open({
+    userId: "u", conversationId: null, workspaceId: "w", folder: "/workspace", roots: () => folder, files: null, spillFolder: join(root, "own-spill"), hosts: () => [], refusedHosts: () => [], egressSocket: async () => undefined,
+  });
+  const { output } = await engine.run("echo no > .npmrc; rm -f .npmrc; echo new > .envrc; mkdir .git/hooks; echo new > .git/hooks/pre-commit; echo ok > a.txt", { signal: new AbortController().signal });
+  expect(output).toContain("[Set aside because the name is protected: .envrc is now .envrc.set-aside, .git/hooks is now .git/hooks.set-aside]");
+  expect(readdirSync(host).sort()).toEqual([".envrc.set-aside", ".git", ".npmrc", "a.txt"]);
+  expect(readdirSync(join(host, ".git"))).toEqual(["hooks.set-aside"]);
+  expect(readFileSync(join(host, ".npmrc"), "utf8")).toBe("theirs");
+});
+
 it("a door leads to the ports of its own command, and to none of anybody else", async () => {
   const server = await startTestServer();
   try {

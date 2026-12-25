@@ -76,8 +76,17 @@ jobs:
 
   # TEMPORARY, taken out again: what the rules for a linked folder hold against.
   linked-folder:
-    name: Linked folder ${{ matrix.os }}
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-26.04, macos-26, windows-2025] } }
+    name: Linked folder ${{ matrix.os }} ${{ matrix.parts }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, parts: rules swaps }
+          - { os: windows-2025, parts: rules swaps }
+          - { os: macos-26, parts: rules swaps }
+          - { os: macos-26, parts: primitives }
+          - { os: macos-15, parts: rules primitives }
+          - { os: macos-14, parts: rules primitives }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -88,8 +97,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --config packages/holder/temporary-10-11/vitest.config.ts rules
-      - if: always()
-        run: pnpm exec vitest run --config packages/holder/temporary-10-11/vitest.config.ts swaps
+      - run: pnpm exec vitest run --config packages/holder/temporary-10-11/vitest.config.ts ${{ matrix.parts }}
       - if: always() && runner.os == 'macOS'
         run: pnpm exec vitest run packages/core/src/workspace/files.test.ts

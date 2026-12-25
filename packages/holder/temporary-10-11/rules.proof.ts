@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,6 +172,15 @@ describe("the calls", () => {
       for (const name of ["l.txt", "d"]) try { closeSync(openSync(join(root, name), "r")); } catch (error) { console.log(`win32 control ${name}: ${(error as Error).message}`); }
       await settle(); console.log(`win32 control: touched ${came} times by plain opening`); expect(came).toBeGreaterThan(0);
     } finally { listening.close(); }
+  });
+  it.skipIf(windows)("move a folder with all that is in it to another folder, and leave the process where it stood", async () => {
+    const { openFiles } = await import("@newharness/core/workspace/files");
+    put("one/deep/a.sh", "run"); chmodSync(join(root, "one/deep/a.sh"), 0o755); put("one/b.bin", "x".repeat(3_000_000)); mkdirSync(join(root, "one/empty")); mkdirSync(join(root, "two")); symlinkSync("../nowhere", join(root, "one/l"));
+    const before = lstatSync(join(root, "one/b.bin")), stood = process.cwd(), files = openFiles(root, { caller: "person" });
+    await files.move("one", "two/three");
+    const after = lstatSync(join(root, "two/three/b.bin"));
+    expect([readdirSync(root), readdirSync(join(root, "two/three")).sort(), readFileSync(join(root, "two/three/deep/a.sh"), "utf8"), lstatSync(join(root, "two/three/deep/a.sh")).mode & 0o777, after.size, Math.abs(after.mtimeMs - before.mtimeMs) < 1000, readlinkSync(join(root, "two/three/l"))]).toEqual([["two"], ["b.bin", "deep", "empty", "l"], "run", 0o755, 3_000_000, true, "../nowhere"]);
+    expect(process.cwd()).toBe(stood);
   });
   it.skipIf(windows)("change files, and nothing that is another by now", async () => {
     put("a.txt", "one");

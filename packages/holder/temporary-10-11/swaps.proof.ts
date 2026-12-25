@@ -9,7 +9,7 @@ import { carryOut, type OwnFolder } from "../src/index.ts";
 import { held } from "./held.ts";
 
 const windows = process.platform === "win32";
-const wanted = 10_000;
+const mac = process.platform === "darwin";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 let base: string, root: string, outside: string, own: OwnFolder;
 beforeEach(() => {
@@ -28,7 +28,7 @@ const signal = new AbortController().signal;
 const does = (call: HolderCall) => carryOut(call, own, { signal });
 
 /** Runs these calls again and again while a folder is swapped, and counts how they ended. */
-async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir", rest = 0 } = {}) {
+async function during(calls: (i: number) => (() => Promise<unknown>)[], { burst = 0, atLeast = 200, look = (_: unknown) => {}, place = join(root, "a"), to = outside, kind = "dir", rest = 0, wanted = mac && !burst ? 200_000 : 10_000 } = {}) {
   const child: ChildProcess = fork(join(import.meta.dirname, "swap.mjs"), [place, to, String(burst), kind], { execArgv: [] });
   const began = Date.now(); let count = 0, failed = 0, exit: number | null | undefined;
   child.on("message", (m: { count?: number; done?: number; failed: number }) => { count = m.count ?? m.done ?? count; failed = m.failed; });
@@ -58,7 +58,7 @@ const reading = (): (() => Promise<unknown>)[] => [
 
 it("control: plain reading by name does get outside", async () => {
   let leaks = 0;
-  await during(() => Array.from({ length: 50 }, () => async () => { if (readFileSync(join(root, "a", "f.txt"), "utf8").includes("OUTSIDE")) leaks++; }));
+  await during(() => Array.from({ length: 50 }, () => async () => { if (readFileSync(join(root, "a", "f.txt"), "utf8").includes("OUTSIDE")) leaks++; }), { wanted: 10_000 });
   console.log(`${process.platform} control: ${leaks} times something from outside`);
   expect(leaks).toBeGreaterThan(0);
 });

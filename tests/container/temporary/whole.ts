@@ -55,7 +55,7 @@ await test("after the update"); r = await run(ada, w.conversation, "cat cache/ke
 // Removing.
 say(copies() === 1, "one copy lies there", copies());
 await ada.call("devices.remove", { id: desk.id }); say(copies() === 0, "when it is removed no copy is left", copies());
-await until("the log says so", () => /does not belong to the server any more/.test(logs("newharness-runner")), 20_000, () => logs("newharness-runner")); note("its log ends:", logs("newharness-runner").trim().split("\n").slice(-2));
+await until("the log says so", () => /was removed from the server/.test(logs("newharness-runner")), 20_000, () => logs("newharness-runner")); note("its log ends:", logs("newharness-runner").trim().split("\n").slice(-2));
 say((await w.chosen()) === null, "the workspace is back on the server"); r = await run(ada, w.conversation, "echo here"); say(r.detail.engine === "built-in" && r.text.trim() === "here", "and so are its commands", r);
 const gone = sh(guideBlock("To delete all of it")); say(gone.ok && !/newharness-runner/.test(sh("docker ps -a; docker volume ls").out), "the guide's last commands leave nothing", gone.output);
 await sleep(1000);

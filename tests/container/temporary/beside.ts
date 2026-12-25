@@ -19,7 +19,7 @@ must(`docker run -d --name helper -e NH_ROLE=network ${database} newharness-serv
 const reset = sh(`docker run --rm --volumes-from newharness ${database} --entrypoint node newharness-server apps/server/src/reset-password.ts ada --remove-second-factor`); must("docker rm -f helper");
 say(reset.ok && /every session was ended/.test(reset.output), "the runner is removed while the server is off", reset.output);
 must("docker start newharness"); await answers();
-await until("the runner is told", () => /does not belong to the server any more/.test(logs("newharness-runner")), 60_000, () => logs("newharness-runner")); note("the log of the runner ends:", logs("newharness-runner").trim().split("\n").slice(-3));
+await until("the runner is told", () => /was removed from the server/.test(logs("newharness-runner")), 60_000, () => logs("newharness-runner")); note("the log of the runner ends:", logs("newharness-runner").trim().split("\n").slice(-3));
 const back = person(); await back.signIn("signin", { username: "ada", password: back.password }); await back.connect();
 say((await back.call("devices.list", {})).length === 0, "the list is empty");
 const now = (await back.call("workspaces.list", {}) as any[]).find((e) => e.id === w.id); say(now.commandsOn === null, "the workspace is back on the server", now);

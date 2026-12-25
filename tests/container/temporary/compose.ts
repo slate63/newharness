@@ -18,5 +18,5 @@ nextImage("newharness-server");
 r = there((blocks[1] as string).replace(/docker compose \S+ \S+ pull/, "true").replace(/^.*\bpull$/m, "true")); say(r.ok, "the commands for updating run, without a join text", r.output);
 const after = await until("the new version", async () => (await devices(ada)).find((d) => d.online && d.appVersion === "0.1.99"), 60_000, () => devices(ada)); say(after.id === desk.id, "the same runner is back with the new image", after);
 r = await run(ada, w.conversation, "cat cache/kept"); say(r.text.trim() === "kept", "with its volume", r);
-await ada.call("devices.remove", { id: desk.id }); await until("the log says so", () => /does not belong/.test(logs(name)), 20_000, () => logs(name)); r = there(blocks[2] as string); say(r.ok && !/newharness-runner/.test(sh("docker ps -a; docker volume ls").out), "and is removed without a trace", r.output);
+await ada.call("devices.remove", { id: desk.id }); await until("the log says so", () => /was removed from the server/.test(logs(name)), 20_000, () => logs(name)); r = there(blocks[2] as string); say(r.ok && !/newharness-runner/.test(sh("docker ps -a; docker volume ls").out), "and is removed without a trace", r.output);
 end(0);

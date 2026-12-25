@@ -33,7 +33,7 @@ await until("Ada's three folders", () => copies() === 3, 20_000, copies);
 for (const c of [bob, carol]) { const id = await add(c, "Time", uvx); await ready(c, id); const mine = await workspace(c, desk.id); r = await run(c, mine.conversation, "echo secret > mine.txt; npm --version"); say(r.ok && r.detail.on === desk.name, "a member's command and program run there", r); }
 say(copies() === 7, "seven folders lie there", copies()); const idOf = async (c: TestClient) => (await c.call("server.info", {}) as any).user.id as string; const carolId = await idOf(carol); await idOf(bob);
 const programs = () => Number(onRunner("ps ax -o args 2>/dev/null | grep -c \"[/]install/bin/mcp-server-time\"")); note("processes:", [programs(), processes()]);
-await bob.confirmed("account.deleteEverything", { username: "bob" }); await until("five folders", () => copies() === 5, 40_000, copies); say(true, "when Bob deletes the account, the copy and the program's folder go");
+await bob.confirmed("account.deleteEverything", { username: "bob" }).catch((e: Error) => { if (e.message !== "closed") throw e; }); await until("five folders", () => copies() === 5, 40_000, copies); say(true, "when Bob deletes the account, the copy and the program's folder go");
 say(!/bob/.test(JSON.stringify(await ada.call("users.list", {}))), "and the account is gone");
 must("docker stop newharness-runner"); await isOnline(ada, false, desk.id); await ada.confirmed("users.delete", { id: carolId, username: "carol" }); say(true, "Carol's account is deleted while the runner is away");
 must("docker start newharness-runner"); await isOnline(ada, true, desk.id); await until("three folders", () => copies() === 3, 40_000, copies); say(true, "once it is back, all of Carol's goes too, and Ada's stays");

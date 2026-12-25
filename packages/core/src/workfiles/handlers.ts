@@ -29,6 +29,8 @@ export const workfilesHandlers: Handlers = {
   "workspaces.saveFile": {
     run: async ({ id, path, text, base, ...answers }, caller, s) => {
       const { space } = caller;
+      // Before anything is asked of a computer that holds the files.
+      s.workspaceManager.needHere(space, id);
       const question = await openQuestion(s, caller, id, [path], answers);
       if (question) return { saved: false, reason: question, current: null, hash: null };
       let content = text;

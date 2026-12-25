@@ -21,7 +21,7 @@ export const noPlace = "Needs the command sandbox, which this server does not ha
 export async function runCommand(workspace: Workspace, hook: HeldHook, happened: Happened, options: { signal: AbortSignal; timeoutMs: number }): Promise<HookAnswer & { output: string; late?: true }> {
   if (hook.action.kind !== "command") throw new Error("Not a command.");
   if (workspace.commands.engine === "none") return { failed: noPlace, output: "" };
-  if (workspace.commands.engine === "runner") return runElsewhere(workspace, hook, hook.action.command, happened, options);
+  if (workspace.commands.device) return runElsewhere(workspace, hook, hook.action.command, happened, options);
   const file = `/tmp/hooks/${randomBytes(16).toString("hex")}`;
   const [told, wrong] = [`${file}.json`, `${file}.err`];
   try {

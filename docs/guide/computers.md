@@ -94,6 +94,17 @@ A card in the conversation says that the runner is not connected. You can do one
 
 A job waits as well, also one that began by itself. Its state is then **Waiting for a device**, and the waiting does not count towards its time limit. After 7 days it is paused, and you can resume it.
 
+## Folders that lie on a computer
+
+A computer can link folders of its own. They belong to whoever added the computer, and nobody else sees or reaches them, administrators included. The files stay where they are: the server asks the computer for each file, and the computer decides and asks its person.
+
+- **To work in one,** press **Agent**, then **Location**, and choose the computer with the name of the folder. That works from any browser. Beside the name stands whether it is connected, paused there or no longer linked.
+- **When the computer is not connected,** a new message there is not sent. Open the app on it and send it again. A job waits. Nothing runs on the server instead.
+- **On the page of the folder** you can look at files and download single ones. Everything else you do on the computer.
+- **Under Changes** you can put files back, if the computer keeps how they were.
+- **Remove** takes away only the entry. The files stay as they are, and the entry comes back when you link the folder there again.
+- **An answer of the assistant cannot carry text from the folder elsewhere by itself.** Before it goes to a web address or an MCP server, you are asked.
+
 ## MCP servers on a runner
 
 Open the page of an MCP server that is a program. Under **Where it runs**, choose the computer. Where the server cannot run programs, you can also choose it while you add the MCP server. Then press **Review and agree**: the first line of what you agree to is now the place. Another place asks you again, and so does another name for the computer.

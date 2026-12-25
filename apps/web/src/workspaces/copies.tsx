@@ -19,7 +19,7 @@ const words = strings.copies;
 const unusedMs = 7 * 86_400_000;
 
 /** Whether work can have a copy of this workspace. The server refuses one of a folder of its machine. */
-export const canCopy = (workspace: Workspace | null | undefined): workspace is Workspace => workspace !== null && workspace !== undefined && !workspace.offered;
+export const canCopy = (workspace: Workspace | null | undefined): workspace is Workspace => workspace !== null && workspace !== undefined && !workspace.offered && !workspace.held;
 /** Whether something works in the files of this workspace now. */
 const useIsAtWork = (id: string): boolean => {
   const inChat = useStore(conversations, ({ byId }) => Object.values(byId).some(({ workspaceId, activity }) => workspaceId === id && activity !== "idle"));

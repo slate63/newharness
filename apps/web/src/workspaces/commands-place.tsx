@@ -22,15 +22,16 @@ export function useChosen({ commandsOn, commands }: Workspace): { id: string; na
 
 /** Where the commands of agents in this workspace run. Shown when there is a choice. Names of computers are text from people. */
 export function CommandsPlace({ workspace }: { workspace: Workspace }) {
-  const { id, offered } = workspace;
+  const { id, offered, held } = workspace;
+  const isFixed = offered !== undefined || held !== undefined;
   const list = useStore(computers);
   const chosen = useChosen(workspace);
   /** Null: nothing is being asked. */
   const [asking, setAsking] = useState<{ to: { id: string; name: string } | null } | "clear" | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!offered) void attempt(loadComputers, () => undefined); }, [offered]);
-  // The files of an offered folder lie on the server's machine, and so do its commands.
-  const usable = offered ? [] : (list ?? []).filter(({ abilities }) => abilities.includes("commands"));
+  useEffect(() => { if (!isFixed) void attempt(loadComputers, () => undefined); }, [isFixed]);
+  // The files of an offered folder lie on the server's machine and those of a linked one on a computer, and so do its commands.
+  const usable = isFixed ? [] : (list ?? []).filter(({ abilities }) => abilities.includes("commands"));
   if (!chosen && usable.length === 0) return null;
   const others = chosen && !usable.some((each) => each.id === chosen.id) ? [...usable, chosen] : usable;
   const leaves = chosen && (chosen.online ? words.copyGoes(chosen.name) : words.copyLater(chosen.name));

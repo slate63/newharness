@@ -128,7 +128,7 @@ docker stop newharness-runner && docker rm newharness-runner
 docker run --rm --user 0 --entrypoint chown -v newharness-runner:/data ghcr.io/slate63/newharness-server:edge -R "$(id -u):$(id -g)" /data
 ```
 
-- **What the assistant may do** follows the mode of the conversation. In **Ask** you are asked before each change and command, in **Auto-run** you are not. Files that often hold secrets, and deleting with the file tools, are always asked about. The questions come in the conversation, because nobody sits at the runner.
+- **What the assistant may do** follows the mode of the conversation. In **Ask** you are asked before each change and command, in **Auto-run** you are not. Files that often hold secrets, and deleting with the file tools, are always asked about. That is so too when you put back a file that the assistant made, because it goes away then. The questions come in the conversation, because nobody sits at the runner.
 - **Commands** run in the sandbox of the runner. They see this folder and no other one of that computer, and they reach no host.
 - **Protected names** such as `.git/hooks`, `.envrc`, `.npmrc` or `.vscode` cannot be changed. When a command makes one that was not there, it is not deleted, because it could be yours. It gets another name, such as `.envrc.set-aside`, and the assistant is told. That can also happen to one that you make yourself while a command runs.
 - **A command can still change files that you run later,** such as a script or `package.json`, and it can make a git repository of its own with hooks. Look at what changed before you run something from there.

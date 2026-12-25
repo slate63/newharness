@@ -26,6 +26,12 @@ export const pulls = {
     done: (count: number) => (count === 1 ? "1 file was committed." : `${count} files were committed.`),
     workflowsTitle: "Push files that run on the host?", workflowsText: "This changes what runs on the host with the repository's secrets.", workflowsFiles: "Files that the host runs", workflowsAction: "Push all the same",
   },
+  fix: {
+    checks: "Let the agent fix this", remarks: "Send to the agent", stranger: "Send this one to the agent", strangerHint: "The writer is not a member of this repository. Read it first.", strangerLabel: (author: string) => `Send this remark by ${author} to the agent`,
+    elsewhere: "Switch to the branch of this pull request first.", isAlone: "The agent works on it by itself. Switch that off first.", toWork: "Open its work", round: (round: number) => (round === 1 ? "1 round so far." : `${round} rounds so far.`), offer: "The changes here can go to",
+    alone: "Keep going by yourself", aloneHelp: "The agent repairs failed checks and pushes without asking. It stops after three failed tries.", aloneAction: "Let it push",
+    aloneText: (branch: string) => `The agent changes files and pushes to ${branch} without asking you. The checks on the host then run what it wrote, with the secrets those checks may use.`,
+  },
   page: {
     list: "Pull requests", none: "No pull request is open.", asking: "Asking the host", refresh: "Look again", needsHost: (host: string) => `To see and open pull requests, save a token for ${host} under`,
     name: (number: number, title: string) => `#${number} ${title}`, from: (head: string, base: string) => `${head} into ${base}`, by: (author: string) => `by ${author}`,

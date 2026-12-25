@@ -1,4 +1,4 @@
-import type { Pull, Result } from "@newharness/protocol";
+import { mayHoldKey, type Pull, type Result } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
 import { attempt, call, explain } from "../state/calls.ts";
 import { preferences, updatePreferences } from "../state/preferences.ts";
@@ -10,7 +10,7 @@ import { Button } from "../ui/button.tsx";
 import { Dialog } from "../ui/dialog.tsx";
 import { Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Badge, Loading, Notice } from "../ui/parts.tsx";
-import { mayHoldKey, pushPull } from "./push.ts";
+import { pushPull } from "./push.ts";
 import { WorkflowQuestion } from "./workflow-question.tsx";
 import "../styles/pulls.css";
 

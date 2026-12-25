@@ -105,15 +105,19 @@ async function signIn(page: Page, origin: string): Promise<void> {
   await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
 }
 
+/** WebKit keeps no Secure cookie at http://localhost, so nobody can sign in there. */
+const nameFor = (host: string, browserName: string): string => (browserName === "webkit" && host === "localhost" ? "127.0.0.1" : host);
+
 // A home network's address without a certificate is not a secure context, where browsers leave out some features. The rules must hold there too.
 for (const host of ["localhost", "nas.local"]) test(`a page in a preview reaches neither the account nor another host, at ${host}`, async ({ page, browserName, context }) => {
   test.skip(host !== "localhost" && browserName !== "chromium", "only Chromium can be told where a made-up name leads");
-  const origin = `http://${host}:${server.port}`, hasScripts = browserName === "chromium";
+  const origin = `http://${nameFor(host, browserName)}:${server.port}`, hasScripts = browserName === "chromium";
   await signIn(page, origin);
   const victim = await open("victim/index.html", origin);
   await put("site/index.html", attack(origin, victim).replaceAll("STUN", String(stun.address().port)).replaceAll("ITEM", item));
   const address = await open("site/index.html", origin);
-  expect(await context.cookies(origin)).not.toEqual([]);
+  // The session is there to be stolen: its cookie goes to the addresses below /api.
+  expect(await context.cookies(`${origin}/api/session`)).not.toEqual([]);
 
   const cookies: string[] = [], answered: string[] = [], waiting: Promise<void>[] = [];
   page.on("request", (request) => {
@@ -163,7 +167,7 @@ for (const host of ["localhost", "nas.local"]) test(`a page in a preview reaches
 
 for (const host of ["localhost", "nas.local"]) test(`a preview that is opened by itself shows nothing of its page as if it were one, at ${host}`, async ({ page, browserName }) => {
   test.skip(host !== "localhost" && browserName !== "chromium", "only Chromium can be told where a made-up name leads");
-  const origin = `http://${host}:${server.port}`;
+  const origin = `http://${nameFor(host, browserName)}:${server.port}`;
   await signIn(page, origin);
   await put("alone/index.html", `<!doctype html><meta http-equiv="refresh" content="1; url=${other}/refresh?d=stolen"><body>Sign in here<script>document.title = "ran"; fetch("${other}/alone")</script>`);
   // Our script stops the page, so it never says that it is loaded.

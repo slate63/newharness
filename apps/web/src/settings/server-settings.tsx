@@ -56,6 +56,7 @@ export function ServerSettingsScreen() {
       <Part plain title={words.addresses}><Lines label={words.addresses} help={words.addressesHelp} saved={settings.allowedPrivate} most={200} onSave={(allowedPrivate) => update({ allowedPrivate })} /></Part>
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
       <FoldersPart />
+      <Part title={strings.shares.server.title}><Switch label={strings.shares.server.label} help={strings.shares.server.help} checked={settings.sharing !== "off"} onChange={(on) => update({ sharing: on ? "people" : "off" })} /></Part>
       <Part title={words.limits}><Limits saved={settings.limits} update={update} /></Part>
       <CommandsPart info={info} on={settings.builtInEngine} onSwitch={(builtInEngine) => update({ builtInEngine })} />
       <Part title={strings.storage.disk}><p>{strings.storage.diskText}</p></Part>

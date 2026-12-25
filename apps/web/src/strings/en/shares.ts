@@ -1,1 +1,16 @@
-export const shares = {} as const;
+export const shares = {
+  share: "Share", shareTitle: (title: string) => `Share \u201c${title}\u201d`, changeTitle: (title: string) => `Change who sees \u201c${title}\u201d`,
+  who: "Who can see it", chosen: "Chosen people", everyone: "Everyone on this server", nobody: "There is nobody else on this server yet.", chooseSomebody: "Choose at least one person.", tooMany: "Choose at most 50 people.",
+  what: "What they see", asNow: "As it is now", follow: "Follow my changes", followHelp: "The copy is renewed when you change it or a reply ends. It stops if something new in it looks like a password or key.",
+  ends: "Ends after", days: (days: number) => `${days} days`, never: "Never", keepEnd: (when: string) => `As before: ${when}`, neverEnds: "never",
+  look: "Look at the copy", lookTitle: "What others would see", lookHelp: "This is the whole copy. Attached files, tool calls, reasoning and the names of projects and files are left out. Pages and sheets are shown here as their text.",
+  note: "People can keep their own copy. Withdrawing does not take it back.",
+  secretTitle: "Share a password or key?", secretText: "This looks like a password or key. Share it anyway?", secretAction: "Share anyway",
+  isShared: (title: string) => `\u201c${title}\u201d is shared.`, isChanged: "The share is changed.",
+  withMe: "Shared with me", mine: "What I share", isNew: "Not opened yet", from: (name: string) => `from ${name}`, until: (when: string) => `until ${when}`, noEnd: "without an end",
+  kinds: { item: "Item", chat: "Chat" }, forEveryone: "everyone on this server", forPeople: (names: string) => `for ${names}`, follows: "follows your changes", still: "as it was then",
+  change: "Change", withdraw: "Withdraw", withdrawTitle: "Withdraw this share?", withdrawText: (title: string) => `Nobody can open \u201c${title}\u201d here any more, also where it is open now. Copies that people kept stay with them.`,
+  title: "Shared copy", by: (name: string, when: string) => `Shared by ${name}, ${when}`, copyNote: "This is a copy. Made with an assistant, and nobody checked it.", assistant: "Assistant", items: "Items of this chat", noText: "There is nothing in this chat yet.",
+  runScript: "Run this page's script", runHelp: "This page comes with a script, which does not run by itself.", notKept: "Entries here are not kept.", frame: "Shared item", why: "This link stands in something that was shared with you. Check the address before you open it.", gone: "This is not shared any more.", toLibrary: "Go to the library",
+  server: { title: "Sharing", label: "People can share copies", help: "People can show copies of single items and chats to others who have an account here. Nothing else becomes visible, and nothing leaves the server." },
+} as const;

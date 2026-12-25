@@ -391,6 +391,8 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 
 **Sessions** end after 7 days without use, and after 30 days in any case. People see and end their own under **Account and sessions**. You can end all of someone's under Users.
 
+**Sharing copies** is off at first. **People can share copies** in Server settings lets everyone show copies of single items and chats to others with an account here. It needs your password. Nothing leaves the server, and nobody without an account can open a copy. Switching it off hides all copies at once; they are kept and work again when you switch it on. [Sharing a copy](guide/shares.md) says what people see.
+
 **API keys** let a person's own programs use the server as them, with their role and nothing more. Each person makes and removes their own under **Settings**, **API**; see [The HTTP API](api.md). You cannot see them, but the audit log says when one is made or removed. Ending all of someone's sessions, or disabling their account, ends their keys too.
 
 **The audit log** lists sign-ins, failed sign-ins and administrator actions.

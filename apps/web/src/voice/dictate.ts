@@ -202,7 +202,7 @@ export async function tryAgain(draftId: string): Promise<void> {
 export function dropMarks(draftId: string): void {
   const mine = failures.get().filter((each) => each.draftId === draftId);
   if (mine.length === 0) return;
-  changeDraft(draftId, (draft) => ({ ...draft, text: mine.reduce((text, { number }) => text.replace(new RegExp(` ?${words.mark(number).replace(/[[\]]/g, "\\$&")}`), ""), draft.text) }));
+  changeDraft(draftId, (draft) => ({ ...draft, text: mine.reduce((text, { number }) => text.replace(` ${words.mark(number)}`, "").replace(words.mark(number), ""), draft.text) }));
   without(mine.map(({ number }) => number));
 }
 

@@ -277,8 +277,8 @@ describe("folders, moving and removing", () => {
   });
   it("makes folders, links and the right to run", async () => {
     const files = open();
-    await files.makeFolder("a/b");
-    await files.makeFolder("a/b");
+    expect(await files.makeFolder("a/b")).toEqual(["a", "a/b"]);
+    expect(await files.makeFolder("a/b")).toEqual([]);
     await files.makeFolder("");
     await files.link("a/link", "../x");
     expect(readlinkSync(at("a/link"))).toBe("../x");

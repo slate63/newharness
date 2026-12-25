@@ -260,10 +260,21 @@ export class FolderUndo {
       const entry: Entry = { id: randomUUID(), at: Date.now(), call: by.call, who: whoOf(by), turn: book.currentTurn(whoOf(by)), changes: real };
       try { this.#note(book, { entry }, true); } catch (error) { throw unkept(error); }
       await this.#shrink(book, entry.id);
-      let result: T;
-      try { result = await work(); } catch (error) { await this.#settle(files, book, entry); throw error; }
+      // A folder can come back after it was found missing. Only one that was really made here goes again when this is put back.
+      let own = real, ownFolders: string[] = [], result: T;
+      try {
+        if (made !== undefined && real.some((change) => change.after === "folder")) {
+          ownFolders = await files.makeFolder(after === "folder" ? made : posix.dirname(made));
+          own = [...ownFolders.map((folder): Change => ({ path: folder, before: null, after: "folder" })), ...real.filter((change) => change.after !== "folder")];
+        }
+        result = await work();
+      } catch (error) {
+        for (const folder of ownFolders.toReversed()) await files.remove(folder).catch(() => undefined);
+        await this.#settle(files, book, { ...entry, changes: own });
+        throw error;
+      }
       const mode = after && after !== "folder" ? (await files.stat(path).catch(() => undefined))?.mode : undefined;
-      this.#note(book, { done: entry.id, undo: false, changes: real.map((change) => (mode !== undefined && change.path === path && isFile(change.after) ? { ...change, after: { ...change.after, mode } } : change)) });
+      this.#note(book, { done: entry.id, undo: false, changes: own.map((change) => (mode !== undefined && change.path === path && isFile(change.after) ? { ...change, after: { ...change.after, mode } } : change)) });
       return result;
     });
   }

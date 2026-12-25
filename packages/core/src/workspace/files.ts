@@ -39,7 +39,8 @@ export interface WorkspaceFiles {
    */
   writeBytes(path: string, content: Content, options?: { base?: string | null; executable?: boolean; mode?: number }): Promise<{ created: boolean; hash: string }>;
   /** Makes the folders above it too. One that is there already is fine. */
-  makeFolder(path: string): Promise<void>;
+  /** Also those above it. Gives the ones that were not there. */
+  makeFolder(path: string): Promise<string[]>;
   /**
    * A folder that holds something only with `everything`; ENOTEMPTY otherwise. A link is removed, not followed. Refused when it holds a name protected for this caller.
    * With `expected`, everything is first shown to it, and ECHANGED when it does not know one of them. Should one turn up while others are being removed, it stays, and so does what was not removed yet.
@@ -540,7 +541,11 @@ export function openFiles(root: string, options: FilesOptions): WorkspaceFiles {
       permitNoFolder(path);
       return options.inPlace?.(path) && (await statOf(path)) ? writeInPlace(path, content, base, rights) : writeAndRename(path, content, base, rights);
     }),
-    makeFolder: (path) => changing([path], () => within(reach(path === "" ? [] : path.split("/"), path, []), () => undefined)),
+    makeFolder: (path) => changing([path], async () => {
+      const made: string[] = [];
+      await within(reach(path === "" ? [] : path.split("/"), path, made), () => undefined);
+      return made;
+    }),
     remove: (path, { everything = false, expected } = {}) => changing([path], () => {
       const check: Visit = (below, stat, name) => { if (expected && !isLeftOver(name, stat) && !expected(below, describe(stat))) throw changedSince(below); };
       if (options.keepsAll) throw new FileError("EACCES", options.keepsAll);

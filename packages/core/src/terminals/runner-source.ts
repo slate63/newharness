@@ -7,7 +7,7 @@ import { openRunnerPort } from "../devices/ports.ts";
 import type { HolderStream } from "../devices/streams.ts";
 import { UserError } from "../errors.ts";
 import { modelName } from "../files/made.ts";
-import type { RunnerCopy, Screen } from "../workspace/engines/runner-copy.ts";
+import { movedAway, type RunnerCopy, type Screen } from "../workspace/engines/runner-copy.ts";
 import { isOpenable, type PortWatch, watchPorts } from "../workspace/ports.ts";
 import { Told } from "../workspace/terminal-source.ts";
 import type { TerminalSource } from "./terminals.ts";
@@ -259,7 +259,9 @@ export async function openOnRunner(parts: RunnerTerminalParts, id: string, cols:
   const terminal = new RunnerTerminal(parts, id, name, { cols, rows });
   try {
     await parts.copy.ready(null, new AbortController().signal);
-    await terminal.begin();
+    if (!parts.copy.isLeft) await terminal.begin();
   } catch (error) { throw parts.device()?.online ? error : away(); }
+  // Another place was chosen while it opened, or the computer is not open to this person any more.
+  if (parts.copy.isLeft) { void terminal.end(movedAway, false); throw new UserError("conflict", movedAway); }
   return terminal;
 }

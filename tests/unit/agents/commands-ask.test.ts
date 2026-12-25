@@ -99,6 +99,33 @@ describe("a command that only looks", () => {
   });
 });
 
+describe("a command whose computer is away", () => {
+  it("waits there, and only the person in a browser has it run here", async () => {
+    const h = await start("built-in");
+    const { ada, services: { workspaceManager } } = h;
+    const id = await h.work("auto-run"), workspaceId = h.workspaceOf(id);
+    const device = { id: "desk-1", name: "desk", online: false };
+    const chosen = () => workspaceManager.commandsOn(h.space, workspaceId);
+    enginesOf(h.services).set("runner", {
+      status: (_space, of) => (of?.kind === "agent" && chosen() === device.id ? { engine: "runner", reason: "", background: true, network: true, device } : undefined),
+      open: () => { throw new Error("It is away."); },
+    });
+    await workspaceManager.update(h.space, workspaceId, { commandsOn: device.id });
+    // The news of the place stands after the result, so the steps of this turn are not counted from the last message.
+    const done = h.go(id, (request) => (request.messages.some((message) => message.role === "tool") ? { text: "Done." } : runs("rm x")));
+    const waiting = async () => (await ada.call("conversations.open", { id })).pending[0];
+    await expect.poll(waiting).toMatchObject({ kind: "device", device: { name: "desk" }, command: "rm x", here: "built-in" });
+    const params = { id, requestId: (await waiting())?.id ?? "", answer: { kind: "device" as const, here: true } };
+    const { key } = await ada.confirmed("apiKeys.create", { name: "k", access: "change" });
+    expect((await ada.http("POST", "/api/v1/conversations.answer", JSON.stringify({ params }), { authorization: `Bearer ${key}`, cookie: "" })).status).toBe(403);
+    expect({ on: chosen(), ran: h.ran }).toEqual({ on: device.id, ran: [] });
+    await ada.call("conversations.answer", params);
+    expect(await done).toEqual([]);
+    expect({ on: chosen(), ran: h.ran.map((each) => each.command) }).toEqual({ on: null, ran: ["rm x"] });
+    expect(h.space.storeFor(id).path(id).flatMap((event) => (event.kind === "notice" && event.body.label === "commands" ? [event.body.text] : []))).toEqual(["Commands now run in the built-in shell."]);
+  });
+});
+
 describe("a command that could carry something out", () => {
   it("asks in Auto-run and names both sides, but not when it only looks, no host is allowed or nothing private is there", async () => {
     const h = await start();

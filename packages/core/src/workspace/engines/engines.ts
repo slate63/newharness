@@ -14,9 +14,9 @@ export class Engines {
 
   set(name: (typeof order)[number], source: EngineSource): void { this.#sources.set(name, source); }
 
-  #find(space: UserSpace | null, of: CommandsOf): { status: CommandStatus; source?: EngineSource } {
+  #find(space: UserSpace | null, of: CommandsOf, names: readonly (typeof order)[number][] = order): { status: CommandStatus; source?: EngineSource } {
     let reason = "";
-    for (const name of order) {
+    for (const name of names) {
       const source = this.#sources.get(name);
       const status = source?.status(space, of);
       if (source && status && status.engine !== "none") return { status, source };
@@ -26,6 +26,8 @@ export class Engines {
     return { status: { ...nowhere, reason } };
   }
   status(space: UserSpace | null, of: CommandsOf): CommandStatus { return this.#find(space, of).status; }
+  /** Where this server itself would run them, whatever computer was chosen. */
+  here(space: UserSpace, of: CommandsOf): CommandStatus { return this.#find(space, of, order.filter((name) => name !== "runner")).status; }
   /** Without a conversation it is for the workspace that `place` names. */
   open(space: UserSpace, conversation: StoredConversation | null, place: EnginePlace): CommandEngine {
     const { status, source } = this.#find(space, conversation ?? { kind: "agent", workspaceId: place.workspaceId });

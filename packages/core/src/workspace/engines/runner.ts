@@ -46,7 +46,6 @@ class RunnerEngine implements CommandEngine {
   readonly #place: EnginePlace;
   readonly #workspaceId: string;
   readonly #deviceId: string;
-  readonly #copy: RunnerCopy;
   readonly #status: () => CommandStatus;
   readonly #background = new Map<string, Background>();
   #next = 1;
@@ -58,10 +57,11 @@ class RunnerEngine implements CommandEngine {
     this.#place = place;
     this.#workspaceId = place.workspaceId;
     this.#deviceId = deviceId;
-    this.#copy = copiesOf(s).of(s.spaces.get(place.userId), place.workspaceId, deviceId);
     this.#status = status;
   }
   status(): CommandStatus { return this.#status(); }
+  /** Asked for each time, because a copy that was cleared is followed by another one. */
+  get #copy(): RunnerCopy { return copiesOf(this.#s).of(this.#s.spaces.get(this.#place.userId), this.#workspaceId, this.#deviceId); }
   #device(): LinkedDevice { return this.#copy.device(); }
   #call = { mode: "auto-run" } as const;
   #hosts(network: false | undefined): { hosts: string[]; network?: false } { return network === false ? { hosts: [], network } : { hosts: this.#place.hosts().slice(0, mostHosts) }; }
@@ -155,7 +155,8 @@ class RunnerEngine implements CommandEngine {
     const { promise: woken, resolve: wake } = Promise.withResolvers<void>();
     const entry: Background = { command, remote, outputPath, exitCode: null, running: true, startedAt: now(), endedAt: null, polls: 0, over, done, woken, wake, closed: false };
     this.#background.set(handle, entry);
-    this.#copy.background++;
+    const copy = this.#copy;
+    copy.background++;
     if (this.#place.doors?.()) entry.watch = watchPorts(async (port) => { const socket = await this.openPort(handle, port); socket?.destroy(); return socket !== undefined; }, (port) => this.#place.port?.(handle, port));
     const release = countElsewhere(this.#workspaceId);
     // Heard only while it runs, so that an engine that is opened and never used leaves nothing behind.
@@ -163,7 +164,7 @@ class RunnerEngine implements CommandEngine {
     void this.#follow(handle, entry).catch((error: unknown) => { this.#s.config.log(`A background command on another computer: ${String(error)}`); }).finally(() => {
       stopListening();
       entry.watch?.end();
-      this.#copy.background--;
+      copy.background--;
       release();
       entry.endedAt ??= now();
       entry.running = false;
@@ -218,9 +219,11 @@ class RunnerEngine implements CommandEngine {
   async openTerminal(id: string, cols: number, rows: number): Promise<TerminalSource> {
     const { userId, doors, port: found } = this.#place;
     const device = () => devicesOf(this.#s).usable(userId, this.#deviceId);
+    // Nobody chooses another place while it opens.
+    const release = countElsewhere(this.#workspaceId);
     try {
       return await openOnRunner({ userId, workspaceId: this.#workspaceId, copy: this.#copy, hosts: () => this.#hosts(undefined).hosts, device, hasDoors: () => doors?.() !== undefined, found: (port) => found?.(id, port) }, id, cols, rows);
-    } catch (error) { const there = device(); throw there ? inWords(error, there) : error; }
+    } catch (error) { const there = device(); throw there ? inWords(error, there) : error; } finally { release(); }
   }
   async #stopRemote(remote: string): Promise<boolean> { return this.#device().call(this.#workspaceId, this.#place.userId, { do: "stop", handle: remote }, this.#call); }
   async stopBackground(handle: string, by: StoppedBy = "assistant"): Promise<boolean> {

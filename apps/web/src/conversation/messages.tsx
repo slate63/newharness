@@ -277,6 +277,8 @@ function NoticeView({ label, text }: { label: string; text: string }) {
   const told = itemTold(label, text) ?? researchTold(label, text);
   if (told) return <p className="quiet-note" title={text}>{told}</p>;
   if (label === "shared-from") return <p className="marker" role="note"><span dir="auto">{text.split("\n")[0]}</span></p>;
+  // The name of a computer can stand in it.
+  if (label === "commands") return <p className="quiet-note" dir="auto">{text}</p>;
   if (label === "picture-refused") return <p className="quiet-note">{text}</p>;
   const known = strings.agent.notices[label] ?? (label === "copy" ? strings.copies.notice : undefined) ?? strings.starts.notices[label] ?? linkedChatSaid[kind];
   if (known) return <p className="quiet-note" title={text}>{known}</p>;

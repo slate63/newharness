@@ -604,7 +604,7 @@ Each command gets a process of its own that has no permission to open files, to 
 
 A runner is a second copy of the image on another computer. It is no server: it has no database, no accounts and no web page, and it listens nowhere. It connects to your server and carries out commands for it in the command sandbox of that computer. It is meant for a server whose own kernel cannot confine programs, such as a NAS.
 
-A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files, and so do the person's terminals. For now this can be chosen only by a program that is signed in as that person, not on a page. Chats never use a runner.
+A person chooses it for a workspace. The commands of agents in that workspace then run there, on a copy of its files, and so do the person's terminals. The person chooses it on the page of the workspace, in a browser. A program with a key cannot. While the runner is away, commands wait for it, and a job is paused after 7 days. Chats never use a runner.
 
 It is started with `NH_ROLE=runner` and a join text, which works once. **Settings**, **Computers**, **Add a runner** shows the whole command:
 

@@ -64,6 +64,8 @@ export class RunnerCopy {
   background = 0;
   /** The terminals that are open there. Each says what was not taken, whoever took it. */
   readonly screens = new Set<Screen>();
+  /** The commands of the workspace run elsewhere now, or it is gone. */
+  isLeft = false;
   /** Something changed here since the last round began. */
   #isStale = false;
   #bringing: { stop: AbortController; work: Promise<void> } | undefined;
@@ -405,7 +407,7 @@ export async function takeEntry(files: WorkspaceFiles, { path: full, kind, befor
   }
 }
 
-const movedAway = "The commands of this workspace do not run on that computer any more, so this terminal ended.";
+export const movedAway = "The commands of this workspace do not run on that computer any more, so this terminal ended.";
 
 /** The copies of one server's workspaces. */
 export class RunnerCopies {
@@ -434,6 +436,7 @@ export class RunnerCopies {
       if (!key.endsWith(` ${workspaceId}`)) continue;
       const copy = this.#copies.get(key);
       this.#copies.delete(key);
+      if (copy) copy.isLeft = true;
       for (const screen of copy?.screens ?? []) void screen.end(movedAway, false);
       void copy?.stopBringing();
       snapshotsOf(this.#s).unpin(space, workspaceId, `mirror:${key.split(" ")[0]}`);

@@ -3,6 +3,7 @@ import type { ReasoningEffort, ToolDefinition } from "@newharness/runtime";
 import { kindOf, limitsServers, writableFiles, writesBlocks } from "../helpers/kinds.ts";
 import { type ResolvedModel, windowSizes } from "../models/connections.ts";
 import { helpersPart } from "../helpers/offer.ts";
+import { placeOf } from "../workspace/engines/engine.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { Tool } from "../tools/tool.ts";
 import { toolDefinition } from "../tools/tool.ts";
@@ -60,7 +61,7 @@ export function buildPrefix(input: PrefixInput): PrefixBody {
   return {
     system: sections.map((section) => section.text).join("\n\n"), tools: definitions, background,
     sampling: model.info.sampling, resendReasoning: model.resendReasoning, window: input.window, askedWindow: windowSizes[conversation.window], effort: conversation.effort as ReasoningEffort,
-    instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts), vision: model.info.vision,
+    instructionsHash: instructionsHash(conversation, input.userInstructions, input.parts), vision: model.info.vision, commandsFrom: placeOf(input.commands),
     ...(!shell && model.info.tools === false ? { describeCalls: true } : {}),
     parts: [
       ...sections.map(measure),

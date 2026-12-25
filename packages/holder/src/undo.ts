@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { DamagedContent, describer, Snapshots } from "@newharness/core/snapshots";
-import { changedSince, FileError, type FileStat, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
+import { changedSince, FileError, type FileStat, foldedName, missing, type WorkspaceFiles } from "@newharness/core/workspace/files";
 import type { HolderResult } from "@newharness/protocol/holder";
 import { Problem } from "./commands.ts";
 import { LineFile, readLines } from "./lines.ts";
@@ -42,6 +42,8 @@ const words = {
   tooLarge: (path: string, most: number) => `${path} is larger than ${Math.floor(most / 1048576)} MB, so what it holds cannot be kept for an undo. Nothing was changed.`,
   unreadable: (path: string) => `${path} cannot be read by this computer's app, so what it holds cannot be kept for an undo. Nothing was changed.`,
   gone: "What this was before is not kept any more.", damaged: "What was kept of this is damaged.", failed: "This failed on the computer.", other: "Something else stands there now, such as a folder or a link.", holds: "The folder holds other files now.",
+  away: "The folder it was in is not there now, or something else has its name. Once the folder is back, this can be put back.",
+  unknown: (path: string) => `The folder of ${path} was away when it was last changed, and what became of it is not known yet. Nothing was changed. Try it again.`,
 };
 
 const sha = (text: string | Uint8Array) => createHash("sha256").update(text).digest("hex");
@@ -146,12 +148,12 @@ export class FolderUndo {
 
   /** The book, with everything settled that was cut short when the process ended. */
   async #ready(files: WorkspaceFiles): Promise<UndoBook> {
-    if (this.#book) return this.#book;
+    if (this.#book) { await this.#settleAll(files, this.#book); return this.#book; }
     let lines: unknown[];
     try { lines = this.#lines.read(); } catch (error) { throw unkept(error); }
     this.#written = lines.length;
     const book = UndoBook.from(lines);
-    for (const entry of book.pending) await this.#settle(files, book, entry);
+    await this.#settleAll(files, book);
     this.#book = book;
     await this.#shrink(book);
     // What was kept for a change that was never written down.
@@ -166,12 +168,17 @@ export class FolderUndo {
     } catch (error) { if (must) throw error; }
     book.apply(line);
   }
-  /** After a change that failed, or that nobody saw the end of: what of it was done is seen by the files. */
+  async #settleAll(files: WorkspaceFiles, book: UndoBook): Promise<void> { for (const entry of book.pending) await this.#settle(files, book, entry); }
+  /**
+   * After a change that failed, or that nobody saw the end of: what of it was done is seen by the files. While one of their folders is away it stays open,
+   * and is looked at again the next time.
+   */
   async #settle(files: WorkspaceFiles, book: UndoBook, entry: Entry): Promise<void> {
     const done: Change[] = [];
     let whole = true;
     for (const change of entry.changes) {
-      const { now } = await nowAt(files, change.path);
+      const { now, away } = await nowAt(files, change.path);
+      if (away !== undefined && !entry.changes.some(({ path }) => path === away) && !book.isGone(away)) return;
       // The rights of a new file are only known now, but where nothing else was to change they are what counts.
       const onlyRights = isFile(change.before) && isFile(change.after) && change.before.hash === change.after.hash;
       const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
@@ -236,6 +243,8 @@ export class FolderUndo {
         }
       }
       if (to !== undefined && await files.stat(to)) throw new FileError("EEXIST", `${to} exists already.`);
+      const open = book.unsettled();
+      for (const each of [path, to]) if (each !== undefined && open.has(each)) throw new Problem("unavailable", words.unknown(each));
       const made = to ?? (after === null ? undefined : path);
       for (const step of made === undefined ? [] : [...above(made), ...(after === "folder" ? [made] : [])]) if ((await nowAt(files, step)).now === null) changes.push({ path: step, before: null, after: "folder" });
       // A move loses nothing, so it goes on without this. It helps when the file is changed under its new name.
@@ -257,17 +266,22 @@ export class FolderUndo {
     });
   }
 
+  /** Not when the folder is gone because it was put back that way. */
+  #isAway(book: UndoBook, seen: Seen | undefined): boolean { return seen?.away !== undefined && !book.isGone(seen.away); }
   /** What is to be done for a group, with the files as they are. `force`: groups that go back although somebody else changed them. */
-  async #workOf(files: WorkspaceFiles, group: Group, cut: ReadonlySet<string>, force: ReadonlySet<string>): Promise<Work> {
+  async #workOf(files: WorkspaceFiles, book: UndoBook, group: Group, cut: ReadonlySet<string>, force: ReadonlySet<string>): Promise<Work> {
     const { nets } = group;
-    const there = new Map<string, { now: Now; stat?: FileStat }>();
+    const there = new Map<string, Seen>();
     for (const { path } of nets) there.set(path, await nowAt(files, path));
     const nowOf = (path: string) => there.get(path)?.now ?? null;
     const open = nets.filter(({ path, to }) => !same(nowOf(path), to));
     const token = sha(JSON.stringify(nets.map(({ path, to }) => [path, nowOf(path), to]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))));
     const work: Work = { group, token, steps: [], foreign: false, keep: [], state: "nothing", paths: open.map(({ path }) => path), why: "" };
-    if (!open.length) return work;
     const fails = (path: string, why: string): Work => ({ ...work, steps: [], keep: [], state: "failed", paths: [path], why });
+    const unsettled = book.unsettled();
+    // Nothing is taken for done, and no folder is made anew, while the folder is only somewhere else.
+    for (const { path } of nets) if (unsettled.has(path) || this.#isAway(book, there.get(path))) return fails(path, words.away);
+    if (!open.length) return work;
 
     for (const { path, to, from } of open) {
       const now = nowOf(path);
@@ -310,9 +324,9 @@ export class FolderUndo {
     const foreign = open.filter(({ path, from, broken }) => broken || !same(nowOf(path), from));
     return foreign.length && !force.has(token) ? { ...work, steps: [], keep: [], state: "changed", paths: foreign.map(({ path }) => path) } : { ...work, foreign: foreign.length > 0, state: "ready" };
   }
-  async #plan(files: WorkspaceFiles, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
+  async #plan(files: WorkspaceFiles, book: UndoBook, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
     const works: Work[] = [];
-    for (const group of groups) works.push(await this.#workOf(files, group, cut, force));
+    for (const group of groups) works.push(await this.#workOf(files, book, group, cut, force));
     const made: { group: Group; net: Net; now: Now }[] = [];
     for (const group of folders) for (const net of group.nets) made.push({ group, net, now: (await nowAt(files, net.path)).now });
     // The inner one goes before the one around it.
@@ -389,10 +403,10 @@ export class FolderUndo {
     }
     if (nothing.length) this.#note(book, { undone: nothing.flatMap(({ group }) => group.undone) });
     for (const { group, net: { path, to } } of folders) {
-      const { now } = await nowAt(files, path);
+      const seen = await nowAt(files, path), { now } = seen;
+      if (this.#isAway(book, seen) || book.unsettled().has(path)) { done.failed.push({ path, why: words.away }); continue; }
       if (same(now, to)) { this.#note(book, { undone: group.undone }); continue; }
-      // What somebody else put in its place is theirs.
-      if (!same(now, to === null ? "folder" : null)) { this.#note(book, { undone: group.undone }); continue; }
+      if (!same(now, to === null ? "folder" : null)) { done.failed.push({ path, why: words.other }); continue; }
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to }], undoes: group.undone };
       try {
         this.#note(book, { entry }, true);
@@ -412,7 +426,7 @@ export class FolderUndo {
       const book = await this.#ready(files);
       await this.#shrink(book);
       const selection = what === "all" ? book.all() : what === "turn" ? book.lastTurn() : "path" in what ? book.file(what.path) : book.call(what.call);
-      return this.#putBack(files, book, call, await this.#plan(files, selection, new Set(force)), signal);
+      return this.#putBack(files, book, call, await this.#plan(files, book, selection, new Set(force)), signal);
     });
   }
   /** For the server: only what one conversation did. Nothing goes back over somebody else's changes. */
@@ -431,14 +445,14 @@ export class FolderUndo {
     return this.#inTurn(async () => {
       const book = await this.#ready(files);
       await this.#shrink(book);
-      return (await this.#plan(files, this.#asked(book, by, what), new Set())).plan;
+      return (await this.#plan(files, book, this.#asked(book, by, what), new Set())).plan;
     });
   }
   /** Does what a plan said, when it is still the same. All of it, or nothing where somebody else changed a file. */
   putBackAsked(files: WorkspaceFiles, by: By, what: Asked, { agreed, signal }: { agreed: string | undefined; signal: AbortSignal }): Promise<PutBackDone> {
     return this.#inTurn(async () => {
       const book = await this.#ready(files);
-      const all = await this.#plan(files, this.#asked(book, by, what), new Set());
+      const all = await this.#plan(files, book, this.#asked(book, by, what), new Set());
       refuseLeft(all.plan);
       if (all.plan.mark !== agreed) throw new Problem("changed", "The files have changed since. Nothing was put back. Look at the changes again.");
       return this.#putBack(files, book, by.call, all, signal);

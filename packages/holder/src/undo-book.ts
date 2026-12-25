@@ -108,6 +108,13 @@ export class UndoBook {
     return [...(this.#cuts.size ? [{ cuts: [...this.#cuts.values()] }] : []), ...all, ...again];
   }
   get pending(): Entry[] { return this.#entries.filter(({ pending }) => pending); }
+  /** Names of which nobody knows yet what became of them. */
+  unsettled(): ReadonlySet<string> { return new Set(this.pending.flatMap(({ changes }) => changes.filter(({ before, after }) => isFile(before) || isFile(after)).map(({ path }) => path))); }
+  /** Whether the last thing done here to a name left no folder there. */
+  isGone(path: string): boolean {
+    const last = this.#entries.findLast(({ changes, pending }) => !pending && changes.some((change) => change.path === path))?.changes.find((change) => change.path === path);
+    return last !== undefined && last.after !== "folder";
+  }
   get size(): number { return this.#entries.length + this.#turns.length; }
 
   #turnOf(who: string, event: string): Turn | undefined { return this.#turns.find((turn) => turn.who === who && turn.event === event); }
@@ -133,7 +140,7 @@ export class UndoBook {
     for (const entry of this.#entries) for (const { hash, bytes: size } of kept(entry)) { const count = uses.get(hash) ?? 0; if (!count) sum += size; uses.set(hash, count + 1); }
     const gone: string[] = [];
     for (const entry of this.#entries) {
-      if (entry.id === spared || entry.pending) break;
+      if (entry.id === spared) break;
       if (entry.at >= now - days * day && sum <= bytes && this.#entries.length - gone.length <= entries) break;
       gone.push(entry.id);
       for (const { hash, bytes: size } of kept(entry)) { const count = (uses.get(hash) ?? 1) - 1; uses.set(hash, count); if (!count) sum -= size; }
@@ -196,12 +203,11 @@ export class UndoBook {
   /** What the person put back in between is no change by somebody else. */
   #selectionOf(entries: readonly Entry[], cut: ReadonlySet<string>): Selection {
     const taken = new Set(entries.map(({ id }) => id));
-    return selectionOf(this.#entries.flatMap((entry): { entry: Entry; taken: boolean }[] => (taken.has(entry.id) ? [{ entry, taken: true }] : entry.who === null && !entry.theirs ? [{ entry, taken: false }] : [])), cut);
+    return selectionOf(this.#entries.flatMap((entry): { entry: Entry; taken: boolean }[] => (taken.has(entry.id) ? [{ entry, taken: true }] : entry.who === null && !entry.theirs && !entry.pending ? [{ entry, taken: false }] : [])), cut);
   }
 }
 /** In the order in which they were made. Those that are not `taken` only tell how a file got from one state to the next. */
 function selectionOf(list: readonly { entry: Entry; taken: boolean }[], cut: ReadonlySet<string>): Selection {
-  const entries = list.flatMap(({ entry, taken }) => (taken ? [entry] : []));
   const nets = new Map<string, Net>();
   const ids = new Map<string, Set<string>>();
   /** Names that belong together point, over others, to the same one. */

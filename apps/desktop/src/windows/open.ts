@@ -131,6 +131,7 @@ function askOnce<T>(name: WindowName, options: Omit<Options, "calls">, take: (va
       return undefined;
     };
     const window = makeWindow(name, { ...options, calls: { answer } });
+    if (options.isAsking) closed = new Promise((gone) => { window.once("closed", () => gone(undefined)); });
     const withdraw = (): void => { done(undefined); window.destroy(); };
     signal?.addEventListener("abort", withdraw, { once: true });
     window.once("closed", () => { signal?.removeEventListener("abort", withdraw); done(undefined); });
@@ -138,10 +139,12 @@ function askOnce<T>(name: WindowName, options: Omit<Options, "calls">, take: (va
 }
 
 let before: Promise<unknown> = Promise.resolve();
+/** When the last window that asked is gone from the screen. */
+let closed: Promise<unknown> = Promise.resolve();
 /** Only one permission is asked for at a time. The next one is a new window, with a wait of its own. */
 function inTurn<T>(ask: () => Promise<T>): Promise<T> {
   const asked = before.then(ask);
-  before = asked.catch(() => undefined);
+  before = asked.catch(() => undefined).then(() => closed);
   return asked;
 }
 

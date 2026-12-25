@@ -9,6 +9,11 @@ import type { Doors } from "../door.ts";
 import type { ProtectedGuard } from "../protected.ts";
 import type { CommandResult, Root } from "../workspace.ts";
 
+/** The name under which it is written down where commands run. */
+export const placeOf = ({ engine, device }: CommandStatus): string => (engine === "runner" ? `runner:${device?.id ?? ""}` : engine);
+/** Whether that is another computer. Nothing was written down before there were any. */
+export const isElsewhere = (place: string | undefined): boolean => place?.startsWith("runner:") ?? false;
+
 /** Whose commands they are, and what those may reach. */
 export type EnginePlace = {
   userId: string;

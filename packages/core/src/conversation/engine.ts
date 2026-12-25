@@ -21,6 +21,7 @@ import { asked } from "../notices/texts.ts";
 import type { SharedSlots } from "../models/shared-slots.ts";
 import type { UserSpace } from "../users/space.ts";
 import { checkNotice, clearNotice, type Goal, goalLeft, goalNotice, goalOn, mostChecks, swarmAgain, swarmOwed } from "./goal.ts";
+import { isElsewhere, placeOf } from "../workspace/engines/engine.ts";
 import { afterSummary, summaryRequestFor } from "./instructions.ts";
 import { atLimit, goOnNotice, isPaused, isStep, listLeft, listNotice, look, lookDue, looking, mostSentBack, type OpenList, openList, progressNotice, standsStill } from "./progress.ts";
 import { buildPrefix, instructionsHash, offersWeb, type PrefixPart } from "./prefix.ts";
@@ -111,7 +112,7 @@ type Run = {
   /** The connection to the database was lost on the way, so the work is unfinished rather than failed. */
   cut?: boolean;
   /** A helper's questions go to whoever asked for the help. */
-  ask?: ((request: Ask) => Promise<Answer>) | undefined;
+  ask?: ((request: Ask, signal?: AbortSignal) => Promise<Answer>) | undefined;
   /** Set with `ask`: lets others work while this one waits. */
   away?: ToolContext["away"];
   watch?: Watch | undefined;
@@ -778,6 +779,8 @@ export class Engine {
     entry.resolve(answer);
     this.notices.seen(space, id);
   }
+  /** What a conversation waits for, with what its helpers wait for. */
+  pendingOf(id: string): PendingRequest[] { return [...(this.#runs.get(id)?.pending.values() ?? [])].map((entry) => entry.request); }
   pendingRequest(id: string, requestId: string): PendingRequest | undefined { return this.#runs.get(id)?.pending.get(requestId)?.request; }
 
   async compactNow(space: UserSpace, id: string, keep?: string): Promise<void> {
@@ -1274,7 +1277,7 @@ export class Engine {
   }
 
   #ask(space: UserSpace, run: Run, ask: Ask, signal?: AbortSignal): Promise<Answer> {
-    if (run.ask) return run.ask(ask);
+    if (run.ask) return run.ask(ask, signal);
     const id = run.conversationId;
     const said = run.abort.signal.aborted || signal?.aborted ? undefined : withoutPerson(ask, this.#hooks.unattended(space, space.conversation(id), ask));
     if (said) return Promise.resolve(said);
@@ -1352,7 +1355,7 @@ export class Engine {
     if (!files) return;
     if (await this.#swapped(space, id, current)) return this.#newPrefix(space, id, "model", { firstMessage, model, swapped: true });
     if (await this.#seesDifferently(space, id, current.body, files)) return this.#newPrefix(space, id, "vision", { firstMessage });
-    if (await this.#gainsWeb(space, id, current)) return this.#newPrefix(space, id, "tools", { firstMessage });
+    if (this.#movedCommands(space, id, current.body) || await this.#gainsWeb(space, id, current)) return this.#newPrefix(space, id, "tools", { firstMessage });
     if (!firstMessage) return;
     const conversation = space.conversation(id);
     const parts = await this.#hooks.prefixParts(space, conversation, firstMessage);
@@ -1378,6 +1381,11 @@ export class Engine {
     return protocol !== prefix.body.protocol || describeCalls !== (body.describeCalls ?? false) || model.info.vision !== (body.vision ?? true) || model.resendReasoning !== body.resendReasoning;
   }
 
+  /** Whether the person has moved the commands to or from another computer since this beginning. What the server itself changes about its own places rebuilds nothing. */
+  #movedCommands(space: UserSpace, id: string, { commandsFrom }: PrefixBody): boolean {
+    const now = placeOf(this.#hooks.commands(space, space.conversation(id)));
+    return now !== commandsFrom && (isElsewhere(now) || isElsewhere(commandsFrom));
+  }
   /** Whether the web was switched on in a conversation that began without it, and beginning anew would bring it. */
   async #gainsWeb(space: UserSpace, id: string, { prefix, body }: { prefix: EventOf<"prefix">; body: PrefixBody }): Promise<boolean> {
     if (!webOn(space, id) || prefix.body.protocol !== "tools" || !body.tools.length || offersWeb(body.tools)) return false;

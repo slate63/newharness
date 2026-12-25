@@ -1,5 +1,6 @@
-import type { Params, PendingRequest } from "@newharness/protocol";
+import type { CommandStatus, Params, PendingRequest } from "@newharness/protocol";
 import { useEffect, useRef, useState } from "react";
+import { placeWords } from "../agent/modes.tsx";
 import { isWebAddress } from "../connectors/form.ts";
 import { readEntered, startValues } from "../connectors/request-form.ts";
 import { FullAddress } from "../connectors/sign-in-dialog.tsx";
@@ -15,10 +16,11 @@ import { Badge, ActionButton } from "../ui/parts.tsx";
 import { ChangeCard } from "./change-card.tsx";
 
 const words = strings.pending;
+const place = strings.commands;
 type Answer = Params<"conversations.answer">["answer"];
 
 /** Questions and permission requests. They wait above the composer, are announced, and never take the focus. */
-export function PendingCards({ pending, inShell }: { pending: PendingRequest[]; /** Commands here run in the built-in shell. */ inShell: boolean }) {
+export function PendingCards({ pending, commands }: { pending: PendingRequest[]; /** Where commands run here. */ commands: CommandStatus | undefined }) {
   const announced = useRef(new Set<string>());
   useEffect(() => {
     for (const request of pending) {
@@ -30,7 +32,7 @@ export function PendingCards({ pending, inShell }: { pending: PendingRequest[]; 
   if (pending.length === 0) return null;
   return (
     <section className="pending" aria-label={words.region}>
-      {pending.map((request) => <Card key={request.id} request={request} inShell={inShell} />)}
+      {pending.map((request) => <Card key={request.id} request={request} commands={commands} />)}
     </section>
   );
 }
@@ -47,6 +49,7 @@ function asked(request: PendingRequest): string {
     case "form": return `${words.form(request.connector)}: ${request.message}`;
     case "link": return `${words.link(request.connector)}: ${request.message}`;
     case "change": return strings.change.announce(request.title);
+    case "device": return `${place.waits}. ${advice(request)}`;
   }
 }
 
@@ -55,13 +58,14 @@ const asker = ({ id, kind }: { id: string; kind: string }): string => words.help
 const named = ({ helper }: PendingRequest, text: string): string => (helper ? `${text}. ${asker(helper)}` : text);
 const Asker = ({ request: { helper } }: { request: PendingRequest }) => helper && <p className="help">{asker(helper)}</p>;
 
-function Card({ request, inShell }: { request: PendingRequest; inShell: boolean }) {
+function Card({ request, commands }: { request: PendingRequest; commands: CommandStatus | undefined }) {
   switch (request.kind) {
     case "question": return <Question request={request} />;
-    case "permission": return <Permission request={request} inShell={inShell && request.tool === "run"} />;
+    case "permission": return <Permission request={request} commands={request.tool === "run" ? commands : undefined} />;
     case "form": return <ConnectorForm request={request} />;
     case "link": return <ConnectorLink request={request} />;
     case "change": return <ChangeCard request={request} asker={request.helper && asker(request.helper)} />;
+    case "device": return <WaitingForComputer request={request} />;
   }
 }
 
@@ -89,7 +93,8 @@ function Question({ request }: { request: Extract<PendingRequest, { kind: "quest
   );
 }
 
-function Permission({ request, inShell }: { request: Extract<PendingRequest, { kind: "permission" }>; inShell: boolean }) {
+function Permission({ request, commands }: { request: Extract<PendingRequest, { kind: "permission" }>; commands: CommandStatus | undefined }) {
+  const where = placeWords(commands);
   const [feedback, setFeedback] = useState("");
   const [ticked, setTicked] = useState(false);
   const { title, subject, subjectKind, reason, rule, destructive, remember } = request;
@@ -102,7 +107,7 @@ function Permission({ request, inShell }: { request: Extract<PendingRequest, { k
       <p className="card-label">{words.subjects[subjectKind]}</p>
       {subjectKind === "diff" ? <DiffView diff={subject} label={title} /> : <pre className="subject" tabIndex={0}><code>{subject}</code></pre>}
       <p><span className="card-label">{words.reason}:</span> {reason || words.noReason}</p>
-      {inShell && <p className="help">{strings.commands.inShell}</p>}
+      {where && <p className="help" dir="auto">{where.line}</p>}
       <TextField label={words.feedback} value={feedback} onChange={setFeedback} maxLength={5000} />
       {remember && <label className="radio"><input type="checkbox" checked={ticked} onChange={(event) => setTicked(event.target.checked)} />{remember}</label>}
       <div className="card-actions">
@@ -111,6 +116,27 @@ function Permission({ request, inShell }: { request: Extract<PendingRequest, { k
         <ActionButton aria-label={named(request, words.deny)} action={() => reply(request, deny)}>{words.deny}</ActionButton>
       </div>
       {rule !== null && <p className="help">{words.alwaysHelp}</p>}
+    </div>
+  );
+}
+
+type Waiting = Extract<PendingRequest, { kind: "device" }>;
+const advice = ({ device: { name }, here }: Waiting): string => `${place.waitsLine(name)} ${here ? place.startOrHere[here](name) : place.start(name)}`;
+/** A command that goes on by itself once its computer is back. Moving the commands to this server is the person's choice alone. */
+function WaitingForComputer({ request }: { request: Waiting }) {
+  const { device, here, command } = request;
+  return (
+    <div className="card" role="group" aria-label={named(request, place.waits)}>
+      <p className="card-kicker">{place.waits}</p>
+      <Asker request={request} />
+      <p className="card-title" dir="auto">{advice(request)}</p>
+      <p className="card-label">{words.subjects.command}</p>
+      <pre className="subject" tabIndex={0}><code>{command}</code></pre>
+      {here && <p className="help" dir="auto">{place.runHereHelp(device.name)}</p>}
+      <div className="card-actions">
+        {here && <ActionButton aria-label={named(request, place.runHere)} action={() => reply(request, { kind: "device", here: true })}>{place.runHere}</ActionButton>}
+        <ActionButton aria-label={named(request, place.skip)} action={() => reply(request, { kind: "device", here: false })}>{place.skip}</ActionButton>
+      </div>
     </div>
   );
 }

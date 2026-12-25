@@ -95,6 +95,7 @@ async function nowAt(files: WorkspaceFiles, path: string): Promise<Seen> {
   }
   return { now: "other", away: "" };
 }
+const isSameFolder = (net: Net, seen: Seen | undefined): boolean => seen?.now !== "folder" || net.inode === undefined || net.inode === seen.stat?.inode;
 /** Only the folder that is meant is removed, and only when it is empty. A link or a file that has its name by now belongs to somebody else. */
 const removeFolder = (files: WorkspaceFiles, path: string, inode: number | undefined): Promise<void> =>
   files.remove(path, { expected: (below, now) => below !== path || (now.kind === "folder" && now.inode === inode) });
@@ -120,7 +121,7 @@ type Work = {
   state: "nothing" | "ready" | "changed" | "failed"; paths: string[]; why: string;
 };
 
-type Planning = { works: Work[]; folders: { group: Group; net: Net; now: Now }[]; plan: PutBackPlan };
+type Planning = { works: Work[]; folders: { group: Group; net: Net; now: Now; seen: Seen }[]; plan: PutBackPlan };
 
 /**
  * The undo for one linked folder. What a change replaces lies in a store of this folder alone, and a line about it is written, both on the disk, before the
@@ -192,13 +193,15 @@ export class FolderUndo {
     const done: Change[] = [];
     let whole = true;
     for (const change of entry.changes) {
-      const { now, away } = await nowAt(files, change.path);
+      const { now, away, stat } = await nowAt(files, change.path);
       if (away !== undefined && !entry.changes.some(({ path }) => path === away) && !book.isGone(away)) return;
       // The rights of a new file are only known now, but where nothing else was to change they are what counts.
       const onlyRights = isFile(change.before) && isFile(change.after) && change.before.hash === change.after.hash;
       const isAfter = isFile(now) && isFile(change.after) && !onlyRights ? now.hash === change.after.hash : same(now, change.after);
       if (!isAfter) whole = false;
-      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after });
+      // Another folder by now, which nobody made here.
+      if (now === "folder" && change.after === "folder" && change.inode !== undefined && change.inode !== stat?.inode) continue;
+      if (isAfter) done.push({ ...change, after: isFile(now) ? now : change.after, ...(now === "folder" && stat && { inode: stat.inode }) });
       // A file takes the place of a folder in two steps, and the other way round. It ended between them.
       else if (now === null && change.before !== null && change.after !== null && isFile(change.before) !== isFile(change.after)) done.push({ ...change, after: null });
       // Neither what it was nor what it should be: somebody else was there. What was kept stays, and it is named when it is put back.
@@ -289,7 +292,7 @@ export class FolderUndo {
         if (folder !== ".") {
           ownFolders = await files.makeFolder(folder);
           for (const folder of ownFolders) numbers.set(folder, (await files.stat(folder))?.inode);
-          own = [...ownFolders.map((folder): Change => ({ path: folder, before: null, after: "folder" })), ...real.filter((change) => change.after !== "folder")];
+          own = [...ownFolders.map((folder): Change => ({ path: folder, before: null, after: "folder", inode: numbers.get(folder) })), ...real.filter((change) => change.after !== "folder")];
         }
         result = await work();
       } catch (error) {
@@ -320,9 +323,10 @@ export class FolderUndo {
     for (const { path } of nets) if (unsettled.has(path) || this.#isAway(book, there.get(path))) return fails(path, words.away);
     if (!open.length) return work;
 
-    for (const { path, to, from } of open) {
+    for (const net of open) {
+      const { path, to, from } = net;
       const now = nowOf(path);
-      if (now === "other" || (now === "folder" && from !== "folder") || (isFile(now) && to === "folder" && !isFile(from))) return fails(path, words.other);
+      if (now === "other" || (now === "folder" && (from !== "folder" || !isSameFolder(net, there.get(path)))) || (isFile(now) && to === "folder" && !isFile(from))) return fails(path, words.other);
       if (cut.has(path)) return fails(path, words.gone);
     }
     // A folder in the place of a file goes only when nothing is in it but what goes too.
@@ -364,8 +368,8 @@ export class FolderUndo {
   async #plan(files: WorkspaceFiles, book: UndoBook, { groups, folders, cut }: Selection, force: ReadonlySet<string>): Promise<Planning> {
     const works: Work[] = [];
     for (const group of groups) works.push(await this.#workOf(files, book, group, cut, force));
-    const made: { group: Group; net: Net; now: Now }[] = [];
-    for (const group of folders) for (const net of group.nets) made.push({ group, net, now: (await nowAt(files, net.path)).now });
+    const made: Planning["folders"] = [];
+    for (const group of folders) for (const net of group.nets) { const seen = await nowAt(files, net.path); made.push({ group, net, seen, now: seen.now }); }
     // The inner one goes before the one around it.
     made.sort((a, b) => b.net.path.length - a.net.path.length);
     const does: Record<Step["do"], (step: Step) => Planned[]> = {
@@ -373,7 +377,7 @@ export class FolderUndo {
       move: (step) => (step.do === "move" ? [{ path: step.net.path, does: "move", from: step.from.path }] : []), write: (step) => [{ path: step.net.path, does: step.do === "write" && step.now ? "restore" : "make" }],
     };
     const ready = works.filter(({ state }) => state === "ready");
-    const list = [...ready.flatMap(({ steps }) => steps.flatMap((step) => does[step.do](step))), ...made.flatMap(({ net, now }): Planned[] => (net.to === null && now === "folder" ? [{ path: net.path, does: "delete-folder" }] : net.to === "folder" && now === null ? [{ path: net.path, does: "make-folder" }] : []))];
+    const list = [...ready.flatMap(({ steps }) => steps.flatMap((step) => does[step.do](step))), ...made.flatMap(({ net, now, seen }): Planned[] => (net.to === null && now === "folder" && isSameFolder(net, seen) ? [{ path: net.path, does: "delete-folder" }] : net.to === "folder" && now === null ? [{ path: net.path, does: "make-folder" }] : []))];
     return {
       works, folders: made,
       plan: {
@@ -439,10 +443,12 @@ export class FolderUndo {
       }
     }
     if (nothing.length) this.#note(book, { undone: nothing.flatMap(({ group }) => group.undone) });
-    for (const { group, net: { path, to } } of folders) {
+    for (const { group, net } of folders) {
+      const { path, to } = net;
       const seen = await nowAt(files, path), { now } = seen;
       if (this.#isAway(book, seen) || book.unsettled().has(path)) { done.failed.push({ path, why: words.away }); continue; }
-      if (same(now, to)) { this.#note(book, { undone: group.undone }); continue; }
+      // Another folder of the same name, such as one's own that was away for a while, is none that was made here.
+      if (same(now, to) || !isSameFolder(net, seen)) { this.#note(book, { undone: group.undone }); continue; }
       if (!same(now, to === null ? "folder" : null)) { done.failed.push({ path, why: words.other }); continue; }
       const entry: Entry = { id: randomUUID(), at: Date.now(), call, who: null, turn: null, changes: [{ path, before: now as State, after: to }], undoes: group.undone };
       try {

@@ -9,13 +9,14 @@ import { webStatus } from "../state/web.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { useDraft } from "../ui/draft.ts";
-import { Switch, TextArea, TextField } from "../ui/field.tsx";
+import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
 import { FoldersPart } from "./offered-folders.tsx";
 import { Part } from "./part.tsx";
 import { WebPart } from "./web-settings.tsx";
 
 const words = strings.server;
+const devices = strings.devices.who;
 type Update = (change: Params<"server.updateSettings">) => Promise<unknown>;
 
 export function ServerSettingsScreen() {
@@ -57,6 +58,13 @@ export function ServerSettingsScreen() {
       <Part plain title={words.hosts}><Lines label={words.hosts} help={words.hostsHelp} saved={settings.hostList} most={500} onSave={(hostList) => update({ hostList })} /></Part>
       <FoldersPart />
       <Part title={strings.shares.server.title}><Switch label={strings.shares.server.label} help={strings.shares.server.help} checked={settings.sharing !== "off"} onChange={(on) => update({ sharing: on ? "people" : "off" })} /></Part>
+      {info.features.includes("devices") && (
+        <Part title={devices.title}>
+          <SelectField label={devices.label} help={devices.help} value={settings.computers} onChange={(computers) => void update({ computers: computers as ServerSettings["computers"] })}>
+            {Object.entries(devices.choices).map(([who, label]) => <option key={who} value={who}>{label}</option>)}
+          </SelectField>
+        </Part>
+      )}
       <Part title={words.limits}><Limits saved={settings.limits} update={update} /></Part>
       <CommandsPart info={info} on={settings.builtInEngine} onSwitch={(builtInEngine) => update({ builtInEngine })} />
       <Part title={strings.storage.disk}><p>{strings.storage.diskText}</p></Part>

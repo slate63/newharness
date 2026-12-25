@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { closeSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { describer } from "@newharness/core/snapshots";
 import { changedSince, FileError, type FileStat, foldedName, missing, openFiles, type WorkspaceFiles } from "@newharness/core/workspace/files";
 import { cutInWords, searchInWorker } from "@newharness/core/workspace/search";
-import type { HolderCall, HolderResult } from "@newharness/protocol/holder";
+import type { HeldFolder, HolderCall, HolderResult } from "@newharness/protocol/holder";
 import { largestMessage } from "@newharness/protocol/holder-channel";
+import { foldersHold, openReal, pathOf } from "@newharness/sandbox";
 import { Problem } from "./commands.ts";
 import { inFull, inner, judge, type OwnFolder, type Why } from "./folder-rules.ts";
 import { secretNames, seen } from "./names.ts";
@@ -39,7 +40,7 @@ function textOf(path: string, bytes: Buffer): string {
   return text;
 }
 
-async function does(call: HolderCall, { held, host }: OwnFolder, signal: AbortSignal): Promise<unknown> {
+async function does(call: HolderCall, held: HeldFolder, host: string, signal: AbortSignal): Promise<unknown> {
   const files = openFiles(host, { caller: "model" });
   const at = "path" in call && call.path !== undefined ? inner(call.path) : "";
   for (const path of [at, ..."to" in call ? [inner(call.to)] : []]) {
@@ -87,6 +88,20 @@ async function does(call: HolderCall, { held, host }: OwnFolder, signal: AbortSi
   }
 }
 
+/** Does something in the linked folder and in no other: a link that stands anywhere on the way to it by now leads to a folder that nobody linked. */
+async function inLinked<T>(host: string, work: (root: string) => Promise<T>): Promise<T> {
+  const gone = () => new Problem("not-found", "The folder is not there any more. Choose it again in Folders.");
+  if (foldersHold) {
+    const opened = openReal(host);
+    if (opened === undefined) throw gone();
+    try { return await work(pathOf(opened, host)); } finally { closeSync(opened); }
+  }
+  const check = () => { let real: string | undefined; try { real = realpathSync.native(host); } catch { /* It is gone. */ } if (real !== host) throw gone(); };
+  check();
+  const done = await work(host);
+  check();
+  return done;
+}
 /**
  * Carries out a call on the files of a linked folder and gives its result; for `readBytes` the bytes. Whether a person has to be asked first is
  * decided before; what is refused in any case is refused here too. Throws a Problem.
@@ -94,12 +109,8 @@ async function does(call: HolderCall, { held, host }: OwnFolder, signal: AbortSi
 export async function carryOut(call: HolderCall, folder: OwnFolder, { signal }: { signal: AbortSignal }): Promise<unknown> {
   const judged = judge(call, folder.held, "auto-run");
   if (judged.verdict === "refuse") throw new Problem("refused", judged.message);
-  let host: string | undefined;
-  try { host = realpathSync.native(folder.host); } catch { /* It is gone. */ }
-  // A link that stands somewhere on the way now leads to a folder that nobody linked.
-  if (host !== folder.host) throw new Problem("not-found", "The folder is not there any more. Choose it again in Folders.");
   let result: unknown;
-  try { result = await does(call, folder, signal); } catch (error) {
+  try { result = await inLinked(folder.host, (root) => does(call, folder.held, root, signal)); } catch (error) {
     if (!(error instanceof Problem || error instanceof FileError)) throw error;
     const paths = ["path" in call && call.path !== undefined ? inner(call.path) : "", "to" in call ? inner(call.to) : ""];
     const message = paths.reduce(inFull, error.message.replace(/^The server (has|may)/, "This computer's app $1"));

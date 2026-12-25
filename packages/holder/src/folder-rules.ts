@@ -126,7 +126,7 @@ export function mayLink(path: string, linked: readonly string[], system: NodeJS.
   }
   const closed = system === "win32" ? [...windowsFolders.map((name) => way.join(top, name)), ...(here ? ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"].flatMap((name) => process.env[name] ?? []) : [])] : systemFolders[system] ?? [];
   if (closed.some((each) => isIn(each) || isIn(whole(each)))) return no(words.closed);
-  if (system === "darwin" && ["/Volumes", way.dirname(folder)].some((each) => spelled(each) === "/volumes")) return no(words.closed);
+  if (system === "darwin" && [folder, way.dirname(folder)].some((each) => spelled(each) === "/volumes")) return no(words.closed);
   if ([...linked, ...own].map(whole).some((each) => isIn(each) || holds(each))) return no(words.closed);
   if (!here) return { ok: true, host: folder };
 

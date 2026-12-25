@@ -49,6 +49,19 @@ export function openInside(root: string, path: string, flags: number = pathOnly 
   }
 }
 
+/**
+ * Opens a folder by its real path: undefined when it is gone, or when a link stands anywhere on the way by now. With `pathOf` it is then the same
+ * folder for as long as it is open. Undefined too where `foldersHold` is false.
+ */
+export function openReal(path: string): number | undefined {
+  if (process.platform !== "darwin") return foldersHold ? openInside("/", path, constants.O_RDONLY | constants.O_DIRECTORY) : undefined;
+  const noLinkAnywhere = 0x20000000; // O_NOFOLLOW_ANY
+  try { return openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | noLinkAnywhere); } catch (error) {
+    if (["ENOENT", "ELOOP", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw error;
+  }
+}
+
 /** The clock of a disk goes in steps of up to 16 ms. A folder that changed less than this long ago could change again without another time. */
 const settledMs = 50;
 const mostTries = 20;

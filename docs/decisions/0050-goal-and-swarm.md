@@ -18,6 +18,7 @@ Open-weight models stop early and seldom split work by themselves. The app alrea
 - **Only the person sets or clears a goal, from a browser.** A request with an API key is refused, because a goal keeps work going by itself. Text from a file, a page or a tool cannot do it either.
 - **The goal is read from the conversation's events** and stored nowhere else. A restart changes nothing, and a fork has the goal and a count of its own.
 - **Answering again or editing keeps the goal as it stands now.** With "Regenerate", "Retry" and an edit of an earlier message, a goal that was set later stays, and one that was cleared or reached does not come back. The model is told with a notice after the message. The count begins anew. Switching to another branch shows that branch's goal.
+- **A condition has at most 20,000 characters.** At first it was 2,000, which was too short for a goal that lists what must hold. Every check repeats the condition, so a long one fills the context sooner.
 - **Not for every conversation.** Archived conversations and a helper that was handed its work by another conversation take no goal. Agent work that was begun with a helper of one's own does.
 - **In a new conversation the condition is the first message,** and the goal is set right after it. At first `/goal` was refused there, which only made people type the same thing twice. If a file cannot be sent along, the message waits in the box and the person is told that the goal is not set.
 

@@ -39,7 +39,7 @@ The sizes, numbers and times that people meet. "Administrator" in the last colum
 | Messages that wait while the model works | 20 | – |
 | Conversations of one person that work at the same time | 3 | Administrator, 1 to 100 |
 | Instructions for every conversation | 20,000 characters | – |
-| A goal | 2,000 characters | – |
+| A goal | 20,000 characters | – |
 | When earlier messages are compacted | At 80% of the model's window | You, 30% to 90% |
 | Comments on lines that wait to be sent | 50, each with 2,000 characters | – |
 

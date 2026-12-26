@@ -148,7 +148,7 @@ This is no backup. Keep a copy elsewhere of what you cannot lose.
 /goal every file in the folder "reports" has a summary at the top
 ```
 
-It works in chats and in agent work. In a new one your condition is sent as the first message. Your condition can have up to 2,000 characters and stands above the message box as **Goal:**.
+It works in chats and in agent work. In a new one your condition is sent as the first message. Your condition can have up to 20,000 characters and stands above the message box as **Goal:**.
 
 When the assistant wants to finish, the app asks it whether the goal is reached. If not, it goes on.
 

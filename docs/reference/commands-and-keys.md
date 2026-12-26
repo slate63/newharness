@@ -46,7 +46,7 @@ The list shows only what works where you are. If a skill or a prompt has the sam
 
 **More about [`/swarm`](../guide/agents.md#several-at-once-swarm).** Say what the helpers are to do, or you read "Say what the helpers are to do." In a chat, helpers only read and look things up. In agent work they can also change files. Helpers work one after another when the model connection takes one request at a time.
 
-**More about [`/goal`](../guide/agents.md#work-until-something-holds-goal).** A goal has at most 2,000 characters. When the assistant ends its work, it is asked whether the goal is reached. If it does not get there, the work pauses, and you read "Paused with the goal not reached. Say what to do differently, or choose "Go on"." In a new chat the condition is sent as the first message.
+**More about [`/goal`](../guide/agents.md#work-until-something-holds-goal).** A goal has at most 20,000 characters. When the assistant ends its work, it is asked whether the goal is reached. If it does not get there, the work pauses, and you read "Paused with the goal not reached. Say what to do differently, or choose "Go on"." In a new chat the condition is sent as the first message.
 
 ## The @ character
 

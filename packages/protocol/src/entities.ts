@@ -181,6 +181,9 @@ export const Attachment = z.object({
 });
 export type Attachment = z.infer<typeof Attachment>;
 
+/** So long may the condition of a goal be. Every check repeats it to the model, so it is far less than a message may have. */
+export const mostGoalLetters = 20_000;
+
 /** The passage of a side-panel item that a message is about, as it was when the message was sent. `from`: where it began in that version; null when it only describes a part of a page. */
 export const MessageAbout = z.object({ itemId: id, version: z.number().int(), title: z.string(), text: z.string().max(8000), from: z.number().int().nullable(), /** It may hold text the person did not write. */ outside: z.boolean() });
 export type MessageAbout = z.infer<typeof MessageAbout>;
@@ -221,7 +224,7 @@ export const ConversationEvent = z.discriminatedUnion("kind", [
     callId: z.string(), name: z.string(), ok: z.boolean(), text: z.string(), summary: z.string(), spill: z.string().optional(), detail: z.unknown().optional(),
   }) }),
   /** Text given to the model outside a user message: a permission change, an offered skill, a new file. */
-  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional(), /** The person's condition, only with the label `goal`. */ goal: z.string().max(2000).optional(), /** It holds text that the person did not write. */ outside: z.boolean().optional(), /** Names of what of the person's own went into it. */ private: z.array(z.string()).optional(), /** Only with the label `commands`: where commands run from here on, as `sandbox`, `built-in`, `none` or `runner:` and the id of the computer. */ place: z.string().optional() }) }),
+  z.object({ ...base, kind: z.literal("notice"), body: z.object({ text: z.string(), label: z.string(), /** Pictures that the model program did not accept, which are left out from here on. */ pictures: z.array(id).optional(), /** The person's condition, only with the label `goal`. */ goal: z.string().max(mostGoalLetters).optional(), /** It holds text that the person did not write. */ outside: z.boolean().optional(), /** Names of what of the person's own went into it. */ private: z.array(z.string()).optional(), /** Only with the label `commands`: where commands run from here on, as `sandbox`, `built-in`, `none` or `runner:` and the id of the computer. */ place: z.string().optional() }) }),
   /** Collapses older tool results to one line each. */
   z.object({ ...base, kind: z.literal("trim"), body: z.object({ collapsed: z.array(z.string()) }) }),
 ]);

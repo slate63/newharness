@@ -1,0 +1,53 @@
+.factory-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.factory-line + .factory-line { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.factory-line-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem 1rem; }
+.factory-line-head > div { min-width: 0; }
+.factory-line-head h2 { font-size: 1.125rem; overflow-wrap: anywhere; }
+.factory-line-head > .button { flex: none; }
+.factory-line .group-title { margin: 0.4rem 0 0.2rem; font-size: 0.9375rem; }
+.factory-line .row-main h4 { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.factory-line .row-main h4 a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-block: 0.1rem; }
+.factory-stand { color: var(--text); font-weight: 550; }
+.factory-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 0.15rem; font-size: var(--small); overflow-wrap: anywhere; }
+.factory-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.factory-report { width: 100%; max-height: 24rem; overflow: auto; }
+
+.factory .facts + .factory-trail { margin-top: 0.75rem; }
+.factory-trail { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.5rem; margin-bottom: 0; padding: 0; list-style: none; }
+.factory-step { display: grid; align-content: start; padding-top: 0.4rem; border-top: 3px solid var(--line); font-size: var(--small); }
+.factory-step-name { font-weight: 600; }
+.factory-step-stand { color: var(--muted); }
+.factory-step-done { border-top-color: var(--ok); }
+.factory-step-now { border-top-color: var(--accent); }
+.factory-step-ended { border-top: 3px dashed var(--danger); }
+.factory-step-next .factory-step-name { color: var(--muted); font-weight: 400; }
+.factory-next .card-title { display: flex; align-items: center; gap: 0.6rem; font-size: 1rem; }
+.factory-next .spinner { flex: none; }
+
+.factory-results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; width: 100%; margin: 0; padding: 0; list-style: none; }
+.factory-result { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.8rem; }
+.factory-result-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.factory-output { max-height: 24rem; margin-top: 0.3rem; font-size: 0.8125rem; }
+.factory-results summary, .factory-log summary { width: fit-content; font-size: var(--small); }
+.factory-changes { width: 100%; }
+.factory-log { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; width: 100%; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.factory-log-line { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; }
+.factory-log-line time { color: var(--muted); }
+.factory-log details { margin-top: 0.2rem; }
+
+.factory-brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; width: 100%; }
+.factory-brief h3, .factory-fields > h3 { font-size: 0.9375rem; }
+.factory-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; width: 100%; }
+.factory-form .notice .row-actions { margin-top: 0.5rem; }
+.factory-form .notice .factory-brief { margin-top: 0.5rem; }
+.factory-statements, .factory-check { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.factory-statements legend, .factory-check legend { padding: 0; font-weight: 600; }
+.factory-statement { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0.4rem; }
+.factory-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+/* A number of minutes needs no whole line. */
+.factory-minutes { max-width: 9rem; }
+.factory-check { padding-bottom: 0.6rem; }
+.factory-check-head { display: grid; grid-template-columns: minmax(0, 1fr) 7rem auto; align-items: end; gap: 0.6rem; }
+.dialog .notice .names { margin-top: 0.35rem; }
+.dialog .notice p + p { margin-top: 0.35rem; }
+.factory-delete { margin-inline-end: auto; }

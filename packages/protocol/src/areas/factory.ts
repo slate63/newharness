@@ -60,8 +60,11 @@ export type WorkOrder = z.infer<typeof WorkOrder>;
 
 export const factoryMethods = {
   "factory.lines": method(none, z.array(FactoryLine)),
-  /** Commands and patterns that fit the workspace, for the person to look at. Nothing is saved. */
-  "factory.propose": method(z.object({ workspaceId: id }), z.object({ settings: LineSettings.nullable(), problem: z.string() })),
+  /**
+   * Commands and patterns that fit the workspace, for the person to look at. Nothing is saved. `possible`: the workspace can have a line now, so without
+   * `settings` the person writes them. `keys`: files whose names say that they may hold a key, also those that git ignores. Copies get them too.
+   */
+  "factory.propose": method(z.object({ workspaceId: id }), z.object({ possible: z.boolean(), settings: LineSettings.nullable(), problem: z.string(), keys: z.array(z.string()) })),
   "factory.saveLine": method(z.object({ id: id.optional(), workspaceId: id, name: z.string().trim().min(1).max(120), settings: LineSettings }), FactoryLine),
   "factory.deleteLine": method(z.object({ id }), done),
   /** Runs the checks and tests once on the unchanged code. A line can be switched on only when they passed. */

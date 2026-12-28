@@ -1,8 +1,9 @@
-import type { LineSettings } from "@newharness/protocol";
+import { type LineSettings, mayHoldKey } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { filesProblem } from "../helpers/scope.ts";
 import { savedAuthor } from "../pulls/commit.ts";
 import type { Handlers, Services } from "../server/services.ts";
+import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type Judge, marksProblem } from "./judge.ts";
 import type { Factory } from "./line.ts";
@@ -20,6 +21,8 @@ function placeOf({ workspaceManager: manager }: Services, space: UserSpace, id: 
   if (!manager.trusted(space, id)) return { problem: "Trust this workspace first." };
   return base === null ? { problem: "The workspace is on no branch. Choose or make a branch first." } : { base };
 }
+/** So many files that git ignores are looked at, and so many names given. */
+const mostIgnored = 10_000, mostKeys = 50;
 /** Why these settings cannot work, or undefined. */
 function settingsProblem(settings: LineSettings): string | undefined {
   const { tests: { all, one }, testFiles, locked } = settings;
@@ -78,8 +81,10 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
   "factory.propose": {
     run: async ({ workspaceId }, { space }, s) => {
       const place = placeOf(s, space, workspaceId), may = judge.offered(space, workspaceId);
-      if ("problem" in place) return { settings: null, problem: place.problem };
-      return may.ok ? propose(await filesOf(s, space, workspaceId)) : { settings: null, problem: may.reason };
+      const problem = "problem" in place ? place.problem : may.ok ? undefined : may.reason;
+      if (problem !== undefined) return { possible: false, settings: null, problem, keys: [] };
+      const files = await filesOf(s, space, workspaceId), ignored = await snapshotsOf(s).of(space).of(workspaceId, s.workspaceManager.folder(space, workspaceId)).ignored(mostIgnored);
+      return { possible: true, ...await propose(files), keys: [...new Set([...files.list, ...ignored])].filter(mayHoldKey).toSorted().slice(0, mostKeys) };
     },
   },
   "factory.saveLine": {

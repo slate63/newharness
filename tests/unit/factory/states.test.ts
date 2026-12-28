@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { groupOrders, stepsOf } from "../../../apps/web/src/factory/groups.ts";
 import { hashBrief, readBrief } from "../../../packages/core/src/factory/brief.ts";
 import { hasEnded, isBuilding, mayFollow } from "../../../packages/core/src/factory/states.ts";
-import { Brief, factoryAccess, LineSettings, OrderState } from "../../../packages/protocol/src/areas/factory.ts";
+import { type Asks, Brief, factoryAccess, LineSettings, type OrderLog, OrderState, type WorkOrder } from "../../../packages/protocol/src/areas/factory.ts";
 
 const allowed: Record<OrderState, OrderState[]> = {
   brief: ["approve", "stopped", "turned-down"], approve: ["waiting", "turned-down"], waiting: ["reproduce", "stopped", "turned-down"],
@@ -20,6 +21,40 @@ describe("the states of a work order", () => {
   });
   it("end only where nothing can follow: a stopped order still waits for the person", () => {
     expect(states.filter(hasEnded)).toEqual(["merged", "turned-down"]);
+  });
+});
+
+describe("how the pages show work orders", () => {
+  const now = new Date("2026-12-28T12:00:00.000Z"), cannot: Asks = { kind: "cannot-now", text: "Busy." }, release: Asks = { kind: "release", path: "a.lock", text: "It needs a.lock." };
+  const order = (number: number, state: OrderState, extra: Partial<WorkOrder> = {}): WorkOrder => ({
+    id: `o${number}`, number, version: 1, lineId: "l", title: "It breaks", report: "It breaks.", state, asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, workspaceId: null,
+    conversationId: null, test: null, changed: null, commit: null, createdAt: "2026-12-01T12:00:00.000Z", changedAt: "2026-12-28T11:00:00.000Z", ...extra,
+  });
+  const numbers = (orders: WorkOrder[]) => Object.fromEntries(Object.entries(groupOrders(orders, now)).map(([name, group]) => [name, group.map(({ number }) => number)]));
+
+  it("in groups: what needs the person, what is worked on, what waits and what is done", () => {
+    expect(numbers(["approve", "ready", "stopped", "brief", "reproduce", "repair", "clean", "waiting", "turned-down", "merged"].map((state, index) => order(index + 1, state as OrderState)))).toEqual({
+      needsYou: [1, 2, 3], working: [4, 5, 6, 7], waiting: [8], done: [10, 9],
+    });
+  });
+  it("with each that asks something among those that need the person, except one that only waits for its turn", () => {
+    expect(numbers([order(3, "repair", { asks: release }), order(2, "brief", { asks: cannot }), order(1, "clean", { asks: cannot }), order(4, "waiting", { asks: cannot })])).toEqual({ needsYou: [1, 2, 3], working: [], waiting: [4], done: [] });
+  });
+  it("as done for seven days, however long ago they were reported", () => {
+    expect(numbers([order(1, "turned-down", { changedAt: "2026-12-21T11:59:59.000Z" }), order(2, "turned-down", { changedAt: "2026-12-21T12:00:01.000Z" })]).done).toEqual([2]);
+  });
+
+  const log = (...entries: [OrderState, string][]): OrderLog[] => entries.map(([state, at], seq) => ({ seq, at: `2026-12-28T10:${at}:00.000Z`, state, reason: "", conversationId: null, commit: null, results: [] }));
+  it("with the time of each step, also when a step came twice", () => {
+    const entries = log(["brief", "00"], ["approve", "02"], ["waiting", "05"], ["reproduce", "06"], ["reproduce", "10"], ["repair", "16"], ["clean", "20"], ["repair", "30"]);
+    expect(stepsOf(order(1, "repair"), entries, now).map(({ step, stands, ms }) => [step, stands, ms / 60_000])).toEqual([
+      ["brief", "done", 2], ["approve", "done", 3], ["waiting", "done", 1], ["reproduce", "done", 10], ["repair", "now", 94], ["clean", "next", 10], ["ready", "next", 0],
+    ]);
+  });
+  it("with the step at which an order ended", () => {
+    const steps = stepsOf(order(1, "turned-down"), log(["brief", "00"], ["approve", "02"], ["waiting", "05"], ["reproduce", "06"], ["stopped", "20"], ["turned-down", "30"]), now);
+    expect(steps.map(({ stands }) => stands)).toEqual(["done", "done", "done", "ended", "next", "next", "next"]);
+    expect(steps[3]?.ms).toBe(14 * 60_000);
   });
 });
 

@@ -40,10 +40,10 @@ export function WebChoice({ on, asks = false, onChange }: { on: boolean; asks?: 
   return (ready || on) && <Switch label={use} help={!ready ? off : !service ? opens : asks ? strings.starts.webPrivate : searches(service)} needsServer={false} checked={on} onChange={onChange} />;
 }
 
-export function ModelField({ value, onChange }: { value: ModelRef | null; onChange: (model: ModelRef | null) => void }) {
+export function ModelField({ label = strings.chat.model, value, onChange }: { label?: string; value: ModelRef | null; onChange: (model: ModelRef | null) => void }) {
   const choices = choosable(useStore(models, (state) => state.connections));
   return (
-    <SelectField label={strings.chat.model} value={encode(value)} onChange={(next) => onChange(decode(next))}>
+    <SelectField label={label} value={encode(value)} onChange={(next) => onChange(decode(next))}>
       <option value="">{words.mainModel}</option>
       {choices.map(({ connection, models: list }) => <optgroup key={connection.id} label={connection.name}>{list.map((model) => <option key={model.id} value={encode({ connectionId: connection.id, model: model.id })}>{nameAmong(model.id, connection.models)}</option>)}</optgroup>)}
     </SelectField>

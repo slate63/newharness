@@ -1,6 +1,7 @@
 import type { CheckResult, FileChange, LineSettings } from "@newharness/protocol";
 import { firstOf, readable } from "../online/characters.ts";
-import { hasPlainName, isTest, plainNames } from "./patterns.ts";
+import { refusalFor } from "../workspace/files.ts";
+import { hasPlainName, isLocked, isTest, plainNames } from "./patterns.ts";
 import type { TestReport } from "./report.ts";
 import type { TestCount } from "./store.ts";
 
@@ -112,4 +113,51 @@ export function reproduceGate({ settings, changed, alone, all, before }: {
   // Otherwise the test could pass later without any repair.
   if (shown.some((key) => !fails.has(key))) return failed("showing", sometimes, all.results.at(-1)?.output ?? "", shown);
   return { ok: true, test: found.test, shown };
+}
+
+/** Before anything runs: only what the repair may change has changed. `test`: the new one, as it was when it showed the bug. `hashOf`: of a file now, or null when it is not among those that were compared. */
+export function lockedGate({ settings, released, changed, test, hashOf }: {
+  settings: LineSettings; released: readonly string[]; changed: Changed; test: { path: string; hash: string }; hashOf: (path: string) => string | null;
+}): Gate {
+  const wrong = changed.files.map(({ path }) => path).filter((path) => path !== test.path && (isLocked(settings, released, path) || refusalFor(path, "copy") !== undefined));
+  // It has to be there, because a rule of git can leave it out of what is compared.
+  if (hashOf(test.path) !== test.hash) wrong.push(test.path);
+  const paths = [...new Set([...wrong, ...changed.links])];
+  return paths.length ? failed("locked", `Locked files were changed: ${named(paths)}.`, "", paths) : { ok: true };
+}
+
+/** What is no text has no lines to count. */
+export function sizeGate({ files: mostFiles, lines: mostLines }: Pick<LineSettings["limits"], "files" | "lines">, { files }: Changed): Gate {
+  const lines = files.reduce((sum, { added, removed }) => sum + added + removed, 0);
+  if (files.length <= mostFiles && lines <= mostLines) return { ok: true };
+  return failed("size", `The repair changes ${files.length} files and ${lines} lines. The most is ${mostFiles} files and ${mostLines} lines.`, "", files.map(({ path }) => path));
+}
+
+/** Everything ends well, the tests that showed the bug pass, and no other one passes less often than before. `shown`: their keys. */
+export function repairGate({ ran, before, shown }: { ran: Ran; before: readonly TestCount[]; shown: readonly string[] }): Gate {
+  const { results, report } = ran, tests = results.at(-1), checks = results.slice(0, -1).filter(({ ok }) => !ok);
+  if (checks[0]) return failed("checks", `${checks[0].name} failed. ${checks[0].reason}`.trim(), checks[0].output, checks.map(({ name }) => name));
+  if (!report) return unread(ran);
+  const passes = new Map(report.tests.map(({ key, passed }) => [key, passed])), fails = failing(report);
+  const still = new Set(shown.filter((key) => fails.has(key) || !passes.get(key))), others = new Set([...fails].filter((key) => !still.has(key)));
+  for (const { key, passed } of before) if ((passes.get(key) ?? 0) < passed) others.add(key);
+  const [own, wrong] = [[...still].map(titleOf), [...[...others].map(titleOf), ...report.outside.map(placeOf)]];
+  if (own.length || wrong.length) {
+    const reason = [own.length ? `The new test still fails: ${named(own)}.` : "", wrong.length ? `Not every test passes as before: ${named(wrong)}.` : ""].filter(Boolean).join(" ");
+    return failed("tests", reason, [failuresOf(report, new Set([...still, ...others])), ...report.outside.slice(0, mostShown)].filter(Boolean).join("\n\n") || (tests?.output ?? ""), [...still, ...others, ...report.outside.map(placeOf)]);
+  }
+  // Some failures of Node, such as in an `after`, stand nowhere else.
+  return tests?.ok ? { ok: true } : failed("exit", `Tests failed. ${tests?.reason ?? ""}`.trim(), tests?.output ?? "", []);
+}
+
+/** The new test, run once by itself in a clean copy without the repair. A change to what git ignores can have shown a bug that the code does not have. */
+export function cleanGate({ results, report }: Ran, shown: readonly string[]): Gate {
+  const fails = report && !report.outside.length ? failing(report) : new Set<string>();
+  return shown.length && shown.every((key) => fails.has(key)) ? { ok: true } : failed("clean test", "The new test does not fail in a clean copy, so it does not show a bug of the code.", results.at(-1)?.output ?? "", shown);
+}
+
+/** The locked file that the model says it needs, by the last line of its answer. Nobody has checked the path. */
+export function neededFile(text: string): string | undefined {
+  const line = readable(text).trimEnd().split("\n").at(-1)?.replace(/[*`]/g, "").replace(/^[\s>-]+/, "") ?? "";
+  return /^NEEDS LOCKED FILE:\s*(\S.*?)[\s.]*$/.exec(line)?.[1];
 }

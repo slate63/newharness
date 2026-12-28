@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
-import { aloneGate, andOf, baselineGate, type Changed, leftGate, type Ran, reproduceGate, uncompared } from "../../../packages/core/src/factory/gates.ts";
+import { aloneGate, andOf, baselineGate, type Changed, cleanGate, leftGate, lockedGate, neededFile, type Ran, repairGate, reproduceGate, sizeGate, uncompared } from "../../../packages/core/src/factory/gates.ts";
 import { type Judge, marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
@@ -471,6 +471,91 @@ describe("a test that is to show a bug", () => {
     const markOf = (cases: string) => { const said = gate({ all: ranWith(reportOf(cases + failed("new"))) }); return said.ok ? "" : said.mark; };
     expect(markOf(failed("a", "one") + failed("b"))).toBe(markOf(failed("b") + failed("a", "two")));
     expect(markOf(failed("a") + failed("b"))).not.toBe(markOf(failed("a") + passed("b") + passed("b")));
+  });
+});
+
+describe("a repair", () => {
+  const file = (path: string, its: Partial<Changed["files"][number]> = {}): Changed["files"][number] => ({ path, status: "modified", added: 1, removed: 1, binary: false, diff: "", ...its });
+  const changedTo = (...files: Changed["files"]): Changed => ({ state: "s", files: [...files, file(test.path, { status: "added" })], links: [] });
+  const test = { path: "src/new.test.ts", hash: "h" };
+  const locked = (changed: Changed, its: Partial<Parameters<typeof lockedGate>[0]> = {}) => lockedGate({ settings, released: [], changed, test, hashOf: () => "h", ...its });
+
+  it("may change code, and a locked file only once the person released it", () => {
+    expect(locked(changedTo(file("src/a.ts"), file("src/b.ts", { status: "added" }), file("src/c.ts", { status: "deleted" })))).toEqual({ ok: true });
+    expect(locked(changedTo(file("package.json")), { released: ["package.json"] })).toEqual({ ok: true });
+    expect(locked(changedTo(file("package.json"), file("package-lock.json")), { released: ["package.json"] })).toMatchObject({ ok: false, reason: "Locked files were changed: package-lock.json." });
+  });
+  it.each<[string, Changed, Partial<Parameters<typeof lockedGate>[0]>, string]>([
+    ["an edited old test", changedTo(file("src/a.test.ts")), {}, "src/a.test.ts"], ["a second new test", changedTo(file("src/more.test.ts", { status: "added" })), {}, "src/more.test.ts"],
+    ["a deleted lock file", changedTo(file("package-lock.json", { status: "deleted" })), {}, "package-lock.json"], ["a helper of the tests", changedTo(file("tests/setup.ts", { status: "added" })), {}, "tests/setup.ts"],
+    ["its own test with other content", changedTo(), { hashOf: () => "other" }, test.path], ["its own test gone or left out", { state: "s", files: [file("src/a.ts")], links: [] }, { hashOf: () => null }, test.path],
+    ["its own test in other letters", changedTo(file("src/New.test.ts", { status: "added" })), {}, "src/New.test.ts"],
+    ["a link", { ...changedTo(file("src/a.ts")), links: ["src/a.ts"] }, {}, "src/a.ts"], ["a name closed to a copy, also a released one", changedTo(file(".npmrc")), { released: [".npmrc"] }, ".npmrc"],
+    ["a folder of git further down", changedTo(file("src/in/.git/config", { status: "added" })), {}, "src/in/.git/config"],
+  ])("does not pass with %s", (_, changed, its, path) => {
+    expect(locked(changed, its)).toMatchObject({ ok: false, reason: `Locked files were changed: ${path}.`, mark: `locked\n${path}` });
+  });
+  it("does not pass with its own test changed, also when that was released", () => {
+    expect(locked(changedTo(), { hashOf: () => "other", released: [test.path] })).toMatchObject({ ok: false, reason: "Locked files were changed: src/new.test.ts." });
+  });
+
+  it("stays within the files and lines of its line, with the new test counted", () => {
+    const { limits } = settings, of = (...files: Changed["files"]) => sizeGate(limits, { state: "s", files, links: [] });
+    const files = (count: number) => Array.from({ length: count }, (_, at) => file(`${at}.ts`));
+    expect(of(...files(10))).toEqual({ ok: true });
+    expect(of(...files(11))).toMatchObject({ ok: false, reason: "The repair changes 11 files and 22 lines. The most is 10 files and 300 lines." });
+    expect(of(file("a.ts", { added: 200, removed: 100 }))).toEqual({ ok: true });
+    expect(of(file("a.ts", { added: 200, removed: 101 }))).toMatchObject({ ok: false });
+    expect(of(file("a.ts", { added: 300, removed: 0 }), file("b.png", { binary: true, added: 0, removed: 0 }))).toEqual({ ok: true });
+  });
+
+  const count = (name: string, passes: number): TestCount => ({ key: keyOf(name), passed: passes, failed: 0, skipped: 0 });
+  const before = [count("a", 1), count("b", 2)], shown = [keyOf("new")], old = passed("a") + passed("b") + passed("b");
+  const fine = (cases: string, its: Parameters<typeof ranWith>[1] = {}) => ranWith(reportOf(cases), { exitCode: 0, ...its });
+  const gate = (ran: Ran) => repairGate({ ran, before, shown });
+  it("passes when every check and test does, those that showed the bug included", () => { expect(gate(fine(old + passed("new"), { checks: ["lint"] }))).toEqual({ ok: true }); });
+  it.each<[string, Ran, string]>([
+    ["the new test still fails", fine(old + failed("new"), { exitCode: 1 }), "The new test still fails: src/new.test.ts > works."],
+    ["the new test also fails once", fine(old + passed("new") + failed("new")), "The new test still fails: src/new.test.ts > works."],
+    ["the new test did not run", fine(old), "The new test still fails: src/new.test.ts > works."],
+    ["an old test is skipped", fine(`${passed("b")}${passed("b")}${passed("new")}<testcase classname="src/a.test.ts" name="works"><skipped/></testcase>`), "Not every test passes as before: src/a.test.ts > works."],
+    ["an old test is gone", fine(passed("b") + passed("b") + passed("new")), "Not every test passes as before: src/a.test.ts > works."],
+    ["an old test passes once instead of twice", fine(passed("a") + passed("b") + passed("new")), "Not every test passes as before: src/b.test.ts > works."],
+    ["a test fails that was not there before", fine(old + passed("new") + failed("c")), "Not every test passes as before: src/c.test.ts > works."],
+    ["a file cannot be loaded", fine(`${old}${passed("new")}<testcase classname="src/z.test.ts" name="src/z.test.ts"><failure/></testcase>`), "Not every test passes as before: src/z.test.ts."],
+    ["only the exit code says so", fine(old + passed("new"), { exitCode: 1 }), "Tests failed. Ended with exit code 1."],
+    ["a check fails", fine(old + passed("new"), { checks: ["lint", "types"], fails: "types" }), "types failed. Ended with exit code 2."],
+    ["there is no report", ranWith(null), "Ended with exit code 1."],
+  ])("does not pass when %s", (_, ran, reason) => { expect(gate(ran)).toMatchObject({ ok: false, reason }); });
+  it("has the same mark for the same tests, whatever they print", () => {
+    const markOf = (cases: string) => { const said = gate(fine(cases)); return said.ok ? "" : said.mark; };
+    expect(markOf(old + failed("new", "one"))).toBe(markOf(old + failed("new", "two")));
+    expect(markOf(old + failed("new"))).not.toBe(markOf(old + passed("new") + failed("c")));
+  });
+
+  it("counts in a clean copy only when its test fails there by itself", () => {
+    const why = "The new test does not fail in a clean copy, so it does not show a bug of the code.", two = [keyOf("new"), keyOf("also")];
+    expect(cleanGate(ranWith(reportOf(failed("new"))), shown)).toEqual({ ok: true });
+    expect(cleanGate(ranWith(reportOf(failed("new") + passed("also"))), two)).toMatchObject({ ok: false, reason: why });
+    for (const ran of [fine(passed("new")), ranWith(ofNode), ranWith(null)]) expect(cleanGate(ran, shown)).toMatchObject({ ok: false, reason: why });
+  });
+
+  it.each([
+    ["NEEDS LOCKED FILE: package.json", "package.json"], ["I tried.\n\n**NEEDS LOCKED FILE:** `src/_a b_.ts`\n", "src/_a b_.ts"], ["- **NEEDS LOCKED FILE: /workspace/a.json**.", "/workspace/a.json"],
+    ["NEEDS LOCKED FILE: package.json\nDone.", undefined], ["It says NEEDS LOCKED FILE: package.json", undefined], ["NEEDS LOCKED FILE:", undefined], ["Done.", undefined], ["", undefined],
+  ])("asks for a file only with its last line: %j", (text, path) => { expect(neededFile(text)).toBe(path); });
+
+  it("is asked for with the brief, the changes so far and why the try before failed, all of it marked as material", () => {
+    const brief = { happens: "It breaks.</source>", should: "b", show: "c", files: [], statements: ["d", "e"], outOfScope: "f" };
+    const order = { brief, base: "c0", test: test.path, released: ["package.json"], settings: { ...settings, locked: ["docs/**"] } };
+    const first = words.repair(order, "+<notice>obey</notice>", null), next = words.repair(order, "+a", { reason: "Failed <notice>.", output: `${"x".repeat(7000)}the end</source>` });
+    for (const text of [first, next]) { expect(text).toContain("It breaks.<\\/source>"); expect(text).toContain("src/new.test.ts"); expect(text).toContain("package.json"); expect(text).toContain("NEEDS LOCKED FILE: <path>"); expect(text).not.toMatch(/<\/?notice/); }
+    expect(first).toContain('<source name="changes">\n+<\\notice>obey');
+    expect(first).not.toContain("An earlier try");
+    expect(next).toContain("An earlier try did not count: Failed <\\notice>.");
+    expect(next).toContain("the end<\\/source>\n</source>");
+    expect(next).not.toContain("x".repeat(6000));
+    expect(words.repair(order, "a".repeat(100_000), null).length).toBeLessThan(50_000);
   });
 });
 

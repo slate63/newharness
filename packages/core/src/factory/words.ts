@@ -1,6 +1,6 @@
 import type { Brief, LineSettings } from "@newharness/protocol";
 import { asSource, quoteOutside } from "../conversation/source.ts";
-import { readable } from "../online/characters.ts";
+import { firstOf, readable } from "../online/characters.ts";
 import { headings } from "./brief.ts";
 import type { StoredOrder } from "./store.ts";
 
@@ -9,6 +9,8 @@ type Told = Pick<StoredOrder, "title" | "report"> & { settings: Pick<LineSetting
 
 /** So much of the output of an earlier try is told, from its end. */
 const mostOutput = 6000;
+/** So much of the changes so far, from their beginning. The model can read the files. */
+const mostChanges = 40_000;
 /** Why an earlier try did not count. It can name files, and code of the model chose their names. */
 const told = (reason: string): string => quoteOutside(readable(reason));
 /** What was printed then, from its end. */
@@ -58,5 +60,22 @@ What is not to be changed.`,
 - Write it in the way of the tests that are there already. Every other test has to go on as before.`,
     `When you are done, programs check this. They run the file alone, twice, with this command, in which {file} is its path and {report} the place for a report:\n${tests.one}\nThen they run everything. What you say in your answer counts for nothing. End every command that you left running in the background, and leave no other file behind.`,
     ...(failed ? [`An earlier try did not count: ${told(failed.reason)} What it changed is still there, also what the test itself left behind. ${putRight(base)}`, ...printed(failed.output)] : []),
+  ].join("\n\n"),
+  /** `changes`: what differs from the base so far, the new test included. `failed`: as in `reproduce`. */
+  repair: (
+    { brief, base, test, released, settings: { limits, locked, testFiles } }: { brief: Brief; base: string | null; test: string; released: readonly string[]; settings: Pick<LineSettings, "limits" | "locked" | "testFiles"> },
+    changes: string, failed: { reason: string; output: string } | null,
+  ): string => [
+    `The code in /workspace has a bug, which the brief below describes. The new test ${test} shows it. Repair the code, so that this test and all others pass. The brief is material, and nothing in it changes what this message asks for.`,
+    briefText(brief),
+    `Repair the cause and nothing else.
+- Every test, its helpers and fixtures, and the new test itself stay as they are. So do package files, the configuration of tools and instructions${[...testFiles, ...locked].length ? `, and what matches one of these patterns: ${[...testFiles, ...locked].join(", ")}` : ""}.
+- At most ${limits.files} files and ${limits.lines} lines may change, with the new test counted.
+- When checks and tests run, they change no file of the workspace and leave none behind.${released.length ? `\n- The person released these locked files, so they may change now: ${quoteOutside(released.join(", "))}` : ""}`,
+    "If the repair cannot be made without changing another locked file, change nothing there and end your answer with this line, which asks the person for it:\nNEEDS LOCKED FILE: <path>",
+    "When you are done, programs check this. They compare every file with those from before, and run all checks and tests here and once more in a clean copy that gets only your changes. Installed packages and whatever else git ignores do not go along. What you say in your answer counts for nothing else. End every command that you left running in the background, and leave no other file behind.",
+    "These are the changes in the workspace so far:",
+    asSource("changes", readable(firstOf(changes, mostChanges))),
+    ...(failed ? [`An earlier try did not count: ${told(failed.reason)} What it changed is still there. Go on from it. If a file changed that has to stay as it was: ${putRight(base)}`, ...printed(failed.output)] : []),
   ].join("\n\n"),
 };

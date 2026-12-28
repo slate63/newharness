@@ -59,6 +59,10 @@ export async function matching(list: Iterable<string>, isWanted: (text: string) 
   return found;
 }
 
+/** Node reads other marks in the name of a test file, such as brackets, as a pattern, and a path that begins with a dash would be an option of the command. */
+export const hasPlainName = (path: string): boolean => /^[\w.-]+$/.test(path.slice(path.lastIndexOf("/") + 1)) && !path.startsWith("-");
+export const plainNames = 'Name the new test file only with letters, digits, "-", "_" and ".", and do not begin its path with "-".';
+
 export const isTest = ({ testFiles }: LineSettings, path: string): boolean => matches(testFiles, path);
 /** Whether an order must leave this file as it is. `released`: the paths that the person let it change. */
 export function isLocked(settings: LineSettings, released: readonly string[], path: string): boolean {

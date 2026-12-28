@@ -1,0 +1,93 @@
+import type { CheckResult, FileChange, LineSettings } from "@newharness/protocol";
+import { firstOf, readable } from "../online/characters.ts";
+import { hasPlainName, isTest, plainNames } from "./patterns.ts";
+import type { TestReport } from "./report.ts";
+import type { TestCount } from "./store.ts";
+
+/** What differs from the base in a copy. `state`: the saved state of its files that was compared. `links`: those of the files that are links now. */
+export type Changed = { state: string; files: FileChange[]; links: string[] };
+/** Whether a step passed, by what programs say. `output` is for whoever tries again. `mark`: the same one twice is the same failure. */
+export type Gate = { ok: true } | { ok: false; reason: string; output: string; mark: string };
+/** What was run in one go: the checks, if any, and last the tests, whose report this is. */
+export type Ran = { results: CheckResult[]; report: TestReport | null };
+
+/** So many tests or files are named in a sentence. */
+const mostNamed = 5;
+/** So many failures are shown in full. */
+const mostShown = 5;
+export function named(names: readonly string[]): string {
+  const more = names.length - mostNamed;
+  return names.slice(0, mostNamed).map((name) => firstOf(readable(name).replace(/\s+/g, " "), 200)).join(", ") + (more > 0 ? `, and ${more} more` : "");
+}
+/** A test as a person reads it. Some runners name no file. */
+function titleOf(key: string): string { const [file, className, name] = key.split("\n"); return [file || className, name].filter(Boolean).join(" > "); }
+/** What went wrong outside a test begins with a line that says where. */
+const placeOf = (text: string): string => text.split("\n")[0] ?? "";
+const failed = (gate: string, reason: string, output: string, what: readonly string[]): Gate & { ok: false } => ({ ok: false, reason, output, mark: [gate, ...what.toSorted()].join("\n") });
+
+/** On unchanged code every test has to pass, whatever the exit code says. */
+export function judged({ result, report }: { result: CheckResult; report: TestReport | null }): CheckResult {
+  if (!report) return result;
+  const wrong = [...report.failures.map(({ key }) => titleOf(key)), ...report.outside.map(placeOf)];
+  const why = wrong.length ? `Failed: ${named(wrong)}.` : report.tests.length ? "" : "No test ran.";
+  return why ? { ...result, ok: false, reason: [result.reason, why].filter(Boolean).join(" ") } : result;
+}
+
+/** Before any work everything has to pass. The exit code of the tests counts too, because some failures of Node, such as in an `after`, stand nowhere else. */
+export function baselineGate({ results, report }: Ran): Gate {
+  const wrong = results.map((result, index) => (index === results.length - 1 ? judged({ result, report }) : result)).filter(({ ok }) => !ok);
+  const [first] = wrong;
+  return first ? failed("baseline", `${first.name} failed before any work. ${first.reason}`.trim(), first.output, wrong.map(({ name }) => name)) : { ok: true };
+}
+
+/** The one file that a bug may be shown with, if nothing else changed. */
+export function newTestIn(settings: LineSettings, { files, links }: Changed): { ok: true; test: string } | (Gate & { ok: false }) {
+  const [file, ...others] = files, paths = files.map(({ path }) => path);
+  if (!file || others.length || file.status !== "added" || !isTest(settings, file.path) || links.includes(file.path)) {
+    return failed("new test", `Only one new test file may be added. Changed: ${named(paths) || "nothing"}.`, "", paths);
+  }
+  return hasPlainName(file.path) ? { ok: true, test: file.path } : failed("new test", plainNames, "", paths);
+}
+
+const failing = ({ tests }: TestReport): Set<string> => new Set(tests.filter((test) => test.failed > 0).map(({ key }) => key));
+/** Why these tests failed. */
+export const failuresOf = ({ failures }: TestReport, keys: ReadonlySet<string>): string =>
+  failures.filter(({ key }) => keys.has(key)).slice(0, mostShown).map(({ key, text }) => `${titleOf(key)}\n${text}`).join("\n\n");
+
+/**
+ * Whether one new test shows the bug: it fails each time, and everything else is as it was. `before`: how the tests went without it.
+ *
+ * All three runs of tests are expected to end with an error, so their exit codes say nothing here. What some runners tell in no other way stays unseen in
+ * this step: in Node an `after` that fails, or a group that fails by itself. The gate of the repair sees it, because there everything has to end well.
+ */
+export function reproduceGate({ settings, changed, alone, all, before }: {
+  settings: LineSettings; released: readonly string[]; changed: Changed; alone: [Ran, Ran]; all: Ran; before: readonly TestCount[];
+}): Gate & { test?: string; shown?: string[] } {
+  const found = newTestIn(settings, changed);
+  if (!found.ok) return found;
+  /** Without a report nobody knows how it went. */
+  const unread = ({ results }: Ran) => { const last = results.at(-1); return failed("report", last?.reason ?? "", last?.output ?? "", []); };
+
+  const reports: TestReport[] = [];
+  for (const ran of alone) {
+    if (!ran.report) return unread(ran);
+    if (ran.report.outside.length) return failed("loading", "The test file could not be loaded.", ran.report.outside.slice(0, mostShown).join("\n\n"), ran.report.outside.map(placeOf));
+    reports.push(ran.report);
+  }
+  const [first = new Set<string>(), second = new Set<string>()] = reports.map(failing), shown = [...first].filter((key) => second.has(key)), output = alone[1].results.at(-1)?.output ?? "";
+  if (!first.size && !second.size) return failed("showing", "The new test did not fail.", output, []);
+  const sometimes = "The new test failed only sometimes.";
+  if (!shown.length) return failed("showing", sometimes, output, [...first, ...second]);
+
+  const checks = all.results.slice(0, -1).filter(({ ok }) => !ok);
+  if (checks[0]) return failed("checks", `${checks[0].name} failed.`, checks[0].output, checks.map(({ name }) => name));
+  if (!all.report) return unread(all);
+  const passes = new Map(all.report.tests.map(({ key, passed }) => [key, passed])), fails = failing(all.report);
+  const expected = new Set(shown), others = new Set([...fails].filter((key) => !expected.has(key)));
+  for (const { key, passed } of before) if ((passes.get(key) ?? 0) < passed) others.add(key);
+  const wrong = [...[...others].map(titleOf), ...all.report.outside.map(placeOf)];
+  if (wrong.length) return failed("others", `${wrong.length} other tests fail now.`, [named(wrong), failuresOf(all.report, others), ...all.report.outside.slice(0, mostShown)].filter(Boolean).join("\n\n"), wrong);
+  // Otherwise the test could pass later without any repair.
+  if (shown.some((key) => !fails.has(key))) return failed("showing", sometimes, all.results.at(-1)?.output ?? "", shown);
+  return { ok: true, test: found.test, shown };
+}

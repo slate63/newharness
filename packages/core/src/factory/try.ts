@@ -1,28 +1,14 @@
 import type { CheckResult } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import { firstOf, readable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
 import { inUse } from "../server/session-place.ts";
 import { now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
+import { judged, named } from "./gates.ts";
 import type { Judge } from "./judge.ts";
 import { isTest, matching } from "./patterns.ts";
 import { filesOf, packagesHash } from "./propose.ts";
-import type { TestReport } from "./report.ts";
 import type { FactoryStore, StoredLine } from "./store.ts";
-
-/** So many tests or files are named in a sentence. */
-const mostNamed = 5;
-const named = (names: readonly string[]): string => names.slice(0, mostNamed).map((name) => firstOf(readable(name).replace(/\s+/g, " "), 200)).join(", ");
-
-/** On the unchanged code every test has to pass, whatever the exit code says. */
-function judged({ result, report }: { result: CheckResult; report: TestReport | null }): CheckResult {
-  if (!report) return result;
-  const failed = report.failures.map(({ key }) => { const [file, className, name] = key.split("\n"); return [file || className, name].filter(Boolean).join(" > "); });
-  const wrong = [...failed, ...report.outside.map((text) => text.split("\n")[0] ?? "")];
-  const why = wrong.length ? `Failed: ${named(wrong)}${wrong.length > mostNamed ? `, and ${wrong.length - mostNamed} more` : ""}.` : report.tests.length ? "" : "No test ran.";
-  return why ? { ...result, ok: false, reason: [result.reason, why].filter(Boolean).join(" ") } : result;
-}
 
 /** Runs everything a line has once on the unchanged code, with nobody else at work in the workspace, and keeps how it went. */
 export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, space: UserSpace, id: string, signal: AbortSignal): Promise<StoredLine> {

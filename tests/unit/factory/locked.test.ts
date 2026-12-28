@@ -62,6 +62,9 @@ describe("a call that changes a file of a work order", () => {
     ["a test somewhere else", "write", { path: "/tmp/new.test.ts" }], ["a path above the workspace", "write", { path: "../new.test.ts" }], ["a path that nobody can judge", "write", { path: "src\\new.test.ts" }],
   ])("may not change %s meanwhile", (_, name, args) => { expect(said("reproduce", name, args)).toBe(onlyTest); });
 
+  it("may not give the new test a name that a command could read as something else", () => {
+    for (const path of ["src/[id].test.ts", "-r.test.ts"]) expect(said("reproduce", "write", { path, content: "x" })).toBe('Name the new test file only with letters, digits, "-", "_" and ".", and do not begin its path with "-".');
+  });
   it("may change the code while it is repaired, and what the person released", () => {
     expect(said("repair", "edit", { path: "src/a.ts" })).toBeUndefined();
     expect(said("repair", "write", { path: "src/a.ts", move_to: "src/b.ts" })).toBeUndefined();

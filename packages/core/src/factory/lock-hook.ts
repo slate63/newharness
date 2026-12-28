@@ -3,7 +3,7 @@ import type { EngineHooks } from "../conversation/engine.ts";
 import type { Services } from "../server/services.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import { inside } from "../workfiles/workfiles.ts";
-import { isLocked, isTest } from "./patterns.ts";
+import { hasPlainName, isLocked, isTest, plainNames } from "./patterns.ts";
 import type { FactoryStore, StoredOrder } from "./store.ts";
 
 type Call = { name: string; args: unknown };
@@ -21,7 +21,7 @@ export function refusalAt({ state, settings, released, test }: StoredOrder, call
   const paths = changedBy(call);
   if (!paths) return undefined;
   if (state === "reproduce") {
-    if (settings && paths.every((path) => isTest(settings, path) && !isAtBase(path))) return undefined;
+    if (settings && paths.every((path) => isTest(settings, path) && !isAtBase(path))) return paths.every(hasPlainName) ? undefined : plainNames;
     return `In this step you may only write one new test file${settings ? `, such as ${settings.testFiles[0]}` : ""}. Nothing else may change.`;
   }
   if (state !== "repair") return undefined;

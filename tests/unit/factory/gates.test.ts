@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
+import { baselineGate, type Changed, type Ran, reproduceGate } from "../../../packages/core/src/factory/gates.ts";
 import { type Judge, marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
-import type { StoredLine } from "../../../packages/core/src/factory/store.ts";
+import type { StoredLine, TestCount } from "../../../packages/core/src/factory/store.ts";
 import type { Caller, Services } from "../../../packages/core/src/server/services.ts";
 import type { CheckResult, LineSettings } from "../../../packages/protocol/src/index.ts";
 
@@ -347,7 +348,7 @@ function lineThatIsOn(check: Judge["check"], more = false) {
     refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => undefined, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
     alone: (_id: string, _doing: string, _inUse: () => unknown, work: () => Promise<unknown>) => work(),
   };
-  const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {} }, jobs: { owners: new Map() }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
+  const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {}, user: () => undefined }, jobs: { owners: new Map() }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
   const judge: Judge = { offered: () => ({ ok: true }), check, test: async () => ({ result: passes, report: { tests: [{ key: "a\nb\nc", passed: 1, failed: 0, skipped: 0 }], outside: [], failures: [] } }) };
   const { handlers, close } = factoryOf({ judge }).create(services);
   return {
@@ -356,6 +357,89 @@ function lineThatIsOn(check: Judge["check"], more = false) {
     save: async (change: Partial<LineSettings>) => handlers?.["factory.saveLine"]?.run({ id: "l", workspaceId: "w", name: "Sums", settings: { ...settings, ...change } }, caller, services),
   };
 }
+/** One run of the tests with this report, after checks with these names. The first that is named in `fails` did not pass. */
+function ranWith(xml: string | null, { checks = [], fails = "", exitCode = 1 }: { checks?: string[]; fails?: string; exitCode?: number } = {}): Ran {
+  const ended = (name: string, code: number): CheckResult => ({ ...passes, name, ok: code === 0, exitCode: code, reason: code ? `Ended with exit code ${code}.` : "", output: `output of ${name}` });
+  return { results: [...checks.map((name) => ended(name, name === fails ? 2 : 0)), ended("Tests", exitCode)], report: xml === null ? null : countTests(xml) };
+}
+const passed = (name: string) => `<testcase classname="src/${name}.test.ts" name="works"/>`, failed = (name: string, text = "1 is not 2") => `<testcase classname="src/${name}.test.ts" name="works"><failure>${text}</failure></testcase>`;
+const keyOf = (name: string) => `src/${name}.test.ts\nsrc/${name}.test.ts\nworks`;
+
+describe("before any work", () => {
+  it("everything passes, or the first that does not is named", () => {
+    const good = reportOf(passed("a"));
+    expect(baselineGate(ranWith(good, { checks: ["lint"], exitCode: 0 }))).toEqual({ ok: true });
+    expect(baselineGate(ranWith(good, { checks: ["lint", "types"], fails: "types", exitCode: 0 }))).toMatchObject({ ok: false, reason: "types failed before any work. Ended with exit code 2.", output: "output of types" });
+    expect(baselineGate(ranWith(reportOf(passed("a") + failed("b")), { checks: ["lint"] }))).toMatchObject({ ok: false, reason: "Tests failed before any work. Ended with exit code 1. Failed: src/b.test.ts > works." });
+  });
+  it("counts what only the exit code of the tests says, and what only their report says", () => {
+    expect(baselineGate(ranWith(reportOf(passed("a"))))).toMatchObject({ ok: false, reason: "Tests failed before any work. Ended with exit code 1." });
+    expect(baselineGate(ranWith(ofNode, { exitCode: 0 }))).toMatchObject({ ok: false, reason: 'Tests failed before any work. Failed: sums.test.mjs > subtracts <a> & "b", broken.test.mjs.' });
+    expect(baselineGate(ranWith(reportOf(""), { exitCode: 0 }))).toMatchObject({ ok: false, reason: "Tests failed before any work. No test ran." });
+  });
+});
+
+describe("a test that is to show a bug", () => {
+  const added = (path: string): Changed["files"][number] => ({ path, status: "added", added: 3, removed: 0, binary: false, diff: "" });
+  const changedTo = (files: Changed["files"], links: string[] = []): Changed => ({ state: "s", files, links });
+  const alone = ranWith(reportOf(failed("new"))), before: TestCount[] = [{ key: keyOf("a"), passed: 1, failed: 0, skipped: 0 }, { key: keyOf("b"), passed: 2, failed: 0, skipped: 0 }];
+  const others = passed("a") + passed("b") + passed("b"), all = ranWith(reportOf(others + failed("new")), { checks: ["lint"] });
+  const gate = (its: Partial<Parameters<typeof reproduceGate>[0]> = {}) => reproduceGate({ settings, released: [], changed: changedTo([added("src/new.test.ts")]), alone: [alone, alone], all, before, ...its });
+  /** The reports of a runner for a file that it cannot load. */
+  const ofFile = (xml: string, path: string) => ({ settings: { ...settings, testFiles: ["**/*.test.*"] }, changed: changedTo([added(path)]), alone: [ranWith(xml), ranWith(xml)] as [Ran, Ran] });
+
+  it("passes when it fails each time and everything else is as before", () => {
+    expect(gate()).toEqual({ ok: true, test: "src/new.test.ts", shown: [keyOf("new")] });
+  });
+  it("shows the bug with the tests that failed both times, and only with those", () => {
+    const two = (second: string) => ranWith(reportOf(failed("new") + second));
+    expect(gate({ alone: [two(failed("other")), two(passed("other"))] })).toMatchObject({ ok: true, shown: [keyOf("new")] });
+  });
+  it.each<[string, Changed, string]>([
+    ["nothing", changedTo([]), "nothing"], ["a second file", changedTo([added("src/new.test.ts"), added("src/help.ts")]), "src/new.test.ts, src/help.ts"], ["code", changedTo([added("src/new.ts")]), "src/new.ts"],
+    ["an old test", changedTo([{ ...added("src/a.test.ts"), status: "modified" }]), "src/a.test.ts"], ["a test that is gone", changedTo([{ ...added("src/a.test.ts"), status: "deleted" }]), "src/a.test.ts"],
+    ["a link", changedTo([added("src/new.test.ts")], ["src/new.test.ts"]), "src/new.test.ts"], ["many files", changedTo([1, 2, 3, 4, 5, 6, 7].map((n) => added(`${n}.ts`))), "1.ts, 2.ts, 3.ts, 4.ts, 5.ts, and 2 more"],
+  ])("is one new file, so it does not pass with %s", (_, changed, paths) => {
+    expect(gate({ changed })).toMatchObject({ ok: false, reason: `Only one new test file may be added. Changed: ${paths}.` });
+  });
+  it.each(["src/[id].test.ts", "src/a b.test.ts", "src/*.test.ts", "-r.test.ts", "-r/a.test.ts"])("does not pass as %s, which a command could read as something else", (path) => {
+    expect(gate({ changed: changedTo([added(path)]) })).toMatchObject({ ok: false, reason: 'Name the new test file only with letters, digits, "-", "_" and ".", and do not begin its path with "-".' });
+  });
+  it("may lie in a folder with any name", () => { expect(gate({ changed: changedTo([added("app/[id]/new_1-a.test.ts")]) })).toMatchObject({ ok: true }); });
+  it.each([
+    ["Node", ofNode, "broken.test.mjs"], ["Vitest", ofVitest, "src/broken.test.ts"], ["pytest", ofPytestBroken, "test_broken.test.py"],
+  ])("does not pass in %s when its file cannot be loaded", (_, xml, path) => {
+    const given = ofFile(xml, path);
+    expect(gate(given)).toMatchObject({ ok: false, reason: "The test file could not be loaded.", output: expect.stringContaining("broken") });
+    // Once is enough.
+    expect(gate({ ...given, alone: [alone, given.alone[1]] })).toMatchObject({ ok: false, reason: "The test file could not be loaded." });
+  });
+  it("does not pass when it does not fail, or only sometimes", () => {
+    const fine = ranWith(reportOf(passed("new")), { exitCode: 0 });
+    expect(gate({ alone: [fine, fine] })).toMatchObject({ ok: false, reason: "The new test did not fail." });
+    const sometimes = { ok: false, reason: "The new test failed only sometimes." };
+    for (const runs of [[alone, fine], [fine, alone], [alone, ranWith(reportOf(passed("new") + failed("other")))]] as [Ran, Ran][]) expect(gate({ alone: runs })).toMatchObject(sometimes);
+    expect(gate({ all: ranWith(reportOf(others + passed("new"))) })).toMatchObject(sometimes);
+  });
+  it("does not pass when a check fails, which is named", () => {
+    expect(gate({ all: ranWith(reportOf(others + failed("new")), { checks: ["lint", "types"], fails: "types" }) })).toMatchObject({ ok: false, reason: "types failed.", output: "output of types" });
+  });
+  it.each<[string, string, number]>([
+    ["fails", passed("b") + passed("b") + failed("a", "leaks"), 1], ["is gone", passed("b") + passed("b"), 1], ["passes less often", passed("a") + passed("b"), 1], ["is skipped, and another fails", `${failed("c")}${passed("b")}${passed("b")}<testcase classname="src/a.test.ts" name="works"><skipped/></testcase>`, 2],
+    ["cannot be loaded", `${others}<testcase classname="src/z.test.ts" name="src/z.test.ts"><failure/></testcase>`, 1],
+  ])("does not pass when another test %s", (_, cases, count) => {
+    expect(gate({ all: ranWith(reportOf(cases + failed("new"))) })).toMatchObject({ ok: false, reason: `${count} other tests fail now.` });
+  });
+  it("does not pass without a report, and says why there is none", () => {
+    for (const its of [{ alone: [alone, ranWith(null)] as [Ran, Ran] }, { all: ranWith(null) }]) expect(gate(its)).toMatchObject({ ok: false, reason: "Ended with exit code 1.", output: "output of Tests" });
+  });
+  it("has the same mark for the same failure in whatever order it comes, and another for another", () => {
+    const markOf = (cases: string) => { const said = gate({ all: ranWith(reportOf(cases + failed("new"))) }); return said.ok ? "" : said.mark; };
+    expect(markOf(failed("a", "one") + failed("b"))).toBe(markOf(failed("b") + failed("a", "two")));
+    expect(markOf(failed("a") + failed("b"))).not.toBe(markOf(failed("a") + passed("b") + passed("b")));
+  });
+});
+
 describe("a line that is on and is tried again", () => {
   it("stays on when everything passes, and is off while that is not known", async () => {
     const meanwhile: StoredLine[] = [], h = lineThatIsOn(async () => { meanwhile.push(h.line()); return passes; });

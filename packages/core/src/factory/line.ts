@@ -7,7 +7,7 @@ import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyWork } from "../workspace/copy-work.ts";
 import { hashBrief, readBrief } from "./brief.ts";
-import { aloneGate, baselineGate, type Changed, type Gate, leftGate, newTestIn, type Ran, reproduceGate } from "./gates.ts";
+import { aloneGate, andOf, baselineGate, type Changed, type Gate, leftGate, newTestIn, notCompared, type Ran, reproduceGate, uncompared } from "./gates.ts";
 import { atWork, type Ground, trustAgain } from "./ground.ts";
 import type { Judge } from "./judge.ts";
 import { hasEnded, steps } from "./states.ts";
@@ -45,6 +45,8 @@ function begunWith({ id, settings, workspaceId, held }: StoredOrder): { settings
 }
 /** The model works on the same step once more, in a new conversation that is told why. */
 const againWith = ({ round }: StoredOrder, { reason, output, mark }: Gate & { ok: false }): OrderChange => ({ reason, lastOutput: output, lastMark: mark, round: round + 1, conversationId: null });
+/** The gate was cut off, and nobody knows how it would have ended. So the same try begins again, and is no failure that a later one could be the same as. */
+const cutOff = (order: StoredOrder, gate: Gate & { ok: false }): OrderChange => againWith(order, { ...gate, mark: `cut off\n${gate.mark}` });
 const summaryOf = ({ files }: Changed): WorkOrder["changed"] => ({ files: files.length, lines: files.reduce((sum, { added, removed }) => sum + added + removed, 0), paths: files.map(({ path }) => path) });
 /** Gives up waiting once `signal` ends. What was waited for goes on by itself. */
 async function unless<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
@@ -446,15 +448,32 @@ export class Factory {
     const { result, report } = await this.#judge.test(space, copy, tests, file, signal);
     return { results: [{ ...result, name: `Tests of ${file}` }], report };
   }
+  /** What the runs left behind since `state`. When it cannot be compared, they did not leave it as it was. `now`: the files after them. */
+  async #leftBy(who: "The new test" | "The checks", space: UserSpace, copy: string, state: string): Promise<{ gate: Gate; now: string }> {
+    try { const left = await this.#ground.changed(space, copy, state); return { gate: leftGate(who, left), now: left.state }; } catch (error) {
+      if (!(error instanceof UserError)) throw error;
+      return { gate: uncompared(who, error.message), now: state };
+    }
+  }
   #baseline(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
-      const { settings, held } = begunWith(order), ran = await this.#runAll(space, copy, settings, signal), { results } = ran, passed = baselineGate(ran);
-      // Nobody else has worked there yet, and the model is not to be blamed for it.
-      const gate = passed.ok ? leftGate("The checks", await this.#ground.changed(space, copy, held)) : passed;
+      const { settings, held } = begunWith(order);
+      // Nobody has worked here yet, so whatever is there is what the checks left when the server stopped.
+      if (order.judged !== null) await this.#ground.putBack(space, copy, held);
+      this.#kept.change(space, order.id, { judged: held });
+      let ran: Ran;
+      try { ran = await this.#runAll(space, copy, settings, signal); } catch (error) {
+        // At once, because from now on the person can change something there.
+        if (!signal.aborted) { await this.#ground.putBack(space, copy, held); if (this.#still(space, order)) this.#kept.change(space, order.id, { judged: null }); }
+        throw error;
+      }
+      const { results, report } = ran, left = await this.#leftBy("The checks", space, copy, held), passed = baselineGate(ran), gate = passed.ok ? left.gate : passed;
       if (!this.#still(space, order)) return;
-      if (!gate.ok) { this.#kept.change(space, order.id, { state: "stopped", reason: gate.reason, lastOutput: gate.output, lastMark: gate.mark }, { results }); return; }
-      this.#kept.keepTests(space, order.id, ran.report?.tests ?? []);
-      this.#kept.change(space, order.id, {}, { reason: "Everything passed before any work.", conversationId: null, results });
+      const its: OrderChange = { judged: null, seen: left.now };
+      if (!gate.ok) { this.#kept.change(space, order.id, { ...its, state: "stopped", reason: gate.reason, lastOutput: gate.output, lastMark: gate.mark }, { results }); return; }
+      this.#kept.change(space, order.id, its, { reason: "Everything passed before any work.", conversationId: null, results });
+      // Last, because the next step begins once they are there.
+      this.#kept.keepTests(space, order.id, report?.tests ?? []);
     });
   }
   async #askForTest(space: UserSpace, order: StoredOrder): Promise<void> {
@@ -469,24 +488,37 @@ export class Factory {
     });
     this.#kept.change(space, order.id, { conversationId: job.conversationId });
   }
-  /** Once the model has ended. Only what stands in the copy counts, and nothing the model said. */
+  /** What the model left in the copy once it has ended, and nothing it said. Undefined when the order has gone on already, or asks. */
+  async #workIn(space: UserSpace, order: StoredOrder, copy: string, who: "The new test" | "The checks"): Promise<{ changed: Changed; job: Job | undefined; conversationId: string | null } | undefined> {
+    const { held } = begunWith(order), job = this.#jobOf(space, order), conversationId = job?.conversationId ?? null;
+    let changed: Changed;
+    try { changed = await this.#ground.changed(space, copy, held); } catch (error) {
+      const wasTold = job?.state === "finished" && order.lastMark.split("\n").includes(notCompared);
+      if (!(error instanceof UserError) || (order.judged === null && !wasTold)) throw error;
+      // The runs left it, and it would be asked about without end.
+      if (!this.#still(space, order)) return undefined;
+      const gate = uncompared(who, error.message);
+      if (order.judged !== null) this.#kept.change(space, order.id, { ...cutOff(order, gate), judged: null }, { reason: gate.reason, conversationId });
+      else this.#tryAgain(space, order, {}, gate, { conversationId, results: [] });
+      return undefined;
+    }
+    if (!this.#still(space, order)) return undefined;
+    // `seen` is what the try before left. What was judged already is judged to its end.
+    if (order.judged === null && job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, conversationId); return undefined; }
+    // Nobody can resume it, and what it did is judged now.
+    if (job?.state === "paused") await this.endWork(space, order.id);
+    if (order.judged !== null) {
+      const { gate, now } = await this.#leftBy(who, space, copy, order.judged);
+      if (!this.#still(space, order)) return undefined;
+      if (!gate.ok) { this.#kept.change(space, order.id, { ...cutOff(order, gate), seen: now, judged: null, changed: summaryOf(changed) }, { reason: gate.reason, conversationId }); return undefined; }
+    }
+    return { changed, job, conversationId };
+  }
   #checkTest(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
-      const { settings, held } = begunWith(order), job = this.#jobOf(space, order), conversationId = job?.conversationId ?? null;
-      const changed = await this.#ground.changed(space, copy, held);
-      if (!this.#still(space, order)) return;
-      // `seen` is what the try before left. What was judged already is judged to its end.
-      if (order.judged === null && job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, conversationId); return; }
-      // Nobody can resume it, and what it did is judged now.
-      if (job?.state === "paused") await this.endWork(space, order.id);
-      if (order.judged !== null) {
-        const left = await this.#ground.changed(space, copy, order.judged), gate = leftGate("The new test", left);
-        if (!this.#still(space, order)) return;
-        // The gate was cut off, and nobody knows how it would have ended. So the same try begins again.
-        if (!gate.ok) { this.#kept.change(space, order.id, { ...againWith(order, gate), seen: left.state, judged: null, changed: summaryOf(changed) }, { reason: gate.reason, conversationId }); return; }
-      }
-
-      const found = newTestIn(settings, changed), results: CheckResult[] = [];
+      const { settings } = begunWith(order), work = await this.#workIn(space, order, copy, "The new test");
+      if (!work) return;
+      const { changed, conversationId } = work, found = newTestIn(settings, changed), results: CheckResult[] = [];
       let gate: ReturnType<typeof reproduceGate> = found, testHash: string | null = null, seen = changed.state;
       if (found.ok) {
         testHash = (await snapshotsOf(this.#s).of(space).of(copy, this.#s.workspaceManager.folder(space, copy)).entryOf(changed.state, found.test))?.hash ?? null;
@@ -501,9 +533,9 @@ export class Factory {
           gate = reproduceGate({ settings, released: order.released, changed, alone, all, before: this.#kept.tests(space, order.id) ?? [] });
         }
         // The model wrote what ran here, so it can have changed what it was judged by.
-        const left = await this.#ground.changed(space, copy, changed.state), clean = leftGate("The new test", left);
-        if (!clean.ok) gate = clean;
-        seen = left.state;
+        const left = await this.#leftBy("The new test", space, copy, changed.state);
+        gate = andOf(left.gate, gate);
+        seen = left.now;
       }
       if (!this.#still(space, order)) return;
       const its: OrderChange = { seen, judged: null, changed: summaryOf(changed) };

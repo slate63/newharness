@@ -5,7 +5,7 @@ import { inUse } from "../server/session-place.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyWork } from "../workspace/copy-work.ts";
-import type { Changed } from "./gates.ts";
+import { type Changed, named } from "./gates.ts";
 import type { Judge } from "./judge.ts";
 import { packagesHash } from "./propose.ts";
 import { type FactoryStore, factoryStore, type StoredLine, type StoredOrder } from "./store.ts";
@@ -23,6 +23,8 @@ export interface Ground {
   quiet(space: UserSpace, order: StoredOrder): Promise<void>;
   /** What differs from the saved state `held`, by content and not by what git says. */
   changed(space: UserSpace, workspaceId: string, held: string): Promise<Changed>;
+  /** Puts the files of a copy back to a saved state. What git ignores stays as it is. */
+  putBack(space: UserSpace, workspaceId: string, state: string): Promise<void>;
   clean(space: UserSpace, order: StoredOrder, changed: Changed): Promise<Place>;
   commit(space: UserSpace, workspaceId: string, held: string, changed: Changed, message: string): Promise<{ commit: string } | { problem: string }>;
   /** Only when its files are as `seen`; null: whatever they are. Its conversations go on in the line's workspace. */
@@ -103,6 +105,11 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
       const links: string[] = [];
       for (const { path, status } of files) if (status !== "deleted" && (await states.entryOf(state, path))?.kind === "link") links.push(path);
       return { state, files, links };
+    },
+
+    putBack: async (space, workspaceId, state) => {
+      const { failed } = await statesOf(space, workspaceId).restore(state);
+      if (failed.length) throw new UserError("unavailable", `The copy could not be put back as it was: ${named(failed)}.`);
     },
 
     clean: later, commit: later, drop: later,

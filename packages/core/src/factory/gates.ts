@@ -77,6 +77,15 @@ export function leftGate(who: "The new test" | "The checks", { files }: Pick<Cha
   return paths.length ? failed("left", `${who} changed files${who === "The new test" ? " while it ran" : ""}: ${named(paths)}.`, "", paths) : { ok: true };
 }
 
+/** The same when nobody can tell what they left, because a folder cannot be read or it is too much. */
+export const uncompared = (who: "The new test" | "The checks", why: string): Gate & { ok: false } => failed(notCompared, `${who} left files behind that cannot be compared. ${why}`, "", []);
+export const notCompared = "not compared";
+/** What the runs left behind counts first, and what they said themselves is told with it. */
+export function andOf<T extends Gate>(left: Gate, own: T): T | (Gate & { ok: false }) {
+  if (left.ok) return own;
+  return own.ok ? left : { ...left, output: [own.reason, own.output].filter(Boolean).join("\n"), mark: `${left.mark}\n\n${own.mark}` };
+}
+
 /**
  * Whether one new test shows the bug: it fails each time, and everything else is as it was. `before`: how the tests went without it.
  *

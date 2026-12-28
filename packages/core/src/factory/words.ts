@@ -1,5 +1,5 @@
 import type { Brief, LineSettings } from "@newharness/protocol";
-import { asSource } from "../conversation/source.ts";
+import { asSource, quoteOutside } from "../conversation/source.ts";
 import { readable } from "../online/characters.ts";
 import { headings } from "./brief.ts";
 import type { StoredOrder } from "./store.ts";
@@ -9,6 +9,13 @@ type Told = Pick<StoredOrder, "title" | "report"> & { settings: Pick<LineSetting
 
 /** So much of the output of an earlier try is told, from its end. */
 const mostOutput = 6000;
+/** Why an earlier try did not count. It can name files, and code of the model chose their names. */
+const told = (reason: string): string => quoteOutside(readable(reason));
+/** What was printed then, from its end. */
+const printed = (output: string): string[] => (output ? [asSource("output", readable(output).slice(-mostOutput))] : []);
+/** How to put back what does not belong to the work. */
+const putRight = (base: string | null): string =>
+  `Put it right: delete each file that does not belong with a plain rm, and put each file that was there before and is not as it was back with git show ${base ?? "HEAD"}:<path> > <path>. If its rights changed too, restore them with chmod.`;
 const list = (entries: readonly string[]): string => entries.map((entry) => `- ${entry}`).join("\n");
 /** As the person approved it. It began as the words of a model about a report from anybody, so it is still marked as material. */
 const briefText = ({ happens, should, show, files, statements, outOfScope }: Brief): string => asSource("brief", readable([
@@ -50,6 +57,6 @@ What is not to be changed.`,
 - When it runs, it changes no file of the workspace and leaves none behind.
 - Write it in the way of the tests that are there already. Every other test has to go on as before.`,
     `When you are done, programs check this. They run the file alone, twice, with this command, in which {file} is its path and {report} the place for a report:\n${tests.one}\nThen they run everything. What you say in your answer counts for nothing. End every command that you left running in the background, and leave no other file behind.`,
-    ...(failed ? [`An earlier try did not count: ${readable(failed.reason)} What it changed is still there, also what the test itself left behind. Put it right: delete each file that does not belong with a plain rm, and put each file that was there before and is not as it was back with git show ${base ?? "HEAD"}:<path> > <path>`, ...(failed.output ? [asSource("output", readable(failed.output).slice(-mostOutput))] : [])] : []),
+    ...(failed ? [`An earlier try did not count: ${told(failed.reason)} What it changed is still there, also what the test itself left behind. ${putRight(base)}`, ...printed(failed.output)] : []),
   ].join("\n\n"),
 };

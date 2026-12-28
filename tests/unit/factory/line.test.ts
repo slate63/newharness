@@ -847,6 +847,44 @@ describe("an approved work order", () => {
     expect(jobsOf(id)).toEqual([]);
   });
 
+  it("is not blamed for what its first checks left when they were cut off, and begins them again on the files as they were", async () => {
+    const { server, features, own, ada, userId, manager, space, order, asks, ready, approve } = await begin(() => slow), usual = own.tests, text = "The sandbox is not there.";
+    const id = ready();
+    own.tests = async (_isThere, _isAlone, _signal, folder) => { writeFileSync(join(folder, "left.txt"), "left behind"); throw new UserError("unavailable", text); };
+    await approve(id);
+    await asks(id, { kind: "cannot-now", text });
+    const file = join(manager.folder(space, order(id).workspaceId ?? ""), "left.txt");
+    expect([existsSync(file), order(id).judged]).toEqual([false, null]);
+
+    // Now the server stops in the middle of them.
+    own.tests = (_isThere, _isAlone, signal, folder) => new Promise((_, reject) => { writeFileSync(join(folder, "left.txt"), "left behind"); signal.addEventListener("abort", () => { reject(new Error("Stopped.")); }, { once: true }); });
+    await ada.call("factory.goOn", { id });
+    await expect.poll(() => existsSync(file), { timeout: 15_000 }).toBe(true);
+    ada.close();
+    await server.stop();
+    running.length = 0;
+    expect(existsSync(file)).toBe(true);
+
+    own.tests = usual;
+    const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort, features });
+    running.push(again);
+    const h = lookingAt(again, userId);
+    await expect.poll(() => h.jobsOf(id).length, { timeout: 15_000 }).toBe(1);
+    expect(h.order(id)).toMatchObject({ state: "reproduce", asks: null, judged: null });
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("does not ask without end when nobody can say what its tests left behind, but stops", async () => {
+    const { own, space, kept, order, jobsOf, becomes, ready, approve } = await begin(), usual = own.tests, why = "The new test left files behind that cannot be compared. A folder cannot be read.";
+    let ranOnce = false;
+    own.tests = async (isThere, isAlone, signal, folder) => { ranOnce ||= isThere; return usual(isThere, isAlone, signal, folder); };
+    own.comparing = async () => { if (ranOnce) throw new UserError("unavailable", "A folder cannot be read."); };
+    const id = await approve(ready());
+    await becomes(id, "stopped");
+    expect(kept.log(space, id).slice(-2)).toMatchObject([{ state: "reproduce", reason: why }, { state: "stopped", reason: `The bug could not be shown with a test. ${why}` }]);
+    expect([order(id).asks, jobsOf(id).map(({ step }) => step)]).toEqual([null, ["reproduce:0", "reproduce:1"]]);
+  });
+
   it("asks when its work ended early with nothing changed, and begins the same try again in a new job", async () => {
     // One step is all it may take, so it is paused after its first call.
     const { server, ada, order, jobsOf, asks, becomes, ready, approve } = await begin(() => looks, { turns: 1 });
@@ -891,9 +929,10 @@ describe("an approved work order", () => {
   });
 
   it("stops when its copy was deleted", async () => {
-    const { own, ada, order, asks, ready, approve } = await begin();
-    own.comparing = async () => { throw new UserError("unavailable", "Not now."); };
-    const id = await approve(ready());
+    const { own, ada, order, jobsOf, asks, ready, approve } = await begin(), id = ready();
+    // Once the model has worked.
+    own.comparing = async () => { if (jobsOf(id).length) throw new UserError("unavailable", "Not now."); };
+    await approve(id);
     await asks(id, { kind: "cannot-now", text: "Not now." });
     await ada.call("workspaces.delete", { id: order(id).workspaceId ?? "" });
     expect(await ada.call("factory.goOn", { id })).toMatchObject({ state: "stopped", asks: null, reason: "Its copy was deleted." });

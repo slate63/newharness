@@ -2,7 +2,7 @@ import type { FactoryLine, LineSettings, OrderLog, OrderState, WorkOrder } from 
 import { notFound, UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
-import { newId, now } from "../storage/ids.ts";
+import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { mayFollow } from "./states.ts";
 
@@ -66,8 +66,8 @@ export class FactoryStore {
     const { workspaceId, name, base, settings, on, problem, tried, packages } = line, id = line.id ?? newId();
     if (space.db.get("SELECT 1 AS one FROM factory_lines WHERE workspace_id = ? AND id <> ?", workspaceId, id)) throw new UserError("conflict", "This workspace has a line already.");
     const body = JSON.stringify({ name, base, settings, on, problem, tried, packages } satisfies LineBody);
-    if (line.id === undefined) space.db.run("INSERT INTO factory_lines (id, version, updated_at, workspace_id, body) VALUES (?, 1, ?, ?, ?)", id, now(), workspaceId, body);
-    else if (!space.db.run("UPDATE factory_lines SET version = version + 1, updated_at = ?, workspace_id = ?, body = ? WHERE id = ?", now(), workspaceId, body, id)) throw notFound("line");
+    if (line.id === undefined) space.db.run("INSERT INTO factory_lines (id, version, hash, updated_at, workspace_id, body) VALUES (?, 1, ?, ?, ?, ?)", id, sha256(body), now(), workspaceId, body);
+    else if (!space.db.run("UPDATE factory_lines SET version = version + 1, hash = ?, updated_at = ?, workspace_id = ?, body = ? WHERE id = ?", sha256(body), now(), workspaceId, body, id)) throw notFound("line");
     this.#tell(space);
     return this.line(space, id);
   }
@@ -107,14 +107,14 @@ export class FactoryStore {
     space.db.run("INSERT INTO work_order_log (order_id, seq, at, state, body) VALUES (?, ?, ?, ?, ?)", id, seq, at, state, JSON.stringify({ reason, conversationId, commit, results } satisfies LogBody));
   }
   create(space: UserSpace, { lineId, title, report }: { lineId: string; title: string; report: string }): StoredOrder {
-    const id = newId(), at = now();
+    const id = newId(), at = now(), state = "brief", body = JSON.stringify({ ...fresh, title, report } satisfies OrderBody);
     this.line(space, lineId);
     space.db.transaction(() => {
       const number = Number(space.db.get("SELECT coalesce(max(number), 0) + 1 AS next FROM work_orders")?.next);
       space.db.run(
-        "INSERT INTO work_orders (id, number, version, created_at, updated_at, line_id, state, body) VALUES (?, ?, 1, ?, ?, ?, 'brief', ?)", id, number, at, at, lineId, JSON.stringify({ ...fresh, title, report } satisfies OrderBody),
+        "INSERT INTO work_orders (id, number, version, hash, created_at, updated_at, line_id, state, body) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)", id, number, sha256(state + body), at, at, lineId, state, body,
       );
-      this.#note(space, id, at, "brief", {});
+      this.#note(space, id, at, state, {});
     });
     this.#tell(space);
     return this.order(space, id);
@@ -127,8 +127,9 @@ export class FactoryStore {
     space.db.transaction(() => {
       const before = this.order(space, id), at = now();
       if (patch.state !== undefined && !mayFollow(before.state, patch.state)) throw new UserError("conflict", "This work order is in another state now. Look again.");
-      const { id: _id, number: _number, version: _version, lineId: _lineId, createdAt: _createdAt, changedAt: _changedAt, state = before.state, workspaceId, ...body } = { ...before, ...patch };
-      space.db.run("UPDATE work_orders SET version = version + 1, updated_at = ?, state = ?, workspace_id = ?, body = ? WHERE id = ?", at, state, workspaceId, JSON.stringify(body satisfies OrderBody), id);
+      const { id: _id, number: _number, version: _version, lineId: _lineId, createdAt: _createdAt, changedAt: _changedAt, state = before.state, workspaceId, ...rest } = { ...before, ...patch };
+      const body = JSON.stringify(rest satisfies OrderBody);
+      space.db.run("UPDATE work_orders SET version = version + 1, hash = ?, updated_at = ?, state = ?, workspace_id = ?, body = ? WHERE id = ?", sha256(state + body), at, state, workspaceId, body, id);
       if (patch.state !== undefined || log) this.#note(space, id, at, state, { reason: patch.reason, conversationId: patch.conversationId, commit: patch.commit, ...log });
     });
     this.#tell(space);

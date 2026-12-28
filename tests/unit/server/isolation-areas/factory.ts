@@ -11,8 +11,8 @@ export const area: IsolationArea = {
     const { db } = server.core.services.spaces.get(made.user), at = new Date().toISOString();
     made.line = "zanzibar-line";
     made.order = "zanzibar-order";
-    db.run("INSERT INTO factory_lines (id, version, updated_at, workspace_id, body) VALUES (?, 1, ?, ?, ?)", made.line, at, made.workspace, JSON.stringify({ name: "zanzibar", base: "main", settings, on: false, problem: "", tried: null, packages: null }));
-    db.run("INSERT INTO work_orders (id, number, version, created_at, updated_at, line_id, state, workspace_id, body) VALUES (?, 1, 1, ?, ?, ?, 'approve', NULL, ?)", made.order, at, at, made.line, JSON.stringify({
+    db.run("INSERT INTO factory_lines (id, version, hash, updated_at, workspace_id, body) VALUES (?, 1, '', ?, ?, ?)", made.line, at, made.workspace, JSON.stringify({ name: "zanzibar", base: "main", settings, on: false, problem: "", tried: null, packages: null }));
+    db.run("INSERT INTO work_orders (id, number, version, hash, created_at, updated_at, line_id, state, workspace_id, body) VALUES (?, 1, 1, '', ?, ?, ?, 'approve', NULL, ?)", made.order, at, at, made.line, JSON.stringify({
       title: "zanzibar", report: "zanzibar", asks: null, reason: "", try: 0, brief, briefHash: "zanzibar", base: null, branch: null, conversationId: null, test: null, changed: null, commit: null,
       settings: null, held: null, seen: null, cleanId: null, leaving: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
     }));

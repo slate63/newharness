@@ -18,7 +18,8 @@ const textOf = (value: unknown): string => (typeof value === "string" ? decoded(
 
 /** The model's commands see the workspace here, and so do the tests. */
 const fromWorkspace = (path: string): string => path.replace(/^\/workspace\//, "");
-const isPath = (text: string): boolean => text.includes("/") || /\.[cm]?[jt]sx?$/.test(text);
+/** A group can have a slash in its name too, such as "GET /api works". */
+const isPath = (text: string): boolean => /\.[cm]?[jt]sx?$/.test(text) || (text.includes("/") && /\.[a-z]\w*$/i.test(text.slice(text.lastIndexOf("/") + 1)));
 /** Parts of a key are joined by line ends, so none may hold one. */
 const oneLine = (text: string): string => text.replace(/\s/g, " ");
 /** What Node writes for a test that did not run itself: a hook of its own failed, or one of its group did. */
@@ -74,6 +75,8 @@ export function countTests(xml: string): TestReport {
       outside.push(firstOf(`${where}\n${whyOf([...errors, ...failed])}`.trim(), longestText));
       continue;
     }
+    // Node writes a file that ran no test as one that passed.
+    if (isFile && !failed.length && attribute(test, "file") !== "") continue;
     const key = [file, className, name].join("\n"), count = tests.get(key) ?? { key, passed: 0, failed: 0, skipped: 0 };
     tests.set(key, count);
     if (isSkipped) count.skipped++;

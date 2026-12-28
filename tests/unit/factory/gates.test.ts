@@ -1,4 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
 
@@ -95,6 +100,28 @@ const ofNodeHooks = String.raw`<?xml version="1.0" encoding="utf-8"?>
 	<!-- skipped 0 -->
 	<!-- todo 0 -->
 	<!-- duration_ms 132.178875 -->
+</testsuites>`;
+/** Node 26, with two files that hold no test, one that cannot load, and a group whose name looks a little like a path. */
+const ofNodeEmpty = String.raw`<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="GET /api works" time="0.000753" disabled="0" errors="0" tests="1" failures="0" skipped="0" timestamp="2026-12-28T21:38:57.043Z" hostname="sandbox">
+		<testcase name="answers" time="0.000300" classname="GET /api works" file="/workspace/api.test.mjs"/>
+	</testsuite>
+	<testcase name="broken.test.mjs" time="0.119209" classname="test" file="/workspace/broken.test.mjs" failure="test failed">
+		<failure type="testCodeFailure" message="test failed">
+[Error: test failed] { code: 'ERR_TEST_FAILURE', failureType: 'testCodeFailure', cause: 'test failed', exitCode: 1, signal: null }
+		</failure>
+	</testcase>
+	<testcase name="empty.test.mjs" time="0.116150" classname="test" file="/workspace/empty.test.mjs"/>
+	<testcase name="sub/none.test.mjs" time="0.115886" classname="test" file="/workspace/sub/none.test.mjs"/>
+	<!-- tests 4 -->
+	<!-- suites 1 -->
+	<!-- pass 3 -->
+	<!-- fail 1 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 0 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 134.921416 -->
 </testsuites>`;
 /** Vitest 5, with a file that cannot load. */
 const ofVitest = String.raw`<?xml version="1.0" encoding="UTF-8" ?>
@@ -246,6 +273,15 @@ describe("a test report", () => {
     const other = countTests(reportOf('<testcase classname="a.ts" name="n"><failure/></testcase><testcase classname="b.ts" name="n > m"/>'));
     expect(other).toMatchObject({ outside: [], failures: [{ key: "a.ts\na.ts\nn" }] });
   });
+  it("counts a file of Node that ran no test as no test, and still tells of one that cannot load", () => {
+    const { tests, outside, failures } = countTests(ofNodeEmpty);
+    expect(tests).toEqual([{ key: "api.test.mjs\nGET /api works\nanswers", passed: 1, failed: 0, skipped: 0 }]);
+    expect(outside).toEqual([expect.stringMatching(/^broken\.test\.mjs\n/)]);
+    expect(failures).toEqual([]);
+  });
+  it.each([["GET /api works", ""], ["and/or", ""], ["src/a.test.ts", "src/a.test.ts"], ["tests/sums.py", "tests/sums.py"], ["a.test.ts", "a.test.ts"]])("without a file of its own, takes the class %j for the file %j", (className, file) => {
+    expect(countTests(reportOf(`<testcase classname="${className}" name="n"/>`)).tests.map(({ key }) => key)).toEqual([`${file}\n${className}\nn`]);
+  });
   it("adds up tests with the same name", () => {
     const one = '<testcase classname="c" name="n"/>', failed = '<testcase classname="c" name="n"><failure/></testcase>';
     expect(countTests(reportOf(one + one)).tests).toEqual([{ key: "\nc\nn", passed: 2, failed: 0, skipped: 0 }]);
@@ -268,5 +304,23 @@ describe("a test report", () => {
   });
   it("is refused when it is too large", async () => {
     expect(await readReport(Buffer.alloc(4 * 1024 * 1024 + 1, " "))).toEqual({ ok: false, problem: "The test report is larger than 4 MB." });
+  });
+});
+
+describe("a command of a line", () => {
+  it("leaves nothing of itself in what the shell says when it is ended hard", () => {
+    const folder = mkdtempSync(join(tmpdir(), "nh-factory-"));
+    try {
+      // `timeout` ends itself in this way after it had to end the command so.
+      writeFileSync(join(folder, "timeout"), "#!/bin/sh\nkill -KILL $$\n", { mode: 0o755 });
+      const { status, stdout, stderr } = spawnSync("bash", ["-c", scriptOf("echo of the command", "a.test.ts", 1, "mark")], { encoding: "utf8", env: { PATH: `${folder}:${process.env.PATH}` } });
+      expect({ status, stdout, stderr }).toEqual({ status: 137, stdout: "\nmark\n\nmark\n", stderr: "" });
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+  it.each(["run {file} {report}", 'run "{file}" \'{report}\'', "run --junitxml={report}", 'run "a b" {file}', "echo it\\'s {file}", 'run "a"{file}"b"', "run"])("may be %s", (command) => {
+    expect(marksProblem(command)).toBeUndefined();
+  });
+  it.each(['run "src/{file}"', "sh -c 'cat {file}'", 'run "--out={report}"', 'run "a \\" {file}"', "run '{file} {report}'"])("may not be %s", (command) => {
+    expect(marksProblem(command)).toBe("Write {file} and {report} outside of quotes, as in --out={report}: inside a longer text in quotes they do not work.");
   });
 });

@@ -23,18 +23,28 @@ const graceMs = 15_000;
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** The end of what the command prints comes first, then its report between two marks. The names of the files are arguments, so that nothing in them is a command. */
-function scriptOf(command: string, file: string, seconds: number, mark: string): string {
+export function scriptOf(command: string, file: string, seconds: number, mark: string): string {
   // Quotes that a person put around a mark go with it. They would end those that belong there.
   const filled = command.replace(/(["']?)\{(file|report)\}\1/g, (_whole, _quotes, name) => (name === "file" ? '"$1"' : '"$2"'));
   return [
+    // The shell would name the whole command when it has to be ended hard. What the command itself says goes to its own file.
+    "exec 2>/dev/null",
     `d=$(mktemp -d); timeout -k 5 ${seconds} bash -c ${quote(filled)} check ${quote(file)} "$d/report.xml" > "$d/out" 2>&1; code=$?`,
-    `tail -c ${mostOutput} "$d/out"; printf '\\n%s\\n' ${mark}; head -c ${largestReport + 1} "$d/report.xml" 2>/dev/null; printf '\\n%s\\n' ${mark}; rm -rf "$d"; exit $code`,
+    `tail -c ${mostOutput} "$d/out"; printf '\\n%s\\n' ${mark}; head -c ${largestReport + 1} "$d/report.xml"; printf '\\n%s\\n' ${mark}; rm -rf "$d"; exit $code`,
   ].join("\n");
 }
 /** The sandbox can add a note of its own after the last mark. Without both marks there is no report. */
 function partsOf(all: string, mark: string): { output: string; xml: string } {
   const line = `\n${mark}\n`, end = all.lastIndexOf(line), start = end < line.length ? -1 : all.lastIndexOf(line, end - line.length);
   return start < 0 ? { output: end < 0 ? all : all.slice(0, end), xml: "" } : { output: all.slice(0, start), xml: all.slice(start + line.length, end) };
+}
+
+/** Why the marks of a command cannot be filled in where they stand, or undefined. By itself in quotes a mark is fine. */
+export function marksProblem(command: string): string | undefined {
+  // Read as the shell reads it: what follows a backslash, and whole texts in quotes.
+  const parts = command.match(/\\[^]|'[^']*'|"(?:\\[^]|[^"\\])*"/g) ?? [];
+  const isWrong = parts.some((part) => /^["'].*\{(?:file|report)\}/s.test(part) && !/^.\{(?:file|report)\}.$/.test(part));
+  return isWrong ? "Write {file} and {report} outside of quotes, as in --out={report}: inside a longer text in quotes they do not work." : undefined;
 }
 
 export function judgeOf(services: Services): Judge {

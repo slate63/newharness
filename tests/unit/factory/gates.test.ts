@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest";
+import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
+import { readReport } from "../../../packages/core/src/factory/report.ts";
+
+// What the three runners really wrote. Only the folder, the name of the machine and its time zone are other ones.
+/** Node 26, with a file that cannot load. */
+const ofNode = String.raw`<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testcase name="broken.test.mjs" time="0.119933" classname="test" file="/workspace/broken.test.mjs" failure="test failed">
+		<failure type="testCodeFailure" message="test failed">
+[Error: test failed] { code: 'ERR_TEST_FAILURE', failureType: 'testCodeFailure', cause: 'test failed', exitCode: 1, signal: null }
+		</failure>
+	</testcase>
+	<testsuite name="sums" time="0.001816" disabled="0" errors="0" tests="3" failures="1" skipped="1" timestamp="2026-12-28T21:15:21.737Z" hostname="sandbox">
+		<testcase name="adds" time="0.000335" classname="sums" file="/workspace/sums.test.mjs"/>
+		<testcase name="subtracts &lt;a> &amp; &quot;b&quot;" time="0.000473" classname="sums" file="/workspace/sums.test.mjs" failure="Expected values to be strictly equal:&#10;&#10;1 !== 2&#10;">
+			<failure type="testCodeFailure" message="Expected values to be strictly equal:&#10;&#10;1 !== 2">
+Error [ERR_TEST_FAILURE]: Expected values to be strictly equal:
+
+1 !== 2
+
+    at async Promise.all (index 0) {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.&lt;anonymous> (file:///workspace/sums.test.mjs:5:46)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+}
+			</failure>
+		</testcase>
+		<testcase name="divides" time="0.000451" classname="sums" file="/workspace/sums.test.mjs">
+			<skipped type="skipped" message="true"/>
+		</testcase>
+	</testsuite>
+	<!-- tests 4 -->
+	<!-- suites 1 -->
+	<!-- pass 1 -->
+	<!-- fail 2 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 1 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 135.819833 -->
+</testsuites>`;
+/** Node 26, with a `before` that fails: once for a whole file, once in a group. */
+const ofNodeHooks = String.raw`<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testsuite name="with a hook" time="0.000447" disabled="0" errors="0" tests="1" failures="1" skipped="0" timestamp="2026-12-28T21:16:55.646Z" hostname="sandbox">
+		<testcase name="works" time="0.000000" classname="with a hook" file="/workspace/hook.test.mjs" failure="test did not finish before its parent and was cancelled">
+			<failure type="cancelledByParent" message="test did not finish before its parent and was cancelled">
+[Error [ERR_TEST_FAILURE]: test did not finish before its parent and was cancelled] { code: 'ERR_TEST_FAILURE', failureType: 'cancelledByParent', cause: 'test did not finish before its parent and was cancelled' }
+			</failure>
+		</testcase>
+	</testsuite>
+	<testcase name="works" time="0.000221" classname="test" file="/workspace/top.test.mjs" failure="failed running before hook">
+		<failure type="hookFailed" message="failed running before hook">
+[Error [ERR_TEST_FAILURE]: failed running before hook] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'hookFailed',
+  cause: Error: no database
+      at TestContext.&lt;anonymous> (file:///workspace/top.test.mjs:2:22)
+      at TestHook.runInAsyncScope (node:async_hooks:226:14)
+      at TestHook.run (node:internal/test_runner/test:1402:25)
+      at TestHook.run (node:internal/test_runner/test:1757:18)
+      at TestHook.run (node:internal/util:581:20)
+      at Test.createHook (node:internal/test_runner/test:1117:33)
+      at node:internal/test_runner/harness:426:12
+      at file:///workspace/top.test.mjs:2:1
+      at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+      at async node:internal/modules/esm/loader:650:26
+}
+		</failure>
+	</testcase>
+	<!-- tests 2 -->
+	<!-- suites 1 -->
+	<!-- pass 0 -->
+	<!-- fail 1 -->
+	<!-- cancelled 1 -->
+	<!-- skipped 0 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 132.178875 -->
+</testsuites>`;
+/** Vitest 5, with a file that cannot load. */
+const ofVitest = String.raw`<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="4" failures="2" errors="0" time="0.004953042">
+    <testsuite name="src/broken.test.ts" timestamp="2026-12-28T21:16:56.092Z" hostname="sandbox" tests="1" failures="1" errors="0" skipped="0" time="0">
+        <testcase classname="src/broken.test.ts" name="src/broken.test.ts" time="0">
+            <failure message="Cannot find module &apos;./nowhere.ts&apos; imported from /workspace/src/broken.test.ts" type="Error">
+Error: Cannot find module &apos;./nowhere.ts&apos; imported from /workspace/src/broken.test.ts
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: &apos;ERR_MODULE_NOT_FOUND&apos; }
+            </failure>
+        </testcase>
+    </testsuite>
+    <testsuite name="sums.test.ts" timestamp="2026-12-28T21:16:56.094Z" hostname="sandbox" tests="3" failures="1" errors="0" skipped="1" time="0.004953042">
+        <testcase classname="sums.test.ts" name="sums &gt; adds" time="0.001011916">
+        </testcase>
+        <testcase classname="sums.test.ts" name="sums &gt; subtracts &lt;a&gt; &amp; &quot;b&quot;" time="0.00301775">
+            <failure message="expected 1 to be 2 // Object.is equality" type="AssertionError">
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ sums.test.ts:4:53
+            </failure>
+        </testcase>
+        <testcase classname="sums.test.ts" name="sums &gt; divides" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+</testsuites>`;
+/** Vitest 5, with a `beforeAll` that fails. */
+const ofVitestHook = String.raw`<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="2" failures="1" errors="0" time="0.0024545">
+    <testsuite name="hook.test.ts" timestamp="2026-12-28T21:16:56.530Z" hostname="sandbox" tests="2" failures="1" errors="0" skipped="1" time="0.0024545">
+        <testcase classname="hook.test.ts" name="with a hook &gt; works" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="hook.test.ts" name="hook.test.ts" time="0.0024545">
+            <failure message="no file" type="Error">
+Error: no file
+ ❯ hook.test.ts:6:25
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>`;
+/** pytest 8, with a fixture that fails. */
+const ofPytest = String.raw`<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="1" skipped="1" tests="4" time="0.025" timestamp="2026-12-28T16:17:15.879059+00:00" hostname="sandbox"><testcase classname="test_sums" name="test_adds" time="0.000" /><testcase classname="test_sums.TestSums" name="test_subtracts" time="0.000"><failure message="AssertionError: &lt;a&gt; &amp; &quot;b&quot;&#10;assert (2 - 1) == 2">self = &lt;test_sums.TestSums object at 0x107e5be20&gt;
+
+    def test_subtracts(self):
+&gt;       assert 2 - 1 == 2, "&lt;a&gt; &amp; \"b\""
+E       AssertionError: &lt;a&gt; &amp; "b"
+E       assert (2 - 1) == 2
+
+test_sums.py:12: AssertionError</failure></testcase><testcase classname="test_sums.TestSums" name="test_divides" time="0.000"><skipped type="pytest.skip" message="later">/workspace/test_sums.py:14: later</skipped></testcase><testcase classname="test_sums" name="test_reads" time="0.000"><error message="failed on setup with &quot;RuntimeError: no database&quot;">@pytest.fixture
+    def database():
+&gt;       raise RuntimeError("no database")
+E       RuntimeError: no database
+
+test_sums.py:5: RuntimeError</error></testcase></testsuite></testsuites>`;
+/** pytest 8 with a file that cannot load, which then runs no test at all. */
+const ofPytestBroken = String.raw`<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="0" skipped="0" tests="1" time="0.082" timestamp="2026-12-28T16:15:22.758340+00:00" hostname="sandbox"><testcase classname="" name="test_broken" time="0.000"><error message="collection failure">ImportError while importing test module '/workspace/test_broken.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.9/importlib/__init__.py:127: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+test_broken.py:1: in &lt;module&gt;
+    import nowhere
+E   ModuleNotFoundError: No module named 'nowhere'</error></testcase></testsuite></testsuites>`;
+
+const reportOf = (cases: string) => `<testsuites><testsuite name="s">${cases}</testsuite></testsuites>`;
+const unreadable = { ok: false, problem: "The test command wrote no report that can be read." };
+
+describe("a test report", () => {
+  it.each([
+    ["Node", ofNode, "sums.test.mjs\nsums\n", ["adds", 'subtracts <a> & "b"', "divides"], "1 !== 2", ["broken.test.mjs"]],
+    ["Vitest", ofVitest, "sums.test.ts\nsums.test.ts\n", ["sums > adds", 'sums > subtracts <a> & "b"', "sums > divides"], "expected 1 to be 2", ["src/broken.test.ts"]],
+    // It names no file, and the class of a test in a class is longer.
+    ["pytest", ofPytest, "\ntest_sums", ["\ntest_adds", ".TestSums\ntest_subtracts", ".TestSums\ntest_divides"], 'AssertionError: <a> & "b"', ["test_reads"]],
+  ])("of %s has one test that passed, one that failed and one that was skipped, and apart from them what went wrong outside a test", (_, xml, start, [passed, failed, skipped], why, outside) => {
+    const report = countTests(xml);
+    expect(report.tests.toSorted((a, b) => b.passed - a.passed || b.failed - a.failed)).toEqual([
+      { key: `${start}${passed}`, passed: 1, failed: 0, skipped: 0 }, { key: `${start}${failed}`, passed: 0, failed: 1, skipped: 0 }, { key: `${start}${skipped}`, passed: 0, failed: 0, skipped: 1 },
+    ]);
+    expect(report.failures).toEqual([{ key: `${start}${failed}`, text: expect.stringContaining(why) }]);
+    expect(report.outside.map((text) => text.split("\n")[0])).toEqual(outside);
+  });
+  it.each([
+    ["a file that cannot load in pytest", ofPytestBroken, [/^test_broken\n[^]*No module named 'nowhere'/], []],
+    ["a hook of Node, whether its tests failed by it or were given up", ofNodeHooks, [/^top\.test\.mjs > works\n[^]*no database/, /^hook\.test\.mjs > works\n[^]*cancelled/], []],
+    ["a hook of Vitest for a whole file", ofVitestHook, [/^hook\.test\.ts\n[^]*no file/], [{ key: "hook.test.ts\nhook.test.ts\nwith a hook > works", passed: 0, failed: 0, skipped: 1 }]],
+  ])("counts no test as failed for %s", (_, xml, outside, tests) => {
+    const report = countTests(xml);
+    expect(report).toMatchObject({ tests, failures: [] });
+    expect(report.outside).toHaveLength(outside.length);
+    for (const what of outside) expect(report.outside).toContainEqual(expect.stringMatching(what));
+  });
+  it("adds up tests with the same name", () => {
+    const one = '<testcase classname="c" name="n"/>', failed = '<testcase classname="c" name="n"><failure/></testcase>';
+    expect(countTests(reportOf(one + one)).tests).toEqual([{ key: "\nc\nn", passed: 2, failed: 0, skipped: 0 }]);
+    expect(countTests(reportOf(one + failed)).tests).toEqual([{ key: "\nc\nn", passed: 1, failed: 1, skipped: 0 }]);
+  });
+  it("cannot make one test look like another by a line end in its name, and shows no more than 4,000 characters of a failure", () => {
+    const { tests, failures } = countTests(reportOf(`<testcase file="/workspace/a.ts" classname="c\nd" name="e"><failure>${"x".repeat(5000)}</failure></testcase>`));
+    expect(tests.map(({ key }) => key)).toEqual(["a.ts\nc d\ne"]);
+    expect(failures[0]?.text).toHaveLength(4000);
+  });
+  it("cannot bring names of its own that stand for more text", () => {
+    const { tests } = countTests(`<!DOCTYPE t [<!ENTITY x "much"><!ENTITY y "&x;&x;">]>${reportOf('<testcase classname="c" name="&y; &amp;lt;"/>')}`);
+    expect(tests.map(({ key }) => key)).toEqual(["\nc\n&y; &lt;"]);
+  });
+  it("is read in a process of its own", async () => {
+    expect(await readReport(Buffer.from(ofNode))).toEqual({ ok: true, report: countTests(ofNode) });
+  });
+  it.each([["empty", ""], ["no XML", "Tests: 3 passed"], ["cut off", ofNode.slice(0, -40)], ["something else", "<html><testcase/></html>"]])("is refused when it is %s", async (_, text) => {
+    expect(await readReport(Buffer.from(text))).toEqual(unreadable);
+  });
+  it("is refused when it is too large", async () => {
+    expect(await readReport(Buffer.alloc(4 * 1024 * 1024 + 1, " "))).toEqual({ ok: false, problem: "The test report is larger than 4 MB." });
+  });
+});

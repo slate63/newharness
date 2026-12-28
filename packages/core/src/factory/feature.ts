@@ -1,13 +1,12 @@
 import type { FeatureModule } from "../feature.ts";
 import type { UserSpace } from "../users/space.ts";
 import { factoryHandlers } from "./handlers.ts";
+import type { Judge } from "./judge.ts";
 import { isBuilding } from "./states.ts";
 import { type FactoryStore, factoryStore } from "./store.ts";
 
 /** Git, copies and files, as the line needs them. */
 export type Ground = object;
-/** Runs checks and tests in a workspace. */
-export type Judge = object;
 
 /** Whether an order that is being built needs this workspace: that of its line, or one of its copies. */
 const isNeeded = (kept: FactoryStore, space: UserSpace, workspaceId: string): boolean =>

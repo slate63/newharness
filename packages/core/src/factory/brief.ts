@@ -18,6 +18,19 @@ function partAt(line: string): keyof Brief | undefined {
   const name = text.replace(/[#*:]/g, "").trim().toLowerCase();
   return parts.find((part) => headings[part].toLowerCase() === name);
 }
+/** The part that begins at each line, if one does. Code between fences has no headings, whatever it looks like. */
+function startsIn(lines: readonly string[]): (keyof Brief | undefined)[] {
+  let fence: string | undefined;
+  return lines.map((line) => {
+    // Behind the marks of a list too. Backticks that end in the same line are no fence.
+    const [, marks, behind = ""] = /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+    if (fence === undefined) { fence = marks; return partAt(line); }
+    if (marks?.startsWith(fence) && !behind.trim()) fence = undefined;
+    return undefined;
+  });
+}
+/** Some models put the whole answer into a code block, with or without a sentence before it. */
+const unfenced = (answer: string): string => /^(?:(?![ \t]*(?:#|\*\*|```)).*\n)*```(?:markdown|md)?[ \t]*\n(\s*(?:#|\*\*)[\s\S]*)\n```$/.exec(answer.trim())?.[1] ?? answer;
 /** What stands behind each `- `. A line without one goes on with the item before it. */
 function itemsOf(lines: readonly string[]): string[] {
   const items: string[] = [];
@@ -30,14 +43,14 @@ function itemsOf(lines: readonly string[]): string[] {
   }
   return items;
 }
-/** Models often put a path between backticks and say something about it behind them. */
-const pathIn = (item: string): string => (/`([^`]+)`/.exec(item)?.[1] ?? item).trim().replace(/^(?:\/workspace\/|\.\/)/, "");
+/** Models often put a path between backticks and say something about it behind them, or behind a colon or in brackets. */
+const pathIn = (item: string): string => (/`([^`]+)`/.exec(item)?.[1] ?? item.replace(/(?:: | \().*$/, "")).trim().replace(/^(?:\/workspace\/|\.\/)/, "");
 
 /** Why the model wrote no brief, when it says before any heading that this is no bug or too large. */
-function refusalIn(lines: readonly string[]): string | undefined {
+function refusalIn(lines: readonly string[], starts: readonly unknown[]): string | undefined {
   for (const [index, line] of lines.entries()) {
-    if (partAt(line)) return undefined;
-    const text = line.replaceAll("**", "").replace(/^[\s#]+/, ""), said = /^(?:(not a bug)|too large)\s*(?::|$)/i.exec(text);
+    if (starts[index]) return undefined;
+    const text = line.replaceAll("**", "").replace(/^[\s#]+/, ""), said = /^(?:(not a bug)|too large)\s*(?::|[\u2013\u2014]|(?:-+|\.)(?=\s|$)|$)/i.exec(text);
     if (!said) continue;
     const reason = [text.slice(said[0].length), ...lines.slice(index + 1)].join("\n").trim();
     return `${said[1] ? "Not a bug" : "Too large"}: ${firstOf(reason, longestReason) || "The model gave no reason."}`;
@@ -47,12 +60,12 @@ function refusalIn(lines: readonly string[]): string | undefined {
 
 /** Reads what the model answered, which nobody has checked. `missing` names the parts that are not there or cannot be used, and `no` says why there is no brief. */
 export function readBrief(answer: string): { brief: Brief } | { missing: string[] } | { no: string } {
-  const lines = readable(answer).split("\n"), no = refusalIn(lines);
+  const lines = unfenced(readable(answer)).split("\n"), starts = startsIn(lines), no = refusalIn(lines, starts);
   if (no !== undefined) return { no };
   const found = new Map<keyof Brief, string[]>();
   let open: string[] | undefined;
-  for (const line of lines) {
-    const part = partAt(line);
+  for (const [index, line] of lines.entries()) {
+    const part = starts[index];
     // Of a part that comes twice the last one counts.
     if (part) found.set(part, (open = []));
     else open?.push(line);

@@ -410,11 +410,22 @@ describe("the brief of a work order", () => {
     expect(kept.orders(space)).toEqual([]);
   });
 
+  it("is turned down before its work is ended, so that nothing begins it again meanwhile", async () => {
+    const { server, ada, services, space, kept, jobsOf, create } = await begin(() => slow);
+    const { id } = await create(), heard: string[] = [];
+    await expect.poll(() => server.model.working.length).toBe(1);
+    // Told while the job is being cancelled.
+    services.jobs.owners.set("factory", { ended: (_space, _job, _owner, state) => { heard.push(`${state}: ${kept.order(space, id).state}`); } });
+    await ada.call("factory.turnDown", { id, reason: "Known." });
+    expect(heard).toEqual(["cancelled: turned-down"]);
+    expect(jobsOf(id)).toMatchObject([{ job: { state: "cancelled" } }]);
+  });
+
   it("asks the person when its job ended early, and goes on with a new job", async () => {
     // One step is all it may take, so it is paused after its first call.
     const { server, ada, space, kept, jobsOf, becomes, settled, create } = await begin(() => looks, { limits: { ...settings.limits, turns: 1 } });
     const { id } = await create(), asks = (of = id) => kept.order(space, of).asks;
-    await expect.poll(() => asks()).toMatchObject({ kind: "work-ended", text: expect.stringContaining("Paused after 1 steps") });
+    await expect.poll(() => asks()).toEqual({ kind: "work-ended", text: "The work on this step stopped before it was finished." });
     // It is not begun again by itself, and does not hold up the next one.
     const { id: another } = await create("Another");
     await expect.poll(() => asks(another)?.kind).toBe("work-ended");

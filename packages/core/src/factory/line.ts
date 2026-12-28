@@ -57,9 +57,10 @@ export class Factory {
     return sentOrder(this.#kept.change(space, id, { state: "waiting" }));
   }
   async turnDown(space: UserSpace, { id, reason }: { id: string; reason: string }): Promise<WorkOrder> {
-    this.#kept.order(space, id);
+    // Before its work is ended, so that nobody begins it again meanwhile.
+    this.#kept.change(space, id, { state: "turned-down", asks: null, reason });
     await this.endWork(space, id);
-    return sentOrder(this.#kept.change(space, id, { state: "turned-down", asks: null, reason }));
+    return this.#sent(space, id);
   }
   /** Tries again what the order asks about. */
   async goOn(space: UserSpace, { id }: { id: string }): Promise<WorkOrder> {
@@ -133,7 +134,9 @@ export class Factory {
     }
     if (goingOn.includes(job.state)) return undefined;
     if (job.state === "finished") return job;
-    this.#ask(space, order, { kind: "work-ended", text: job.state === "cancelled" ? "The work on this step was cancelled." : job.problem || "The work on this step ended early." }, job.conversationId);
+    // What a paused job says of itself is how to go on in its conversation, and that moves no order.
+    const text = job.state === "cancelled" ? "The work on this step was cancelled." : job.state === "paused" ? "The work on this step stopped before it was finished." : job.problem || "The work on this step ended early.";
+    this.#ask(space, order, { kind: "work-ended", text }, job.conversationId);
     return undefined;
   }
 

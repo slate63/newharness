@@ -48,7 +48,9 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       if (orders.some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first.");
       kept.deleteLine(space, id);
       // A brief can still be written for one of them, and nobody would read it.
-      for (const order of orders) await factory.endWork(space, order.id);
+      const failed: unknown[] = [];
+      for (const order of orders) try { await factory.endWork(space, order.id); } catch (error) { failed.push(error); }
+      if (failed.length) throw failed[0];
       return {};
     }),
   },

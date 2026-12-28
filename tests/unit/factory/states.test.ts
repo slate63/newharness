@@ -68,8 +68,23 @@ describe("the brief in an answer of the model", () => {
   });
   it.each([
     ["**NOT A BUG:** works as meant", "Not a bug: works as meant"], ["I looked.\n\n## Too large:\nIt needs 30 files.", "Too large: It needs 30 files."], ["NOT A BUG", "Not a bug: The model gave no reason."],
+    ["NOT A BUG - works as meant", "Not a bug: works as meant"], ["**Too large** \u2014 it needs 30 files.", "Too large: it needs 30 files."], ["Too large\u2013it needs 30 files.", "Too large: it needs 30 files."], ["Not a bug. It works as meant.", "Not a bug: It works as meant."],
   ])("is none, with the reason, for %j", (text, no) => {
     expect(readBrief(text)).toEqual({ no });
+  });
+  it.each(["Not a bugfix.", "Too large-scale to say.", "Not a bug in list.ts only."])("is not refused by %j", (text) => {
+    expect(readBrief(`${text}\n\n${answer()}`)).toEqual({ brief });
+  });
+  it.each([
+    ["backticks", "```md\n## Files\n- other.ts\n```"], ["tildes around backticks", "~~~\n```\n## Files\n~~~"], ["a longer fence", "````\n```\n## Files\n```\n## Out of scope\n````"], ["a fence in a list", "- ```\n  ## Files\n  ```"],
+  ])("has no heading inside %s", (_, code) => {
+    expect(readBrief(answer({ "How to show it": code }))).toEqual({ brief: { ...brief, show: code } });
+  });
+  it("is read when all of it stands in a code block", () => {
+    for (const before of ["```markdown\n", "Here it is:\n\n```\n"]) expect(readBrief(`${before}${answer()}\n\`\`\`\n`)).toEqual({ brief });
+  });
+  it("names only the paths of its files, whatever is said about them", () => {
+    expect(readBrief(answer({ Files: "- src/total.ts: it adds\n- ./src/list.ts (shows: them)\n- app/(home)/page.tsx\n- `docs/a (b).md` (old)" }))).toEqual({ brief: { ...brief, files: ["src/total.ts", "src/list.ts", "app/(home)/page.tsx", "docs/a (b).md"] } });
   });
   it("is there also when a part of it begins with the words for none", () => {
     expect(readBrief(answer({ "What happens": "Not a bug: this is what the page says." }))).toMatchObject({ brief: { happens: "Not a bug: this is what the page says." } });

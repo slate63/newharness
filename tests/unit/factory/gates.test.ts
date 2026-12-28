@@ -144,6 +144,45 @@ Error: no file
         </testcase>
     </testsuite>
 </testsuites>`;
+/** Vitest 5, with a `beforeAll` and an `afterAll` that fail in a group, and a test that fails. */
+const ofVitestGroups = String.raw`<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="6" failures="3" errors="0" time="0.005067667">
+    <testsuite name="groups.test.ts" timestamp="2026-12-28T21:21:16.921Z" hostname="sandbox" tests="6" failures="3" errors="0" skipped="2" time="0.005067667">
+        <testcase classname="groups.test.ts" name="broken &gt; one" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="groups.test.ts" name="broken &gt; inner &gt; two" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="groups.test.ts" name="late &gt; three" time="0.0004955">
+        </testcase>
+        <testcase classname="groups.test.ts" name="real &gt; fails" time="0.001905958">
+            <failure message="expected 1 to be 2 // Object.is equality" type="AssertionError">
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ groups.test.ts:12:33
+            </failure>
+        </testcase>
+        <testcase classname="groups.test.ts" name="broken" time="0.001828667">
+            <failure message="no database" type="Error">
+Error: no database
+ ❯ groups.test.ts:3:27
+            </failure>
+        </testcase>
+        <testcase classname="groups.test.ts" name="late" time="0.000868666">
+            <failure message="still open" type="Error">
+Error: still open
+ ❯ groups.test.ts:8:26
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>`;
 /** pytest 8, with a fixture that fails. */
 const ofPytest = String.raw`<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="1" skipped="1" tests="4" time="0.025" timestamp="2026-12-28T16:17:15.879059+00:00" hostname="sandbox"><testcase classname="test_sums" name="test_adds" time="0.000" /><testcase classname="test_sums.TestSums" name="test_subtracts" time="0.000"><failure message="AssertionError: &lt;a&gt; &amp; &quot;b&quot;&#10;assert (2 - 1) == 2">self = &lt;test_sums.TestSums object at 0x107e5be20&gt;
 
@@ -194,6 +233,18 @@ describe("a test report", () => {
     expect(report).toMatchObject({ tests, failures: [] });
     expect(report.outside).toHaveLength(outside.length);
     for (const what of outside) expect(report.outside).toContainEqual(expect.stringMatching(what));
+  });
+  it("counts a group of Vitest whose hook failed as no test, and still counts a test that failed in another group", () => {
+    const { tests, outside, failures } = countTests(ofVitestGroups), key = (name: string) => `groups.test.ts\ngroups.test.ts\n${name}`;
+    expect(outside).toEqual([expect.stringMatching(/^groups\.test\.ts > broken\n[^]*no database/), expect.stringMatching(/^groups\.test\.ts > late\n[^]*still open/)]);
+    expect(failures).toEqual([{ key: key("real > fails"), text: expect.stringContaining("expected 1 to be 2") }]);
+    expect(tests).toEqual([
+      { key: key("broken > one"), passed: 0, failed: 0, skipped: 1 }, { key: key("broken > inner > two"), passed: 0, failed: 0, skipped: 1 },
+      { key: key("late > three"), passed: 1, failed: 0, skipped: 0 }, { key: key("real > fails"), passed: 0, failed: 1, skipped: 0 },
+    ]);
+    // Only a name in the same file and class tells that it is a group.
+    const other = countTests(reportOf('<testcase classname="a.ts" name="n"><failure/></testcase><testcase classname="b.ts" name="n > m"/>'));
+    expect(other).toMatchObject({ outside: [], failures: [{ key: "a.ts\na.ts\nn" }] });
   });
   it("adds up tests with the same name", () => {
     const one = '<testcase classname="c" name="n"/>', failed = '<testcase classname="c" name="n"><failure/></testcase>';

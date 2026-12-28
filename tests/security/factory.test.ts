@@ -74,6 +74,12 @@ describe("the tests of a line", () => {
     expect(readdirSync(folder)).not.toContain("x");
   });
 
+  it("get the names of both files whole, with or without quotes around their marks", async () => {
+    const { test } = await start();
+    const one = `printf '%s|' {file} "{file}" '{file}'; echo '<testsuites>' > {report}; echo '<testcase name="a"/>' >> "{report}"; echo '</testsuites>' >> '{report}'`;
+    expect(await test(one, "a  b*")).toMatchObject({ result: { ok: true, output: "a  b*|a  b*|a  b*|" }, report: { tests: [{ key: "\n\na", passed: 1 }] } });
+  });
+
   it("do not pass without a report, whatever their exit code says", async () => {
     const { test } = await start();
     expect(await test("true {file} {report}", "a")).toMatchObject({ result: { ok: false, exitCode: 0, reason: "The test command wrote no report that can be read." }, report: null });

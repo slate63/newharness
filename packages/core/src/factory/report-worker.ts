@@ -26,6 +26,28 @@ const notItself = new Set(["hookFailed", "cancelledByParent"]);
 
 function casesIn(suite: Node): Node[] { return [...nodes(suite.testcase), ...nodes(suite.testsuite).flatMap(casesIn)]; }
 
+type Case = { test: Node; file: string; className: string; name: string };
+function caseOf(test: Node): Case {
+  const className = fromWorkspace(oneLine(attribute(test, "classname")));
+  return { test, className, name: oneLine(attribute(test, "name")), file: fromWorkspace(oneLine(attribute(test, "file"))) || (isPath(className) ? className : "") };
+}
+
+/** The parts of all names, each below the one before it. */
+type Names = Map<string, Names>;
+const partsOf = ({ file, className, name }: Case): string[] => [file, className, ...name.split(" > ")];
+/**
+ * Says which cases are groups. When a hook of a group fails, Vitest writes the group itself as a failed test, after its tests, whose names begin with its
+ * own. Each part of a name is looked at once, because a report can hold very many.
+ */
+function groupsIn(cases: Case[]): (one: Case) => boolean {
+  const all: Names = new Map();
+  for (const one of cases) {
+    let at = all;
+    for (const part of partsOf(one)) { const next: Names = at.get(part) ?? new Map(); at.set(part, next); at = next; }
+  }
+  return (one) => { let at: Names | undefined = all; for (const part of partsOf(one)) at = at?.get(part); return (at?.size ?? 0) > 0; };
+}
+
 /** What failed, with the message first. Some runners repeat it in the text. */
 function whyOf(problems: unknown[]): string {
   const texts = problems.map((problem) => {
@@ -41,13 +63,13 @@ export function countTests(xml: string): TestReport {
   const root = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@", cdataPropName: "#cdata", processEntities: false, parseTagValue: false, parseAttributeValue: false }).parse(xml, true) as Node;
   if (!("testsuites" in root || "testsuite" in root)) throw new Error("Not a test report.");
   const tests = new Map<string, TestCount>(), outside: string[] = [], failures: TestReport["failures"] = [];
-  for (const test of [...nodes(root.testsuites), root].flatMap(casesIn)) {
-    const className = fromWorkspace(oneLine(attribute(test, "classname"))), name = oneLine(attribute(test, "name"));
-    const file = fromWorkspace(oneLine(attribute(test, "file"))) || (isPath(className) ? className : "");
+  const cases = [...nodes(root.testsuites), root].flatMap(casesIn).map(caseOf), isGroup = groupsIn(cases);
+  for (const one of cases) {
+    const { test, file, className, name } = one;
     const errors = listOf(test.error), failed = listOf(test.failure), isSkipped = "skipped" in test;
     // A file that cannot load stands there as a failed test with the name of the file.
     const isFile = file !== "" && `/${file}`.endsWith(`/${fromWorkspace(name)}`);
-    if (errors.length || (failed.length && !isSkipped && (isFile || nodes(failed).some((failure) => notItself.has(attribute(failure, "type")))))) {
+    if (errors.length || (failed.length && !isSkipped && (isFile || isGroup(one) || nodes(failed).some((failure) => notItself.has(attribute(failure, "type")))))) {
       const where = [...new Set([file, name])].filter(Boolean).join(" > ");
       outside.push(firstOf(`${where}\n${whyOf([...errors, ...failed])}`.trim(), longestText));
       continue;

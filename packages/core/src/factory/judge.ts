@@ -24,7 +24,8 @@ const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** The end of what the command prints comes first, then its report between two marks. The names of the files are arguments, so that nothing in them is a command. */
 function scriptOf(command: string, file: string, seconds: number, mark: string): string {
-  const filled = command.replaceAll("{file}", () => '"$1"').replaceAll("{report}", () => '"$2"');
+  // Quotes that a person put around a mark go with it. They would end those that belong there.
+  const filled = command.replace(/(["']?)\{(file|report)\}\1/g, (_whole, _quotes, name) => (name === "file" ? '"$1"' : '"$2"'));
   return [
     `d=$(mktemp -d); timeout -k 5 ${seconds} bash -c ${quote(filled)} check ${quote(file)} "$d/report.xml" > "$d/out" 2>&1; code=$?`,
     `tail -c ${mostOutput} "$d/out"; printf '\\n%s\\n' ${mark}; head -c ${largestReport + 1} "$d/report.xml" 2>/dev/null; printf '\\n%s\\n' ${mark}; rm -rf "$d"; exit $code`,

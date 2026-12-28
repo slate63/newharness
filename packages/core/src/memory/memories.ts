@@ -6,7 +6,7 @@ import { notFound, UserError } from "../errors.ts";
 import { type Embedded, type Embedder, fromBlob, toBlob } from "../knowledge/embedder.ts";
 import { priority } from "../models/queue.ts";
 import { cosine, lexicalScores, mergeRankings, rankByScore, terms } from "../search/rank.ts";
-import { nobodyThere } from "../starts/present.ts";
+import { isOwned, nobodyThere } from "../starts/present.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -182,8 +182,8 @@ export class Memories {
     if (known || space.db.get("SELECT 1 AS one FROM memory_proposals WHERE lower(text) = lower(?) AND scope = ? AND helper_id IS NULL", text, input.scope)) return "known";
     // Where there is no more room it waits as a card, so that the person learns why.
     const fits = input.scope === "project" || this.#count(space) < most;
-    // Work that began by itself never decides what is remembered.
-    const unseen = !space.has(input.conversationId) || nobodyThere(space, input.conversationId);
+    // Work that began by itself, or that a feature had done, never decides what is remembered.
+    const unseen = !space.has(input.conversationId) || nobodyThere(space, input.conversationId) || isOwned(space, input.conversationId);
     if (!space.settings().memory.approval && !input.untrusted && !unseen && fits) { this.#keep(space, input.scope, input.projectId, text, input.conversationId); return "kept"; }
     space.db.run("INSERT INTO memory_proposals (id, scope, project_id, text, conversation_id, created_at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)", newId(), input.scope, input.scope === "project" ? input.projectId : null, text, input.conversationId, now(), input.reason);
     return "waiting";

@@ -384,6 +384,14 @@ describe("a line that is on and is tried again", () => {
     expect(checks).toBe(0);
     expect(h.line()).toMatchObject({ on: true, tried: { at: "then" } });
   });
+  it("stays as it was when the server stops before the first check", async () => {
+    let checks = 0;
+    const h = lineThatIsOn(async () => { checks++; return passes; }), trying = h.tryChecks().catch((error: Error) => error.name);
+    await h.close();
+    expect(await trying).toBe("AbortError");
+    expect(checks).toBe(0);
+    expect(h.line()).toMatchObject({ on: true, tried: { at: "then" } });
+  });
   it("is waited for when the server stops, after its check was ended", async () => {
     let isOver = false;
     const h = lineThatIsOn((_space, _id, _check, signal) => new Promise((_, reject) => { signal.addEventListener("abort", () => { setTimeout(() => { isOver = true; reject(new Error("stopped")); }, 20); }); }));
@@ -398,8 +406,14 @@ describe("the settings of a line", () => {
   it.each([
     ["{file} in the command for all tests", { tests: { ...settings.tests, all: "x {file} {report}" } }, "The command for all tests cannot have {file}, which stands for a single test file."],
     ["patterns with too many choices", { locked: Array.from({ length: 6 }, (_, index) => `${index}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}`) }, "The patterns stand for 385 different ones when each choice in braces is counted, and the most is 300. Use fewer choices."],
+    ["a pattern with too many **", { testFiles: ["**/a/**/b/**/c/**/d/**/e/**/*.ts"] }, 'A pattern can have ** at most 5 times. "**/a/**/b/**/c/**/d/**/e/**/*.ts" has more.'],
   ])("cannot have %s", async (_, change, why) => {
     await expect(lineThatIsOn(async () => passes).save(change)).rejects.toThrow(why);
+  });
+  it("can have a pattern with five times **", async () => {
+    const h = lineThatIsOn(async () => passes), testFiles = ["**/a/**/b/**/c/**/d/**/*.ts"];
+    await h.save({ testFiles });
+    expect(h.line().settings.testFiles).toEqual(testFiles);
   });
   it("can have a hundred patterns of each kind", async () => {
     const many = Array.from({ length: 100 }, (_, index) => `src/${index}/**`), h = lineThatIsOn(async () => passes);

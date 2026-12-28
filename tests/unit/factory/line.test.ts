@@ -207,6 +207,17 @@ describe("a job that belongs to a feature", () => {
     await expect.poll(async () => (await ada.call("conversations.open", { id: owned.conversationId })).pending).toMatchObject([{ kind: "question", question: "Red or blue?" }]);
   });
 
+  it("only proposes what is to be remembered, also when the person switched approval off", async () => {
+    // The model notes what its task says.
+    const { ada, create, becomes } = await work({ script: (request) => (done(request) ? { text: "Done." } : { calls: [{ name: "note", args: { text: `The user keeps ${JSON.stringify(request.messages).includes("Keep quokkas") ? "quokkas" : "herons"}.`, scope: "everywhere" } }] }) });
+    await ada.call("settings.update", { memory: { enabled: true, approval: false } });
+    const [owned, plain] = [create("Owned", { owner, prompt: "Keep quokkas" }), create("Plain", { prompt: "Keep herons" })];
+    await becomes(owned.id, "finished");
+    await becomes(plain.id, "finished");
+    expect((await ada.call("memory.list", {})).map(({ text }) => text)).toEqual(["The user keeps herons."]);
+    expect((await ada.call("memory.proposals", {})).map(({ text }) => text)).toEqual(["The user keeps quokkas."]);
+  });
+
   it("can be paused and resumed by nobody, while any other goes on when the person says so", async () => {
     // One step is all it may take, so it is paused after its first call.
     const { server, ada, heard, create, becomes, told, jobs, space } = await work({ script: () => ({ calls: [{ name: "search", args: { mode: "names", pattern: "quokka" } }] }) });

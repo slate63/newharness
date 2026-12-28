@@ -84,7 +84,10 @@ export class Jobs {
   alsoRunning: (userId: string) => number = () => 0;
   /** Given by the feature for starts. */
   starter: Starter | undefined;
-  /** The features that jobs can belong to, by name. Each hears how a job of its own ended, from inside the queue, unless the server or its database went away just then. */
+  /**
+   * The features that jobs can belong to, by name. Each hears how a job of its own ended, from inside the queue, unless the server or its database went
+   * away just then. It can hear of one end twice, such as when a person cancels a job that is being stopped at its time limit.
+   */
   readonly owners = new Map<string, { ended: (space: UserSpace, job: Job, owner: JobOwner, state: "finished" | "failed" | "paused" | "cancelled") => void }>();
   #interval: NodeJS.Timeout | undefined;
   #closed = false;
@@ -142,7 +145,7 @@ export class Jobs {
   }
   /** The jobs for one thing of a feature, the oldest first, also those that have ended. */
   ownedBy(space: UserSpace, feature: string, id: string): { job: Job; owner: JobOwner }[] {
-    return space.db.all("SELECT * FROM jobs WHERE body::jsonb->'owner'->>'feature' = ? AND body::jsonb->'owner'->>'id' = ? ORDER BY created_at", feature, id)
+    return space.db.all("SELECT * FROM jobs WHERE body::jsonb->'owner'->>'feature' = ? AND body::jsonb->'owner'->>'id' = ? ORDER BY created_at, id", feature, id)
       .map((row) => ({ job: this.#job(space, row), owner: (JSON.parse(String(row.body)) as Stored).owner as JobOwner }));
   }
   events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
@@ -202,7 +205,9 @@ export class Jobs {
     // Somebody is pausing or cancelling it already.
     if (this.#stopping.has(job.id)) return;
     this.#quietly(space, job.id, async () => {
-      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes. Resume it to go on.` }), "failed");
+      // Nobody can resume one that belongs to a feature.
+      const next = this.ownerOf(space, job.conversationId) ? "" : " Resume it to go on.";
+      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes.${next}` }), "failed");
     });
   }
   /** Ends what is over its limit, also when the machine slept past the timer, and writes the time down once a minute. */

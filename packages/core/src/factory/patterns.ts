@@ -37,9 +37,11 @@ export function matches(patterns: readonly string[], path: string): boolean {
 /** Asked for the last part of a path first, which leaves few. */
 export const isPackageFile = (path: string): boolean => matches(packageFiles, path.slice(path.lastIndexOf("/") + 1)) && matches(packageFiles, path);
 
-const mostPatterns = 300;
+const mostPatterns = 300, mostFolderStars = 5;
 /** Why these patterns of a line would take too long to compare, or undefined. */
 export function countProblem({ testFiles, locked }: LineSettings): string | undefined {
+  const deep = [...testFiles, ...locked].find((pattern) => pattern.split("**").length - 1 > mostFolderStars);
+  if (deep !== undefined) return `A pattern can have ** at most ${mostFolderStars} times. "${deep}" has more.`;
   const count = countOf([...testFiles, ...locked]);
   return count > mostPatterns ? `The patterns stand for ${count} different ones when each choice in braces is counted, and the most is ${mostPatterns}. Use fewer choices.` : undefined;
 }

@@ -38,6 +38,8 @@ export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, spa
       const [file] = await matching((await filesOf(s, space, workspaceId)).list, (path) => isTest(settings, path), 1);
       if (file === undefined) throw new UserError("conflict", "No file of the workspace matches the patterns for test files.");
 
+      // A server that stops now leaves the line as it was.
+      signal.throwIfAborted();
       // A try that is cut off counts for nothing, and orders begin only on a line whose checks passed.
       const before = kept.line(space, id), begun = kept.saveLine(space, { ...before, on: false, problem: "", tried: null });
       const results: CheckResult[] = [];

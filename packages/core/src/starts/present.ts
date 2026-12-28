@@ -12,3 +12,7 @@ export function startIdOf(space: UserSpace, conversationId: string): string | nu
 
 /** Whether work goes on here that began by itself, and the person has not joined it. */
 export const nobodyThere = (space: UserSpace, conversationId: string): boolean => startIdOf(space, conversationId) !== null && !present(space, conversationId);
+
+/** Whether the job of this conversation, or of the one it helps, belongs to a feature. */
+export const isOwned = (space: UserSpace, conversationId: string): boolean =>
+  space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ? AND body::jsonb->'owner' IS NOT NULL", rootOf(space, conversationId)) !== undefined;

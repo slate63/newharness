@@ -1,11 +1,42 @@
+import type { LineSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import type { Handlers } from "../server/services.ts";
+import { filesProblem } from "../helpers/scope.ts";
+import { savedAuthor } from "../pulls/commit.ts";
+import type { Handlers, Services } from "../server/services.ts";
+import type { UserSpace } from "../users/space.ts";
+import { type Judge, marksProblem } from "./judge.ts";
+import { filesOf, propose } from "./propose.ts";
 import { isBuilding } from "./states.ts";
-import { type FactoryStore, sentLine, sentOrder } from "./store.ts";
+import { type FactoryStore, sentLine, sentOrder, type StoredLine } from "./store.ts";
+import { tryLine } from "./try.ts";
 
 const notReady = (): UserError => new UserError("unavailable", "This is not ready yet.");
 
-export const factoryHandlers = (kept: FactoryStore): Handlers => ({
+/** The branch that the orders of a workspace begin on, or why it can have no line now. Fails for one that is not this person's. */
+function placeOf({ workspaceManager: manager }: Services, space: UserSpace, id: string): { base: string } | { problem: string } {
+  if (manager.kind(space, id) !== "clone" || manager.copyInfo(space, id)) return { problem: "A line needs a workspace that was cloned from a git host, and no copy of one." };
+  const doing = manager.doing(id), base = manager.branch(space, id);
+  if (doing) return { problem: `This workspace is busy: ${doing}.` };
+  if (!manager.trusted(space, id)) return { problem: "Trust this workspace first." };
+  return base === null ? { problem: "The workspace is on no branch. Choose or make a branch first." } : { base };
+}
+/** Why these settings cannot work, or undefined. */
+function settingsProblem({ tests: { all, one }, testFiles, locked }: LineSettings): string | undefined {
+  if (!all.includes("{report}")) return "The command for all tests needs {report}, where it writes its JUnit report.";
+  if (!one.includes("{report}") || !one.includes("{file}")) return "The command for one test file needs {file}, and {report}, where it writes its JUnit report.";
+  const wrong = [...testFiles, ...locked].find((pattern) => filesProblem([pattern]));
+  return wrong === undefined ? marksProblem(all) ?? marksProblem(one) : `"${wrong.slice(0, 200)}" cannot be used as a pattern. Give paths or patterns inside the workspace, such as src/**/*.test.ts, without "..".`;
+}
+/** Why a line cannot be switched on, or undefined. */
+function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, problem }: StoredLine): string | undefined {
+  if (!tried?.ok) return problem || "Try the checks first.";
+  const may = judge.offered(space, workspaceId);
+  if (!may.ok) return may.reason;
+  return savedAuthor(space) ? undefined : "Enter your name and address for commits first.";
+}
+
+/** `closing` ends what still runs when the server stops. */
+export const factoryHandlers = (kept: FactoryStore, judge: Judge, closing: AbortSignal): Handlers => ({
   "factory.lines": { run: (_p, { space }) => kept.lines(space).map(sentLine) },
   "factory.deleteLine": {
     run: ({ id }, { space }) => {
@@ -28,18 +59,39 @@ export const factoryHandlers = (kept: FactoryStore): Handlers => ({
       return {};
     },
   },
-
-  // Each looks up what it names first, so that somebody else's is refused as one that is not there.
-  "factory.propose": { run: ({ workspaceId }, { space }, s) => { s.workspaceManager.kind(space, workspaceId); throw notReady(); } },
-  "factory.saveLine": {
-    run: ({ id, workspaceId }, { space }, s) => {
-      if (id !== undefined) kept.line(space, id);
-      s.workspaceManager.kind(space, workspaceId);
-      throw notReady();
+  "factory.propose": {
+    run: async ({ workspaceId }, { space }, s) => {
+      const place = placeOf(s, space, workspaceId), may = judge.offered(space, workspaceId);
+      if ("problem" in place) return { settings: null, problem: place.problem };
+      return may.ok ? propose(await filesOf(s, space, workspaceId)) : { settings: null, problem: may.reason };
     },
   },
-  "factory.tryChecks": { run: ({ id }, { space }) => { kept.line(space, id); throw notReady(); } },
-  "factory.switchLine": { run: ({ id }, { space }) => { kept.line(space, id); throw notReady(); } },
+  "factory.saveLine": {
+    // Its commands run without a question from then on.
+    sensitive: true,
+    run: ({ id, workspaceId, name, settings }, { user, space }, s) => {
+      if (id !== undefined && kept.line(space, id).workspaceId !== workspaceId) throw new UserError("conflict", "A line stays with its workspace. Make another one for this workspace.");
+      const place = placeOf(s, space, workspaceId), problem = settingsProblem(settings);
+      if ("problem" in place) throw new UserError("conflict", place.problem);
+      if (problem !== undefined) throw new UserError("invalid", problem);
+      const line = kept.saveLine(space, { ...(id !== undefined && { id }), workspaceId, name, base: place.base, settings, on: false, problem: "", tried: null, packages: null });
+      s.accounts.audit(user.username, "factory line saved", name);
+      return sentLine(line);
+    },
+  },
+  "factory.tryChecks": { run: async ({ id }, { space }, s) => sentLine(await tryLine(s, kept, judge, space, id, closing)) },
+  "factory.switchLine": {
+    sensitive: ({ on }) => on,
+    run: ({ id, on }, { user, space }, s) => {
+      const line = kept.line(space, id), problem = on ? switchProblem(judge, space, line) : undefined;
+      if (problem !== undefined) throw new UserError("conflict", problem);
+      const saved = kept.saveLine(space, { ...line, on });
+      s.accounts.audit(user.username, `factory line switched ${on ? "on" : "off"}`, line.name);
+      return sentLine(saved);
+    },
+  },
+
+  // Each looks up what it names first, so that somebody else's is refused as one that is not there.
   "factory.create": { run: ({ lineId }, { space }) => { kept.line(space, lineId); throw notReady(); } },
   "factory.saveBrief": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
   "factory.approve": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },

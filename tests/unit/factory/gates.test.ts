@@ -347,7 +347,7 @@ function lineThatIsOn(check: Judge["check"], more = false) {
     refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => undefined, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
     alone: (_id: string, _doing: string, _inUse: () => unknown, work: () => Promise<unknown>) => work(),
   };
-  const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {} }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
+  const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {} }, jobs: { owners: new Map() }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
   const judge: Judge = { offered: () => ({ ok: true }), check, test: async () => ({ result: passes, report: { tests: [{ key: "a\nb\nc", passed: 1, failed: 0, skipped: 0 }], outside: [], failures: [] } }) };
   const { handlers, close } = factoryOf({ judge }).create(services);
   return {

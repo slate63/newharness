@@ -5,13 +5,12 @@ import { savedAuthor } from "../pulls/commit.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type Judge, marksProblem } from "./judge.ts";
+import type { Factory } from "./line.ts";
 import { countProblem } from "./patterns.ts";
 import { filesOf, propose } from "./propose.ts";
 import { isBuilding } from "./states.ts";
 import { type FactoryStore, sentLine, sentOrder, type StoredLine } from "./store.ts";
 import { tryLine } from "./try.ts";
-
-const notReady = (): UserError => new UserError("unavailable", "This is not ready yet.");
 
 /** The branch that the orders of a workspace begin on, or why it can have no line now. Fails for one that is not this person's. */
 function placeOf({ workspaceManager: manager }: Services, space: UserSpace, id: string): { base: string } | { problem: string } {
@@ -41,14 +40,17 @@ function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, pro
 /** Does work that can take long. It is ended and waited for when the server stops. */
 export type Lasting = <T>(work: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 
-export const factoryHandlers = (kept: FactoryStore, judge: Judge, lasting: Lasting): Handlers => ({
+export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Judge, lasting: Lasting): Handlers => ({
   "factory.lines": { run: (_p, { space }) => kept.lines(space).map(sentLine) },
   "factory.deleteLine": {
-    run: ({ id }, { space }) => {
-      if (kept.orders(space, id).some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first.");
+    run: ({ id }, { space }) => lasting(async () => {
+      const orders = kept.orders(space, id);
+      if (orders.some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first.");
       kept.deleteLine(space, id);
+      // A brief can still be written for one of them, and nobody would read it.
+      for (const order of orders) await factory.endWork(space, order.id);
       return {};
-    },
+    }),
   },
   "factory.orders": {
     run: ({ lineId }, { space }) => {
@@ -96,11 +98,17 @@ export const factoryHandlers = (kept: FactoryStore, judge: Judge, lasting: Lasti
     },
   },
 
-  // Each looks up what it names first, so that somebody else's is refused as one that is not there.
-  "factory.create": { run: ({ lineId }, { space }) => { kept.line(space, lineId); throw notReady(); } },
-  "factory.saveBrief": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
-  "factory.approve": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
-  "factory.release": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
-  "factory.goOn": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
-  "factory.turnDown": { run: ({ id }, { space }) => { kept.order(space, id); throw notReady(); } },
+  "factory.create": { run: (input, { space }) => factory.create(space, input) },
+  "factory.saveBrief": { run: (input, { space }) => factory.saveBrief(space, input) },
+  "factory.approve": {
+    run: (input, { user, space }, s) => {
+      const order = factory.approve(space, input);
+      // Without its title, which is the person's own business.
+      s.accounts.audit(user.username, "work order brief approved", `#${order.number}`);
+      return order;
+    },
+  },
+  "factory.release": { run: (input, { space }) => factory.release(space, input) },
+  "factory.goOn": { run: (input, { space }) => lasting(() => factory.goOn(space, input)) },
+  "factory.turnDown": { run: (input, { space }) => lasting(() => factory.turnDown(space, input)) },
 });

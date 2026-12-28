@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hashBrief, readBrief } from "../../../packages/core/src/factory/brief.ts";
 import { hasEnded, isBuilding, mayFollow } from "../../../packages/core/src/factory/states.ts";
 import { Brief, factoryAccess, LineSettings, OrderState } from "../../../packages/protocol/src/areas/factory.ts";
 
@@ -33,6 +34,53 @@ describe("what a line and a brief may hold", () => {
   });
   it("is at most eight checks for a line", () => {
     expect([0, 8, 9].map((count) => LineSettings.safeParse(settings(count)).success)).toEqual([true, true, false]);
+  });
+});
+
+describe("the brief in an answer of the model", () => {
+  const parts = {
+    "What happens": "The total is one too low.", "What should happen": "It is the sum of all jobs.", "How to show it": "Run this:\n\n```sh\n# with two jobs\nnode total.mjs\n```",
+    Files: "- `src/total.ts`: it adds\n- /workspace/src/list.ts", "Must hold afterwards": "- Two jobs of 1 give 2.\n- No job gives 0,\n  and not nothing.", "Out of scope": "How the list looks.",
+  };
+  const answer = (change: Partial<Record<keyof typeof parts, string | undefined>> = {}) =>
+    Object.entries({ ...parts, ...change }).flatMap(([name, text]) => (text === undefined ? [] : [`## ${name}\n${text}`])).join("\n\n");
+  const brief: Brief = {
+    happens: parts["What happens"], should: parts["What should happen"], show: parts["How to show it"], files: ["src/total.ts", "src/list.ts"],
+    statements: ["Two jobs of 1 give 2.", "No job gives 0, and not nothing."], outOfScope: parts["Out of scope"],
+  };
+  const items = (count: number) => Array.from({ length: count }, (_, n) => `- Statement ${n}`).join("\n");
+
+  it("is read with all its parts, however the headings are written", () => {
+    expect(readBrief(answer())).toEqual({ brief });
+    expect(readBrief(`Here it is.\n\n${answer()}`)).toEqual({ brief });
+    expect(readBrief(answer().replace("## What happens", "**WHAT HAPPENS:**").replace("## Files", "### **files**").replace("## Out of scope", "# Out Of Scope:"))).toEqual({ brief });
+    expect(Brief.safeParse(brief).success).toBe(true);
+  });
+  it.each<[string, Parameters<typeof answer>[0], string[]]>([
+    ["a part that is not there", { "Must hold afterwards": undefined }, ["Must hold afterwards"]], ["two parts that are empty", { "What happens": " ", Files: "" }, ["What happens", "Files"]],
+    ["one statement", { "Must hold afterwards": items(1) }, ["Must hold afterwards"]], ["six statements", { "Must hold afterwards": items(6) }, ["Must hold afterwards"]],
+    ["a part that is too long", { "Out of scope": "a".repeat(20_001) }, ["Out of scope"]],
+  ])("lacks %s", (_, change, missing) => {
+    expect(readBrief(answer(change))).toEqual({ missing });
+  });
+  it("lacks everything when the answer is something else", () => {
+    expect(readBrief("I could not find it.")).toEqual({ missing: Object.keys(parts) });
+  });
+  it.each([
+    ["**NOT A BUG:** works as meant", "Not a bug: works as meant"], ["I looked.\n\n## Too large:\nIt needs 30 files.", "Too large: It needs 30 files."], ["NOT A BUG", "Not a bug: The model gave no reason."],
+  ])("is none, with the reason, for %j", (text, no) => {
+    expect(readBrief(text)).toEqual({ no });
+  });
+  it("is there also when a part of it begins with the words for none", () => {
+    expect(readBrief(answer({ "What happens": "Not a bug: this is what the page says." }))).toMatchObject({ brief: { happens: "Not a bug: this is what the page says." } });
+  });
+  it("holds nothing that a person cannot see", () => {
+    expect(readBrief(answer({ "Out of scope": "How\u200b the \u202elist looks.\u0007" }))).toEqual({ brief });
+  });
+  it("has another hash after any change, and the same whatever the order of its fields", () => {
+    const changes: Partial<Brief>[] = [{ happens: "x" }, { should: "x" }, { show: "x" }, { files: ["src/total.ts"] }, { statements: [...brief.statements].reverse() }, { outOfScope: "" }];
+    expect(new Set([brief, ...changes.map((change) => ({ ...brief, ...change }))].map(hashBrief)).size).toBe(7);
+    expect(hashBrief(Object.fromEntries(Object.entries(brief).reverse()) as Brief)).toBe(hashBrief(brief));
   });
 });
 

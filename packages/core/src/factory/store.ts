@@ -90,10 +90,12 @@ export class FactoryStore {
     const rows = lineId === undefined ? space.db.all(`SELECT ${columns} FROM work_orders ORDER BY number`) : space.db.all(`SELECT ${columns} FROM work_orders WHERE line_id = ? ORDER BY number`, lineId);
     return rows.map((row) => this.#order(row));
   }
-  /** Those that a step is at work on, of all lines. */
-  building(space: UserSpace): StoredOrder[] {
-    return space.db.all(`SELECT ${columns} FROM work_orders WHERE state IN (${steps.map(() => "?").join(", ")})`, ...steps).map((row) => this.#order(row)).filter(isBuilding);
+  /** Those of all lines in one of these states, the oldest first. */
+  inState(space: UserSpace, ...states: OrderState[]): StoredOrder[] {
+    return space.db.all(`SELECT ${columns} FROM work_orders WHERE state IN (${states.map(() => "?").join(", ")}) ORDER BY number`, ...states).map((row) => this.#order(row));
   }
+  /** Those that a step is at work on, of all lines. */
+  building(space: UserSpace): StoredOrder[] { return this.inState(space, ...steps).filter(isBuilding); }
   /** One of this person's, or it is not there. */
   order(space: UserSpace, id: string): StoredOrder {
     const row = space.db.get(`SELECT ${columns} FROM work_orders WHERE id = ?`, id);

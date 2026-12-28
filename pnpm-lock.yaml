@@ -192,8 +192,8 @@ importers:
         specifier: workspace:*
         version: link:../sandbox
       diff:
-        specifier: ^9.0.0
-        version: 9.0.0
+        specifier: ^10.0.1
+        version: 10.0.1
       docx:
         specifier: 9.17.0
         version: 9.17.0
@@ -259,8 +259,8 @@ importers:
         version: link:../protocol
     devDependencies:
       diff:
-        specifier: 8.0.4
-        version: 8.0.4
+        specifier: 10.0.1
+        version: 10.0.1
       ignore:
         specifier: 5.3.2
         version: 5.3.2
@@ -1647,12 +1647,11 @@ packages:
   diff3@0.0.3:
     resolution: {integrity: sha512-iSq8ngPOt0K53A6eVr4d5Kn6GNrM2nQZtC740pzIriHtn4pOQ2lyzEXQMBeVcWERN0ye7fhBsk9PbLLQOnUx/g==}
 
+  diff@10.0.1:
+    resolution: {integrity: sha512-fWUzbsVHDNoW/++dd0s3nrRiidk2uU12VJYV+km5D1KrDmYeBytG2aNcdHQqB/M2dHGBtrKAV2/sFVCvk1392w==}
+
   diff@8.0.4:
     resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
-    engines: {node: '>=0.3.1'}
-
-  diff@9.0.0:
-    resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
 
   docx@9.17.0:
@@ -3928,9 +3927,9 @@ snapshots:
 
   diff3@0.0.3: {}
 
-  diff@8.0.4: {}
+  diff@10.0.1: {}
 
-  diff@9.0.0: {}
+  diff@8.0.4: {}
 
   docx@9.17.0:
     dependencies:

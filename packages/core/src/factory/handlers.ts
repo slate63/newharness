@@ -85,10 +85,11 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       if (problem !== undefined) throw new UserError("invalid", problem);
       const line = kept.saveLine(space, { ...(id !== undefined && { id }), workspaceId, name, base: place.base, settings, on: false, problem: "", tried: null, packages: null });
       s.accounts.audit(user.username, "factory line saved", name);
+      factory.look(space);
       return sentLine(line);
     },
   },
-  "factory.tryChecks": { run: async ({ id }, { space }, s) => sentLine(await lasting((signal) => tryLine(s, kept, judge, space, id, signal))) },
+  "factory.tryChecks": { run: async ({ id }, { space }, s) => lasting(async (signal) => { try { return sentLine(await tryLine(s, kept, judge, space, id, signal)); } finally { factory.look(space); } }) },
   "factory.switchLine": {
     sensitive: ({ on }) => on,
     run: ({ id, on }, { user, space }, s) => {
@@ -96,6 +97,7 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       if (problem !== undefined) throw new UserError("conflict", problem);
       const saved = kept.saveLine(space, { ...line, on });
       s.accounts.audit(user.username, `factory line switched ${on ? "on" : "off"}`, line.name);
+      factory.look(space);
       return sentLine(saved);
     },
   },

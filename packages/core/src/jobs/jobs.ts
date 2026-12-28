@@ -148,6 +148,11 @@ export class Jobs {
     return space.db.all("SELECT * FROM jobs WHERE body::jsonb->'owner'->>'feature' = ? AND body::jsonb->'owner'->>'id' = ? ORDER BY created_at, id", feature, id)
       .map((row) => ({ job: this.#job(space, row), owner: (JSON.parse(String(row.body)) as Stored).owner as JobOwner }));
   }
+  /** Whom the jobs of a feature belong to that have not ended. A paused one counts too. */
+  openOf(space: UserSpace, feature: string): JobOwner[] {
+    return space.db.all("SELECT body FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device', 'paused') AND body::jsonb->'owner'->>'feature' = ?", feature)
+      .map((row) => (JSON.parse(String(row.body)) as Stored).owner as JobOwner);
+  }
   events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
     this.get(space, id);
     return space.db.all("SELECT * FROM job_events WHERE job_id = ? AND seq > ? ORDER BY seq", id, afterSeq).map((row) => ({ jobId: id, seq: Number(row.seq), at: String(row.at), kind: row.kind as JobEvent["kind"], body: JSON.parse(String(row.body)) as unknown }));

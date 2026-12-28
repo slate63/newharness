@@ -2,14 +2,20 @@
  * A real server with its database.
  * @module-tag slow
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { UserError } from "../../../packages/core/src/errors.ts";
+import type { FeatureModule } from "../../../packages/core/src/feature.ts";
 import { hashBrief } from "../../../packages/core/src/factory/brief.ts";
+import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
+import { type Ground, groundOf } from "../../../packages/core/src/factory/ground.ts";
+import type { Judge } from "../../../packages/core/src/factory/judge.ts";
 import { featureModules } from "../../../packages/core/src/features.ts";
 import { factoryStore, type StoredOrder } from "../../../packages/core/src/factory/store.ts";
 import type { JobOwner, NewJob } from "../../../packages/core/src/jobs/jobs.ts";
 import { snapshotsOf } from "../../../packages/core/src/snapshots/service.ts";
+import { copyWork } from "../../../packages/core/src/workspace/copy-work.ts";
 import type { Brief, LineSettings, OrderState } from "../../../packages/protocol/src/index.ts";
 import type { FakeReply, FakeRequest, Script } from "../../fixtures/fake-model.ts";
 import { briefOf, callsMcp, isHelper, leavingOn, stepsOf } from "../../fixtures/leaving.ts";
@@ -598,5 +604,289 @@ describe("the brief of a work order", () => {
     const said = [jobsOf(id)[0]?.job.conversationId ?? "", step.conversationId].flatMap((each) => space.storeFor(each).path(each).flatMap((event) => (event.kind === "tool" ? [event.body.text] : [])));
     expect(said).toEqual([expect.stringContaining("Plan mode is on"), expect.stringContaining("Nobody is there to allow this.")]);
     expect(board.calls).toEqual(["post secret"]);
+  });
+});
+
+describe("an approved work order", () => {
+  const brief: Brief = { happens: "It breaks.", should: "It holds.", show: "Let it rain.", files: ["src/roof.ts"], statements: ["Rain stays outside.", "The door still opens."], outOfScope: "The colour." };
+  const file = "src/new.test.ts", old = "src/a.test.ts\n\nholds", its = `${file}\n\nshows it`;
+  const writes: FakeReply = { calls: [{ name: "write", args: { path: file, content: "two" } }] }, looks: FakeReply = { calls: [{ name: "search", args: { mode: "names", pattern: "roof" } }] };
+  const slow: FakeReply = { text: "word ".repeat(2000), delayMs: 20 };
+  const good: Script = (request) => (stepsOf(request) ? { text: "Done." } : writes), idle: Script = () => ({ text: "Done." });
+  type Tests = Awaited<ReturnType<Judge["test"]>>;
+  /** One run in which these tests passed and those failed. */
+  function ran(passed: string[], failed: string[] = []): Tests {
+    const count = (key: string) => ({ key, passed: Number(passed.includes(key)), failed: Number(failed.includes(key)), skipped: 0 });
+    return {
+      result: { name: "Tests", command: "test", ok: !failed.length, exitCode: failed.length ? 1 : 0, ms: 1, reason: failed.length ? "Ended with exit code 1." : "", output: failed.length ? "1 is not 2" : "" },
+      report: { tests: [...passed, ...failed].map(count), outside: [], failures: failed.map((key) => ({ key, text: "1 is not 2" })) },
+    };
+  }
+
+  /** What stands in for git and for the sandbox. The copies and the saved states are real. */
+  function standIn() {
+    const own = {
+      /** What was asked of both, in its order. */
+      did: [] as string[],
+      base: async (): Promise<{ commit: string } | { waits: string }> => ({ commit: "c0" }),
+      /** Awaited before the files of a copy are compared. */
+      comparing: async (_workspaceId: string): Promise<void> => {},
+      /** How the tests go: the new one is there or not, and is run alone or with all others. */
+      tests: async (isThere: boolean, isAlone: boolean, _signal: AbortSignal): Promise<Tests> => ran(isAlone ? [] : [old], isThere ? [its] : []),
+    };
+    const feature: FeatureModule = { name: "factory", create: (services) => {
+      const { workspaceManager: manager } = services;
+      const judge: Judge = {
+        offered: () => ({ ok: true }), check: async () => { throw new Error("There is no check."); },
+        test: async (space, id, _tests, only, signal) => { own.did.push(only === null ? "all" : "alone"); return own.tests(existsSync(join(manager.folder(space, id), file)), only !== null, signal); },
+      };
+      const real = groundOf(services, judge);
+      const ground: Ground = {
+        ...real, base: async () => { own.did.push("base"); return own.base(); },
+        copy: async (space, { id, lineId }) => {
+          own.did.push("copy");
+          const { copies } = copyWork(services), { id: workspaceId } = await copies.make(space, factoryStore(services).line(space, lineId).workspaceId, null, id);
+          return { workspaceId, branch: "work/garden", held: copies.held(space, workspaceId) ?? "" };
+        },
+        quiet: async (space, order) => { own.did.push("quiet"); await real.quiet(space, order); },
+        changed: async (space, id, held) => { own.did.push("changed"); await own.comparing(id); return real.changed(space, id, held); },
+      };
+      return factoryOf({ ground, judge }).create(services);
+    } };
+    return { own, features: featureModules.map((each) => (each.name === "factory" ? feature : each)) };
+  }
+  function lookingAt({ core: { services } }: TestServer, userId: string) {
+    const space = services.spaces.get(userId), kept = factoryStore(services), manager = services.workspaceManager;
+    const order = (id: string) => kept.order(space, id);
+    return {
+      services, space, kept, manager, order,
+      jobsOf: (id: string) => services.jobs.ownedBy(space, "factory", id).map(({ job, owner }) => ({ ...job, step: owner.step })),
+      becomes: (id: string, state: OrderState) => expect.poll(() => order(id).state, { timeout: 15_000 }).toBe(state),
+      asks: (id: string, asks: { kind: string; text: string }) => expect.poll(() => order(id).asks, { timeout: 15_000 }).toEqual(asks),
+      copies: (id: string) => manager.copiesOf(space, id),
+    };
+  }
+  async function begin(script: Script = good, limits: Partial<LineSettings["limits"]> = {}) {
+    const { own, features } = standIn(), server = await startTestServer({ script, features });
+    running.push(server);
+    const ada = await server.administrator(), userId = (await ada.call("server.info", {})).user.id, h = lookingAt(server, userId);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "Garden", kind: "scratch" });
+    mkdirSync(join(h.manager.folder(h.space, workspaceId), "src"));
+    writeFileSync(join(h.manager.folder(h.space, workspaceId), "src/a.test.ts"), "one");
+    const { id: lineId } = h.kept.saveLine(h.space, { workspaceId, name: "Garden", base: "main", settings: { ...settings, limits: { ...settings.limits, ...limits } }, on: true, problem: "", tried: null, packages: "p" });
+    /** An order whose brief waits for the person. */
+    const ready = (title = "It breaks") => { const { id } = h.kept.create(h.space, { lineId, title, report: "It breaks." }); h.kept.change(h.space, id, { state: "approve", brief, briefHash: "b", conversationId: "of the brief" }); return id; };
+    const approve = async (id: string) => { await ada.call("factory.approve", { id, briefHash: "b" }); return id; };
+    return { server, own, features, ada, userId, ...h, workspaceId, lineId, ready, approve };
+  }
+
+  it("gets a copy of its own, in which the model shows the bug with a test", async () => {
+    const { server, own, space, kept, manager, workspaceId, order, jobsOf, copies, becomes, ready, approve } = await begin();
+    const id = await approve(ready());
+    await becomes(id, "repair");
+    const [copy, ...others] = copies(workspaceId), [job, ...more] = jobsOf(id);
+    expect([others, more]).toEqual([[], []]);
+    expect(order(id)).toMatchObject({
+      workspaceId: copy, base: "c0", branch: "work/garden", packages: "p", settings: { testFiles: ["**/*.test.ts"] }, asks: null, try: 0, conversationId: null, test: file, shown: [its], changed: { files: 1, lines: 1, paths: [file] },
+    });
+    expect(order(id).testHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(kept.tests(space, id)).toEqual([{ key: old, passed: 1, failed: 0, skipped: 0 }]);
+    expect(manager.copyInfo(space, copy ?? "")?.madeFor).toBe(id);
+    expect(job).toMatchObject({ step: "reproduce:0", mode: "auto-run", workspaceId: copy, web: false, limits: { turns: 100, minutes: 60 }, state: "finished" });
+    expect(space.conversation(job?.conversationId ?? "")).toMatchObject({ hostsClosed: true });
+    // Nothing reached the person's own workspace.
+    expect(existsSync(join(manager.folder(space, workspaceId), file))).toBe(false);
+    expect(briefOf(server.model.requests[0] as FakeRequest)).toContain('<source name="brief">\n## What happens\nIt breaks.');
+    // Before each gate the copy is quiet.
+    expect(own.did).toEqual(["base", "copy", "quiet", "all", "quiet", "quiet", "changed", "alone", "alone", "all"]);
+    expect(kept.log(space, id).slice(2)).toMatchObject([
+      { state: "waiting" }, { state: "reproduce", reason: "" }, { state: "reproduce", reason: "Everything passed before any work.", results: [{ ok: true }] },
+      { state: "repair", reason: "A new test shows the bug.", conversationId: job?.conversationId, results: [{ name: `Tests of ${file}` }, { name: `Tests of ${file}` }, { name: "Tests" }] },
+    ]);
+  });
+
+  it("waits with the reason while its base cannot be used, and is tried again when the person says so", async () => {
+    const { own, ada, space, kept, order, asks, copies, workspaceId, becomes, ready, approve } = await begin();
+    const text = "The workspace has changes that are not committed.";
+    own.base = async () => ({ waits: text });
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text });
+    expect(order(id).state).toBe("waiting");
+    expect(copies(workspaceId)).toEqual([]);
+    const before = own.did.length;
+    await ada.call("factory.goOn", { id });
+    await expect.poll(() => own.did.length).toBeGreaterThan(before);
+    own.base = async () => ({ commit: "c1" });
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+    expect(order(id)).toMatchObject({ asks: null, base: "c1" });
+    // It is written down once.
+    expect(kept.log(space, id).filter(({ reason }) => reason === text)).toHaveLength(1);
+  });
+
+  it("is built alone, the oldest first", async () => {
+    const { server, order, jobsOf, copies, workspaceId, ready, approve } = await begin(() => slow);
+    const [first, second, third] = [ready(), ready(), ready()];
+    for (const id of [first, second, third]) await approve(id);
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    expect([first, second, third].map((id) => [order(id).state, jobsOf(id).length])).toEqual([["reproduce", 1], ["waiting", 0], ["waiting", 0]]);
+    expect(copies(workspaceId)).toHaveLength(1);
+  });
+
+  it("waits while three orders of its line hold a copy, until one of them is turned down", async () => {
+    const { services, ada, space, kept, workspaceId, order, asks, becomes, ready, approve } = await begin();
+    const held: string[] = [];
+    for (let at = 0; at < 3; at++) {
+      const id = ready(), { id: copy } = await copyWork(services).copies.make(space, workspaceId, null, id);
+      kept.change(space, id, { state: "waiting" });
+      kept.change(space, id, { state: "stopped", workspaceId: copy });
+      held.push(id);
+    }
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text: "Three orders of this line hold a copy. Decide on one first." });
+    expect(order(id).workspaceId).toBeNull();
+    await ada.call("factory.turnDown", { id: held[0] ?? "", reason: "No." });
+    await becomes(id, "repair");
+  });
+
+  it("does not begin with room for only one more copy", async () => {
+    const { ada, workspaceId, order, asks, copies, becomes, ready, approve } = await begin();
+    for (let at = 0; at < 4; at++) await ada.call("workspaces.copy", { id: workspaceId });
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text: "A work order needs room for two more copies of the workspace. Bring one back or delete it first." });
+    expect([order(id).state, copies(workspaceId).length]).toEqual(["waiting", 4]);
+    await ada.call("workspaces.delete", { id: copies(workspaceId)[0] ?? "" });
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+  });
+
+  it("stops before any work when a test fails already, and names it", async () => {
+    const { own, server, order, jobsOf, becomes, ready, approve } = await begin();
+    own.tests = async () => ran([], [old]);
+    const id = await approve(ready());
+    await becomes(id, "stopped");
+    expect(order(id).reason).toBe("Tests failed before any work. Ended with exit code 1. Failed: src/a.test.ts > holds.");
+    expect([jobsOf(id), server.model.requests]).toEqual([[], []]);
+  });
+
+  it("stops when two tries showed no bug, and tells the second why the first did not count", async () => {
+    const { server, own, space, kept, order, jobsOf, becomes, ready, approve } = await begin(idle);
+    const id = await approve(ready()), why = "Only one new test file may be added. Changed: nothing.";
+    await becomes(id, "stopped");
+    expect(order(id)).toMatchObject({ reason: "The bug could not be shown with a test.", test: null });
+    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
+    expect(server.model.requests.map((request) => briefOf(request).includes(`An earlier try did not count: ${why}`))).toEqual([false, true]);
+    expect(kept.log(space, id).slice(-2)).toMatchObject([{ state: "reproduce", reason: why }, { state: "stopped", reason: `The bug could not be shown with a test. ${why}` }]);
+    // The state before the work is judged once, and nothing runs for a try without a test.
+    expect(own.did.filter((each) => each === "all" || each === "alone")).toEqual(["all"]);
+    own.did.forEach((each, at) => { if (each === "changed") expect(own.did[at - 1]).toBe("quiet"); });
+  });
+
+  it("asks when its work ended early with nothing changed, and begins the same try again in a new job", async () => {
+    // One step is all it may take, so it is paused after its first call.
+    const { server, ada, order, jobsOf, asks, becomes, ready, approve } = await begin(() => looks, { turns: 1 });
+    const id = await approve(ready());
+    await asks(id, { kind: "work-ended", text: "The work on this step stopped before it was finished." });
+    expect(order(id)).toMatchObject({ state: "reproduce", try: 0 });
+    server.model.script = () => writes;
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+    expect(jobsOf(id).map(({ step, state }) => [step, state])).toEqual([["reproduce:0", "cancelled"], ["reproduce:1", "cancelled"]]);
+  });
+
+  it("is judged by its files when its work ended early but changed some, and that uses up the try", async () => {
+    const { own, server, space, kept, jobsOf, becomes, ready, approve } = await begin(() => writes, { turns: 1 });
+    own.tests = async (isThere, isAlone) => ran([...(isAlone ? [] : [old]), ...(isThere ? [its] : [])]);
+    const id = ready();
+    // The second try changes nothing, and ends well.
+    server.model.script = (request) => (briefOf(request).includes("An earlier try") ? { text: "Done." } : writes);
+    await approve(id);
+    await becomes(id, "stopped");
+    expect(kept.log(space, id).slice(-2)).toMatchObject([{ state: "reproduce", reason: "The new test did not fail." }, { state: "stopped" }]);
+    expect(jobsOf(id).map(({ step, state }) => [step, state])).toEqual([["reproduce:0", "cancelled"], ["reproduce:1", "finished"]]);
+  });
+
+  it("asks when a step cannot be done now, which uses up no try and holds up no other order", async () => {
+    const { own, ada, order, jobsOf, asks, becomes, ready, approve } = await begin();
+    const [first, second] = [ready(), ready()], text = "The files could not be compared.";
+    own.comparing = async (id) => { if (id === order(first).workspaceId) throw new UserError("unavailable", text); };
+    for (const id of [first, second]) await approve(id);
+    await asks(first, { kind: "cannot-now", text });
+    expect(order(first)).toMatchObject({ state: "reproduce", try: 0 });
+    await becomes(second, "repair");
+    expect(order(first).asks?.text).toBe(text);
+
+    await ada.call("factory.turnDown", { id: second, reason: "No." });
+    own.comparing = async () => {};
+    await ada.call("factory.goOn", { id: first });
+    await becomes(first, "repair");
+    // The gate is done again, and not the work.
+    expect(jobsOf(first).map(({ step }) => step)).toEqual(["reproduce:0"]);
+  });
+
+  it("stops when its copy was deleted", async () => {
+    const { own, ada, order, asks, ready, approve } = await begin();
+    own.comparing = async () => { throw new UserError("unavailable", "Not now."); };
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text: "Not now." });
+    await ada.call("workspaces.delete", { id: order(id).workspaceId ?? "" });
+    expect(await ada.call("factory.goOn", { id })).toMatchObject({ state: "stopped", asks: null, reason: "Its copy was deleted." });
+  });
+
+  it("is turned down while its tests run, which ends them, and the next one begins", async () => {
+    const { own, ada, order, becomes, ready, approve } = await begin();
+    const [first, second] = [ready(), ready()], usual = own.tests, stopped: string[] = [];
+    own.tests = (_isThere, _isAlone, signal) => new Promise((_, reject) => { signal.addEventListener("abort", () => { stopped.push(order(first).state); reject(new Error("Stopped.")); }, { once: true }); });
+    for (const id of [first, second]) await approve(id);
+    await expect.poll(() => own.did.at(-1), { timeout: 15_000 }).toBe("all");
+    own.tests = usual;
+    await ada.call("factory.turnDown", { id: first, reason: "No." });
+    expect(stopped).toEqual(["turned-down"]);
+    await becomes(second, "repair");
+    expect(order(first)).toMatchObject({ state: "turned-down", asks: null });
+  });
+
+  it("goes before briefs of its line that are not begun yet", async () => {
+    const { own, ada, lineId, order, jobsOf, ready, approve } = await begin(() => slow);
+    const looked = Promise.withResolvers<{ commit: string }>();
+    own.base = () => looked.promise;
+    const id = await approve(ready());
+    const { id: another } = await ada.call("factory.create", { lineId, title: "Another", report: "It leaks." });
+    await expect.poll(() => own.did).toContain("base");
+    expect(jobsOf(another)).toEqual([]);
+    looked.resolve({ commit: "c0" });
+    await expect.poll(() => jobsOf(another).length, { timeout: 15_000 }).toBe(1);
+    expect(order(id).state).toBe("reproduce");
+  });
+
+  it("goes on after a restart with the same copy and the same job, and copies that nobody names are deleted unless they were changed", async () => {
+    const { server, features, ada, userId, services, space, manager, workspaceId, order, jobsOf, ready, approve } = await begin(() => slow);
+    const id = await approve(ready());
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    const copy = order(id).workspaceId, [job] = jobsOf(id), make = () => copyWork(services).copies.make(space, workspaceId, null, "gone");
+    const [unchanged, changed] = [await make(), await make()];
+    writeFileSync(join(manager.folder(space, changed.id), "mine.txt"), "mine");
+    ada.close();
+    await server.stop();
+    running.length = 0;
+
+    server.model.script = good;
+    const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort, features });
+    running.push(again);
+    const h = lookingAt(again, userId);
+    await h.becomes(id, "repair");
+    expect(h.order(id).workspaceId).toBe(copy);
+    expect(h.jobsOf(id).map((each) => each.id)).toEqual([job?.id]);
+    await expect.poll(() => h.copies(workspaceId).toSorted()).toEqual([copy ?? "", changed.id].toSorted());
+    expect(unchanged.id).not.toBe(changed.id);
+  });
+
+  it("has no work going on once it was turned down, also when ending it failed then", async () => {
+    const { server, services, space, kept, jobsOf, ready, approve } = await begin(() => slow);
+    const id = await approve(ready());
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    kept.change(space, id, { state: "turned-down" });
+    services.jobs.owners.get("factory")?.ended(space, services.jobs.get(space, jobsOf(id)[0]?.id ?? ""), { feature: "factory", id, step: "" }, "failed");
+    await expect.poll(() => jobsOf(id).map(({ state }) => state)).toEqual(["cancelled"]);
   });
 });

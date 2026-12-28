@@ -8,10 +8,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { judgeOf } from "../../packages/core/src/factory/judge.ts";
 import { packagesHash } from "../../packages/core/src/factory/propose.ts";
 import { factoryStore } from "../../packages/core/src/factory/store.ts";
-import type { Check, LineSettings } from "../../packages/protocol/src/index.ts";
+import type { Brief, Check, LineSettings, OrderState } from "../../packages/protocol/src/index.ts";
 import { results } from "../fixtures/assistant.ts";
+import type { FakeReply, Script } from "../fixtures/fake-model.ts";
 import { GitHttp } from "../fixtures/git-http.ts";
-import { startLeaving, stepsOf } from "../fixtures/leaving.ts";
+import { briefOf, startLeaving, stepsOf } from "../fixtures/leaving.ts";
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const stop of cleanup.splice(0)) await stop(); });
@@ -100,20 +101,27 @@ const settingsWith = (checks: Check[]): LineSettings => ({
 const sum = { "src/sum.mjs": "export const sum = (a, b) => a + b;\n" };
 const testOf = (result: number) => `import { equal } from "node:assert/strict";\nimport { it } from "node:test";\nimport { sum } from "./sum.mjs";\nit("adds", () => { equal(sum(1, 1), ${result}); });\n`;
 
+const gitIn = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-c", "user.name=Somebody", "-c", "user.email=some@body.example", "-c", "protocol.file.allow=always", ...args], { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
 /** A person with a workspace that was cloned from a git host, with these files in it. */
 async function startCloned(files: Record<string, string>) {
   const h = await startLeaving(cleanup), { ada, services, space } = h;
   const host = await new GitHttp().listen(), work = mkdtempSync(join(tmpdir(), "nh-theirs-"));
   cleanup.push(() => { host.close(); for (const folder of [work, host.folder]) rmSync(folder, { recursive: true, force: true }); });
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Somebody", "-c", "user.email=some@body.example", "-c", "protocol.file.allow=always", ...args], { cwd: work, stdio: "ignore" });
-  git("init", "-q", "-b", "main");
-  for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(work, path)), { recursive: true }); writeFileSync(join(work, path), text); }
-  git("add", "-A"); git("commit", "-qm", "one"); git("push", "-q", host.repository("sums.git"), "main");
+  const repository = host.repository("sums.git");
+  /** Somebody else's commit with these files on the host. Gives its name. */
+  const push = (more: Record<string, string>): string => {
+    for (const [path, text] of Object.entries(more)) { mkdirSync(dirname(join(work, path)), { recursive: true }); writeFileSync(join(work, path), text); }
+    gitIn(work, "add", "-A"); gitIn(work, "commit", "-qm", "work"); gitIn(work, "push", "-q", repository, "main");
+    return gitIn(work, "rev-parse", "HEAD");
+  };
+  gitIn(work, "init", "-q", "-b", "main");
+  push(files);
   await ada.confirmed("server.updateSettings", { allowedPrivate: ["127.0.0.1"] });
   const { id: workspaceId } = await ada.call("workspaces.create", { name: "Sums", kind: "clone", url: host.address("sums.git") });
   const find = async () => (await ada.call("workspaces.list", {})).find((each) => each.id === workspaceId);
   await expect.poll(async () => { const { busy = "x", bytes = 0, problem = "" } = (await find()) ?? {}; return problem || (!busy && bytes > 0); }, { timeout: 30_000 }).toBe(true);
-  return { ...h, workspaceId, find, folder: services.workspaceManager.folder(space, workspaceId), trust: () => ada.call("workspaces.update", { id: workspaceId, trusted: true }) };
+  return { ...h, workspaceId, find, push, repository, folder: services.workspaceManager.folder(space, workspaceId), trust: () => ada.call("workspaces.update", { id: workspaceId, trusted: true }) };
 }
 /** The same with trust and a line. */
 async function startLine(files: Record<string, string>, settings: LineSettings) {
@@ -216,4 +224,95 @@ describe("a line", () => {
     await go(conversationId, (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "run", args: { command: "sleep 50", background: true } }] }));
     await expect(ada.call("factory.tryChecks", { id })).rejects.toThrow("A command is still running in the background in this workspace.");
   });
+});
+
+describe("a work order", () => {
+  const brief: Brief = { happens: "It takes away.", should: "It adds.", show: "Add 1 and 1.", files: ["src/sum.mjs"], statements: ["1 and 1 is 2.", "2 and 0 is 2."], outOfScope: "All else." };
+  /** The old test does not see the bug, and the new one does. */
+  const files = { "src/sum.mjs": "export const sum = (a, b) => a - b;\n", "src/sum.test.mjs": testOf(2).replace("sum(1, 1)", "sum(2, 0)") }, file = "src/new.test.mjs";
+  const writes: FakeReply = { calls: [{ name: "write", args: { path: file, content: testOf(2) } }] };
+  const runs = (command: string, background = false): FakeReply => ({ calls: [{ name: "run", args: { command, ...(background && { background }) } }] });
+
+  /** With a line that is on, and an order whose brief waits for the person. */
+  async function startOrder(script: Script = (request) => (stepsOf(request) ? { text: "Done." } : writes)) {
+    const h = await startLine(files, settingsWith([])), { ada, server, services, space, id: lineId } = h, kept = factoryStore(services);
+    await ada.call("settings.update", { git: { name: "Ada", email: "ada@home.example", forAssistant: false } });
+    expect((await ada.call("factory.tryChecks", { id: lineId })).problem).toBe("");
+    await ada.confirmed("factory.switchLine", { id: lineId, on: true });
+    server.model.script = script;
+    const { id } = kept.create(space, { lineId, title: "It takes away", report: "1 and 1 is 0." });
+    kept.change(space, id, { state: "approve", brief, briefHash: "b" });
+    const order = () => kept.order(space, id);
+    return {
+      ...h, lineId, id, order, log: () => kept.log(space, id), approve: () => ada.call("factory.approve", { id, briefHash: "b" }), goOn: () => ada.call("factory.goOn", { id }),
+      waits: (text: string) => expect.poll(() => { const { state, asks } = order(); return { state, asks }; }, { timeout: 60_000 }).toEqual({ state: "waiting", asks: { kind: "cannot-now", text } }),
+      becomes: (state: OrderState) => expect.poll(() => { const { state: now, asks, reason } = order(); return now === state ? now : { now, asks, reason }; }, { timeout: 90_000 }).toBe(state),
+      copy: () => services.workspaceManager.folder(space, order().workspaceId ?? ""),
+    };
+  }
+
+  it("begins on the newest commit of the host, on a branch of its own in a copy, and shows the bug there", async () => {
+    const { push, repository, folder, order, approve, becomes, copy } = await startOrder();
+    const newest = push({ "later.txt": "later\n" });
+    expect(gitIn(folder, "rev-parse", "HEAD")).not.toBe(newest);
+    await approve();
+    await becomes("repair");
+    expect(order()).toMatchObject({ base: newest, test: file, shown: [`${file}\ntest\nadds`], changed: { files: 1, paths: [file] }, asks: null, try: 0 });
+    const branch = order().branch ?? "";
+    expect(branch).toMatch(/^work\//);
+    expect([gitIn(copy(), "rev-parse", "HEAD"), gitIn(copy(), "symbolic-ref", "--short", "HEAD"), gitIn(copy(), "status", "--porcelain")]).toEqual([newest, branch, `?? ${file}`]);
+    // The person's workspace was only brought forward, and the host has got nothing.
+    expect([gitIn(folder, "rev-parse", "HEAD"), gitIn(folder, "symbolic-ref", "--short", "HEAD"), gitIn(folder, "status", "--porcelain")]).toEqual([newest, "main", ""]);
+    expect(gitIn(repository, "for-each-ref", "--format=%(objectname) %(refname)")).toBe(`${newest} refs/heads/main`);
+  }, 180_000);
+
+  it("waits while the workspace has a changed file, is on another branch or has commits of its own, and says which", async () => {
+    const { ada, workspaceId, folder, order, approve, goOn, waits } = await startOrder();
+    writeFileSync(join(folder, "src/mine.mjs"), "");
+    await approve();
+    await waits("The workspace has changes that are not committed.");
+    rmSync(join(folder, "src/mine.mjs"));
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "other", create: true });
+    await goOn();
+    await waits("The workspace is not on its base branch main.");
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "main" });
+    writeFileSync(join(folder, "mine.txt"), "mine\n");
+    gitIn(folder, "add", "mine.txt"); gitIn(folder, "commit", "-qm", "mine");
+    const mine = gitIn(folder, "rev-parse", "HEAD");
+    await goOn();
+    await waits("The workspace has commits that its git host does not have.");
+    expect([gitIn(folder, "rev-parse", "HEAD"), order().workspaceId]).toEqual([mine, null]);
+  }, 180_000);
+
+  it("waits for the person's trust when the newest commits changed the instructions", async () => {
+    const { push, trust, approve, goOn, waits, becomes } = await startOrder();
+    push({ "AGENTS.md": "Do as you like.\n" });
+    await approve();
+    await waits("The workspace needs your trust again, because its instructions changed.");
+    await trust();
+    await goOn();
+    await becomes("repair");
+  }, 180_000);
+
+  it("waits when the newest commits changed the packages, until the checks were tried again", async () => {
+    const { ada, push, lineId, approve, waits, becomes } = await startOrder();
+    push({ "package.json": '{ "type": "module" }\n' });
+    await approve();
+    await waits("The packages changed. Install them and try the checks again.");
+    await ada.call("factory.tryChecks", { id: lineId });
+    await becomes("repair");
+  }, 180_000);
+
+  it("is judged only after every command that the model left running has ended", async () => {
+    const { log, copy, approve, becomes } = await startOrder((request) => {
+      const step = stepsOf(request);
+      if (briefOf(request).includes("An earlier try")) return step ? { text: "Done." } : runs("rm src/noise.txt");
+      return [writes, runs("while true; do echo x >> src/noise.txt; sleep 0.05; done", true), runs("until test -e src/noise.txt; do sleep 0.05; done")][step] ?? { text: "Done." };
+    });
+    await approve();
+    await becomes("repair");
+    expect(log().map(({ reason }) => reason)).toContain("Only one new test file may be added. Changed: src/new.test.mjs, src/noise.txt.");
+    // It would be there again.
+    expect(readdirSync(join(copy(), "src")).toSorted()).toEqual(["new.test.mjs", "sum.mjs", "sum.test.mjs"]);
+  }, 180_000);
 });

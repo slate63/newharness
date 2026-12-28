@@ -18,11 +18,11 @@ export type StartCopy = { workspaceId: string } | { skipped: string };
 /** Copies for work that has one of its own: they are made before the work begins, taken over as a branch, and cleared away. */
 export class CopyWork {
   readonly #s: Services;
-  readonly #copies: Copies;
+  readonly copies: Copies;
   readonly #back: BringBack;
   /** Copies that are being made for a conversation, by its id. */
   readonly #making = new Map<string, Promise<void>>();
-  constructor(services: Services, copies: Copies, back: BringBack) { this.#s = services; this.#copies = copies; this.#back = back; }
+  constructor(services: Services, copies: Copies, back: BringBack) { this.#s = services; this.copies = copies; this.#back = back; }
 
   /**
    * Makes the copy that a new conversation wants. It begins at once, and the first message waits for it. A conversation keeps that it wants one until
@@ -54,7 +54,7 @@ export class CopyWork {
     const manager = this.#s.workspaceManager;
     if (!manager.has(space, workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
     // Made just before the server stopped.
-    const copy = this.#copies.copiesOf(space, workspaceId).find((each) => manager.copyInfo(space, each)?.conversationId === id) ?? (await this.#copies.make(space, workspaceId, id)).id;
+    const copy = this.copies.copiesOf(space, workspaceId).find((each) => manager.copyInfo(space, each)?.conversationId === id) ?? (await this.copies.make(space, workspaceId, id)).id;
     if (!space.has(id)) { await deleteWorkspace(this.#s, space, copy); return; }
     // Whatever was opened of the original for this conversation is closed.
     await this.#s.workspaces.close(id);
@@ -95,7 +95,7 @@ export class CopyWork {
   async forStart(space: UserSpace, workspaceId: string, kept: string | undefined): Promise<StartCopy> {
     const manager = this.#s.workspaceManager;
     const root = manager.rootOf(space, workspaceId);
-    if (kept === undefined || !manager.has(space, kept) || kept === root || manager.rootOf(space, kept) !== root) return { workspaceId: (await this.#copies.make(space, workspaceId, null)).id };
+    if (kept === undefined || !manager.has(space, kept) || kept === root || manager.rootOf(space, kept) !== root) return { workspaceId: (await this.copies.make(space, workspaceId, null)).id };
     if (await this.#back.count(space, kept)) return { skipped: notBroughtBack };
     await this.#back.refresh(space, kept);
     manager.touch(space, kept);

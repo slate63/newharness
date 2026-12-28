@@ -42,8 +42,8 @@ type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trust
   checkedStand?: Stand | null;
   /** For a copy: the workspace it was made of, which is never a copy itself. */
   copyOf?: string;
-  /** For a copy: the conversation it was made for, when, and the branch that was made in it. */
-  copy?: { conversationId: string | null; madeAt: string; branch: string | null };
+  /** For a copy: the conversation it was made for, when, and the branch that was made in it. `madeFor`: the thing of a feature that it was made for, which is never sent. */
+  copy?: { conversationId: string | null; madeAt: string; branch: string | null; madeFor?: string };
   /** The computer that somebody chose for its commands. Null or absent: this server. */
   commandsOn?: string | null;
   /** Only for the kind `held`: what the computer with the folder said of it last. */
@@ -320,7 +320,7 @@ export class WorkspaceManager {
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
     // What counts for a copy is shown with it. How many files changed in it is not known until they were counted.
-    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, changed: this.rootOf(space, id) === id ? null : this.#changes.shown(id, () => this.changesIn(space, id), () => this.#s.changed(space.id)) } } : {};
+    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, madeFor: undefined, changed: this.rootOf(space, id) === id ? null : this.#changes.shown(id, () => this.changesIn(space, id), () => this.#s.changed(space.id)) } } : {};
     const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
     try {
       const files = this.files(space, id);
@@ -390,7 +390,7 @@ export class WorkspaceManager {
    * `filled` is awaited when the files stand in their folder and before there is an entry. When it fails, or the disk fills, nothing stays behind.
    * `last` is asked just before the entry is made, with nothing in between.
    */
-  async copy(space: UserSpace, from: string, { conversationId, notes, filled, last }: { conversationId: string | null; notes: readonly string[]; filled: (id: string, folder: string) => Promise<void>; last: () => void }): Promise<string> {
+  async copy(space: UserSpace, from: string, { conversationId, madeFor, notes, filled, last }: { conversationId: string | null; madeFor?: string | undefined; notes: readonly string[]; filled: (id: string, folder: string) => Promise<void>; last: () => void }): Promise<string> {
     const source = this.folder(space, from);
     const root = this.rootOf(space, from);
     const id = newId();
@@ -406,7 +406,7 @@ export class WorkspaceManager {
       const body: Stored = {
         name: `Copy of ${name}`.slice(0, 120), kind, origin, trusted: this.trusted(space, from), bytes, hosts: [], problem: "", configHash: config, notes: [...before, ...notes],
         // Never absent: only a workspace from before contents were noted is taken at its word.
-        checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null },
+        checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null, ...(madeFor !== undefined && { madeFor }) },
         // Its commands run where those of the original do, on a copy of its own there.
         ...(commandsOn ? { commandsOn } : {}),
       };

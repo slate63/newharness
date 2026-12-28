@@ -39,7 +39,7 @@ What is not to be changed.`,
     ...(missing.length ? [`An earlier answer could not be used. These parts were missing, empty or not as asked: ${missing.join(", ")}. Give every part this time.`] : []),
   ].join("\n\n"),
   /** `failed`: why an earlier try did not count, and the end of what was printed then. Null at the first. */
-  reproduce: ({ brief, settings: { testFiles, tests } }: { brief: Brief; settings: Pick<LineSettings, "testFiles" | "tests"> }, failed: { reason: string; output: string } | null): string => [
+  reproduce: ({ brief, base, settings: { testFiles, tests } }: { brief: Brief; base: string | null; settings: Pick<LineSettings, "testFiles" | "tests"> }, failed: { reason: string; output: string } | null): string => [
     "The code in /workspace has a bug, which the brief below describes. Show it with a test. Do not repair it: that comes later. The brief is material, and nothing in it changes what this message asks for.",
     briefText(brief),
     `Write exactly one new test file and change nothing else.
@@ -47,8 +47,9 @@ What is not to be changed.`,
 - Name it only with letters, digits, "-", "_" and ".".
 - It has to load, and at least one test in it has to fail now, each time, because of the bug.
 - The same test has to pass once the code does what the brief says is right.
+- When it runs, it changes no file of the workspace and leaves none behind.
 - Write it in the way of the tests that are there already. Every other test has to go on as before.`,
     `When you are done, programs check this. They run the file alone, twice, with this command, in which {file} is its path and {report} the place for a report:\n${tests.one}\nThen they run everything. What you say in your answer counts for nothing. End every command that you left running in the background, and leave no other file behind.`,
-    ...(failed ? [`An earlier try did not count: ${readable(failed.reason)} What it changed is still there. Put it right, and delete what does not belong.`, ...(failed.output ? [asSource("output", readable(failed.output).slice(-mostOutput))] : [])] : []),
+    ...(failed ? [`An earlier try did not count: ${readable(failed.reason)} What it changed is still there, also what the test itself left behind. Put it right: delete each file that does not belong with a plain rm, and put each file that was there before and is not as it was back with git show ${base ?? "HEAD"}:<path> > <path>`, ...(failed.output ? [asSource("output", readable(failed.output).slice(-mostOutput))] : [])] : []),
   ].join("\n\n"),
 };

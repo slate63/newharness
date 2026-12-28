@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
-import { baselineGate, type Changed, type Ran, reproduceGate } from "../../../packages/core/src/factory/gates.ts";
+import { aloneGate, baselineGate, type Changed, leftGate, type Ran, reproduceGate } from "../../../packages/core/src/factory/gates.ts";
 import { type Judge, marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
@@ -432,6 +432,21 @@ describe("a test that is to show a bug", () => {
   });
   it("does not pass without a report, and says why there is none", () => {
     for (const its of [{ alone: [alone, ranWith(null)] as [Ran, Ran] }, { all: ranWith(null) }]) expect(gate(its)).toMatchObject({ ok: false, reason: "Ended with exit code 1.", output: "output of Tests" });
+  });
+  it("is judged by its runs alone before anything else runs, for the same reasons", () => {
+    const fine = ranWith(reportOf(passed("new")), { exitCode: 0 });
+    expect(aloneGate([alone, alone])).toMatchObject({ ok: true, shown: [keyOf("new")] });
+    for (const runs of [[fine, fine], [alone, fine], [alone, ranWith(ofNode)], [alone, ranWith(null)]] as [Ran, Ran][]) {
+      const said = aloneGate(runs);
+      expect(said.ok).toBe(false);
+      expect(gate({ alone: runs })).toEqual(said);
+    }
+  });
+  it("does not count when a run left files behind, which are named", () => {
+    const left = changedTo([added("left.txt"), { ...added("src/a.ts"), status: "modified" }]);
+    expect(leftGate("The new test", changedTo([]))).toEqual({ ok: true });
+    expect(leftGate("The new test", left)).toMatchObject({ ok: false, reason: "The new test changed files while it ran: left.txt, src/a.ts." });
+    expect(leftGate("The checks", left)).toMatchObject({ ok: false, reason: "The checks changed files: left.txt, src/a.ts." });
   });
   it("has the same mark for the same failure in whatever order it comes, and another for another", () => {
     const markOf = (cases: string) => { const said = gate({ all: ranWith(reportOf(cases + failed("new"))) }); return said.ok ? "" : said.mark; };

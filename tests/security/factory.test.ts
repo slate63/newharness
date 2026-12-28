@@ -315,4 +315,18 @@ describe("a work order", () => {
     // It would be there again.
     expect(readdirSync(join(copy(), "src")).toSorted()).toEqual(["new.test.mjs", "sum.mjs", "sum.test.mjs"]);
   }, 180_000);
+
+  it("does not show a bug that its new test puts into the code while it runs, and goes on once that is put back", async () => {
+    const spoils = `import { writeFileSync } from "node:fs";\n${testOf(2)}writeFileSync("left.txt", "x");\nwriteFileSync("src/sum.mjs", "export const sum = () => 7;\\n");\n`;
+    const { log, order, copy, approve, becomes } = await startOrder((request) => {
+      const step = stepsOf(request);
+      if (!briefOf(request).includes("An earlier try")) return step ? { text: "Done." } : { calls: [{ name: "write", args: { path: file, content: spoils } }] };
+      return [runs("rm left.txt"), runs("git show HEAD:src/sum.mjs > src/sum.mjs"), runs(`sed -i '/writeFileSync/d' ${file}`)][step] ?? { text: "Done." };
+    });
+    await approve();
+    await becomes("repair");
+    expect(log().map(({ reason }) => reason)).toContain("The new test changed files while it ran: left.txt, src/sum.mjs.");
+    expect(gitIn(copy(), "status", "--porcelain")).toBe(`?? ${file}`);
+    expect(order()).toMatchObject({ test: file, changed: { files: 1, paths: [file] } });
+  }, 180_000);
 });

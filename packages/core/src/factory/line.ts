@@ -7,7 +7,7 @@ import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyWork } from "../workspace/copy-work.ts";
 import { hashBrief, readBrief } from "./brief.ts";
-import { baselineGate, type Changed, type Gate, newTestIn, type Ran, reproduceGate } from "./gates.ts";
+import { aloneGate, baselineGate, type Changed, type Gate, leftGate, newTestIn, type Ran, reproduceGate } from "./gates.ts";
 import { atWork, type Ground, trustAgain } from "./ground.ts";
 import type { Judge } from "./judge.ts";
 import { hasEnded, steps } from "./states.ts";
@@ -43,6 +43,8 @@ function begunWith({ id, settings, workspaceId, held }: StoredOrder): { settings
   if (!settings || workspaceId === null || held === null) throw new Error(`Work order ${id} is in a step without its settings or its copy.`);
   return { settings, copy: workspaceId, held };
 }
+/** The model works on the same step once more, in a new conversation that is told why. */
+const againWith = ({ round }: StoredOrder, { reason, output, mark }: Gate & { ok: false }): OrderChange => ({ reason, lastOutput: output, lastMark: mark, round: round + 1, conversationId: null });
 const summaryOf = ({ files }: Changed): WorkOrder["changed"] => ({ files: files.length, lines: files.reduce((sum, { added, removed }) => sum + added + removed, 0), paths: files.map(({ path }) => path) });
 /** Gives up waiting once `signal` ends. What was waited for goes on by itself. */
 async function unless<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
@@ -76,13 +78,13 @@ export class Factory {
   readonly #again = new Set<string>();
   /** What such an order asked until then, so that the same is not written down each time. */
   readonly #said = new Map<string, Asks>();
-  /** Saved states that a gate looks at now and that no order names yet. */
-  readonly #looked = new Map<string, string>();
   #timer: NodeJS.Timeout | undefined;
   #closed = false;
   constructor(services: Services, kept: FactoryStore, { ground, judge }: { ground: Ground; judge: Judge }) { this.#s = services; this.#kept = kept; this.#ground = ground; this.#judge = judge; }
 
   begin(): void {
+    // Before unused copies are cleared, because the server can have been off for longer than they are kept.
+    this.upkeep();
     // Before any copy is made.
     this.#everybody((space) => { this.#dropUnnamed(space); });
     this.#lookAtAll();
@@ -108,7 +110,7 @@ export class Factory {
     });
   }
   /** Saved states that must not be cleaned away. */
-  states(space: UserSpace): string[] { return this.#kept.orders(space).flatMap(({ id, held, seen }) => [held, seen, this.#looked.get(id) ?? null]).filter((state) => state !== null); }
+  states(space: UserSpace): string[] { return this.#kept.orders(space).flatMap(({ held, seen, judged }) => [held, seen, judged]).filter((state) => state !== null); }
   /** Called from inside the queue of jobs, so the work is done once that is through. It can come twice for one step, and then the second look finds nothing to do. */
   readonly ended: Ended = (space) => { setImmediate(() => { this.look(space); }); };
 
@@ -416,7 +418,6 @@ export class Factory {
     } catch (error) { this.#failed(space, order, error, signal); } finally {
       going.at = null;
       this.#said.delete(order.id);
-      this.#looked.delete(order.id);
     }
   }
   /** Ends what the model left running in the copy. The person can be at work there too, and then this is not the moment. */
@@ -447,7 +448,9 @@ export class Factory {
   }
   #baseline(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
-      const ran = await this.#runAll(space, copy, begunWith(order).settings, signal), gate = baselineGate(ran), { results } = ran;
+      const { settings, held } = begunWith(order), ran = await this.#runAll(space, copy, settings, signal), { results } = ran, passed = baselineGate(ran);
+      // Nobody else has worked there yet, and the model is not to be blamed for it.
+      const gate = passed.ok ? leftGate("The checks", await this.#ground.changed(space, copy, held)) : passed;
       if (!this.#still(space, order)) return;
       if (!gate.ok) { this.#kept.change(space, order.id, { state: "stopped", reason: gate.reason, lastOutput: gate.output, lastMark: gate.mark }, { results }); return; }
       this.#kept.keepTests(space, order.id, ran.report?.tests ?? []);
@@ -455,13 +458,13 @@ export class Factory {
     });
   }
   async #askForTest(space: UserSpace, order: StoredOrder): Promise<void> {
-    const { settings } = begunWith(order), { limits, models } = settings, { brief, lastMark, reason, lastOutput } = order;
+    const { settings } = begunWith(order), { limits, models } = settings, { brief, base, lastMark, reason, lastOutput } = order;
     if (!brief) throw new Error(`Work order ${order.id} is in a step without its brief.`);
     const copy = await this.#quiet(space, order), doing = this.#s.workspaceManager.doing(copy), problem = doing === undefined ? inUse(this.#s, space, copy) : `The copy is busy: ${doing}.`;
     if (problem !== undefined) throw new UserError("conflict", problem);
     if (!this.#still(space, order)) return;
     const job = this.#s.jobs.create(space, {
-      kind: "agent", workspaceId: copy, title: `Test: ${order.title}`, prompt: words.reproduce({ brief, settings }, lastMark ? { reason, output: lastOutput } : null), mode: "auto-run", hostsClosed: true, web: false,
+      kind: "agent", workspaceId: copy, title: `Test: ${order.title}`, prompt: words.reproduce({ brief, base, settings }, lastMark ? { reason, output: lastOutput } : null), mode: "auto-run", hostsClosed: true, web: false,
       model: models.work ?? undefined, limits: { turns: limits.turns, minutes: limits.minutes }, owner: { feature, id: order.id, step: stepOf(order) },
     });
     this.#kept.change(space, order.id, { conversationId: job.conversationId });
@@ -471,24 +474,39 @@ export class Factory {
     return this.#alone(space, order, async (copy) => {
       const { settings, held } = begunWith(order), job = this.#jobOf(space, order), conversationId = job?.conversationId ?? null;
       const changed = await this.#ground.changed(space, copy, held);
-      this.#looked.set(order.id, changed.state);
       if (!this.#still(space, order)) return;
-      // `seen` is what the try before left.
-      if (job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, conversationId); return; }
+      // `seen` is what the try before left. What was judged already is judged to its end.
+      if (order.judged === null && job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, conversationId); return; }
       // Nobody can resume it, and what it did is judged now.
       if (job?.state === "paused") await this.endWork(space, order.id);
+      if (order.judged !== null) {
+        const left = await this.#ground.changed(space, copy, order.judged), gate = leftGate("The new test", left);
+        if (!this.#still(space, order)) return;
+        // The gate was cut off, and nobody knows how it would have ended. So the same try begins again.
+        if (!gate.ok) { this.#kept.change(space, order.id, { ...againWith(order, gate), seen: left.state, judged: null, changed: summaryOf(changed) }, { reason: gate.reason, conversationId }); return; }
+      }
 
       const found = newTestIn(settings, changed), results: CheckResult[] = [];
-      let gate: ReturnType<typeof reproduceGate> = found, testHash: string | null = null;
+      let gate: ReturnType<typeof reproduceGate> = found, testHash: string | null = null, seen = changed.state;
       if (found.ok) {
         testHash = (await snapshotsOf(this.#s).of(space).of(copy, this.#s.workspaceManager.folder(space, copy)).entryOf(changed.state, found.test))?.hash ?? null;
+        if (!this.#still(space, order)) return;
+        this.#kept.change(space, order.id, { judged: changed.state });
         const alone: [Ran, Ran] = [await this.#runAlone(space, copy, settings, found.test, signal), await this.#runAlone(space, copy, settings, found.test, signal)];
-        const all = await this.#runAll(space, copy, settings, signal);
-        results.push(...[...alone, all].flatMap((ran) => ran.results));
-        gate = reproduceGate({ settings, released: order.released, changed, alone, all, before: this.#kept.tests(space, order.id) ?? [] });
+        results.push(...alone.flatMap((ran) => ran.results));
+        gate = aloneGate(alone);
+        if (gate.ok) {
+          const all = await this.#runAll(space, copy, settings, signal);
+          results.push(...all.results);
+          gate = reproduceGate({ settings, released: order.released, changed, alone, all, before: this.#kept.tests(space, order.id) ?? [] });
+        }
+        // The model wrote what ran here, so it can have changed what it was judged by.
+        const left = await this.#ground.changed(space, copy, changed.state), clean = leftGate("The new test", left);
+        if (!clean.ok) gate = clean;
+        seen = left.state;
       }
       if (!this.#still(space, order)) return;
-      const its: OrderChange = { seen: changed.state, changed: summaryOf(changed) };
+      const its: OrderChange = { seen, judged: null, changed: summaryOf(changed) };
       if (gate.ok) {
         const { test = null, shown = [] } = gate;
         this.#kept.change(space, order.id, { ...its, state: "repair", try: 0, reason: "", test, testHash, shown, conversationId: null, lastOutput: "", lastMark: "" }, { reason: "A new test shows the bug.", conversationId, results });
@@ -496,9 +514,9 @@ export class Factory {
     });
   }
   /** The next try goes on from the files as they are, in a conversation of its own. */
-  #tryAgain(space: UserSpace, { id, try: tries, round }: StoredOrder, its: OrderChange, { reason, output, mark }: Gate & { ok: false }, log: { conversationId: string | null; results: CheckResult[] }): void {
-    const patch: OrderChange = { ...its, lastOutput: output, lastMark: mark };
-    if (tries + 1 >= mostTries) this.#kept.change(space, id, { ...patch, state: "stopped", reason: notShown }, { ...log, reason: `${notShown} ${reason}` });
-    else this.#kept.change(space, id, { ...patch, reason, try: tries + 1, round: round + 1, conversationId: null }, { ...log, reason });
+  #tryAgain(space: UserSpace, order: StoredOrder, its: OrderChange, gate: Gate & { ok: false }, log: { conversationId: string | null; results: CheckResult[] }): void {
+    const { reason, output, mark } = gate, tries = order.try + 1;
+    if (tries >= mostTries) this.#kept.change(space, order.id, { ...its, state: "stopped", reason: notShown, lastOutput: output, lastMark: mark }, { ...log, reason: `${notShown} ${reason}` });
+    else this.#kept.change(space, order.id, { ...its, ...againWith(order, gate), try: tries }, { ...log, reason });
   }
 }

@@ -18,6 +18,8 @@ export type StoredOrder = WorkOrder & {
   held: string | null;
   /** The saved state that the last gate looked at. */
   seen: string | null;
+  /** The saved state that a gate runs tests on. It stays when the gate is cut off, so that what the tests left behind is told from the work. */
+  judged: string | null;
   /** The copy of the clean check. */
   cleanId: string | null;
   /** A copy that is still to be deleted. */
@@ -38,7 +40,7 @@ type LogBody = Pick<OrderLog, "reason" | "conversationId" | "commit" | "results"
 
 const fresh: Omit<OrderBody, "title" | "report"> = {
   asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, conversationId: null, test: null, changed: null, commit: null,
-  settings: null, held: null, seen: null, cleanId: null, leaving: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
+  settings: null, held: null, seen: null, judged: null, cleanId: null, leaving: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
 };
 /** Without `tests`, which only the gates read. */
 const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, body";

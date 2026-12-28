@@ -56,7 +56,8 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
       if (manager.branch(space, workspaceId) !== base) return { waits: `The workspace is not on its base branch ${base}.` };
       const git = manager.git(space, workspaceId);
       if ((await git.status()).length) return { waits: "The workspace has changes that are not committed." };
-      // It refuses by itself what began meanwhile, and only ever goes forward.
+      // Git took a moment, and the pull itself refuses only a busy workspace. It only ever goes forward.
+      if (inUse(services, space, workspaceId)) return { waits: atWork };
       try { await manager.gitAction(space, workspaceId, "pull"); } catch (error) {
         if (error instanceof UserError) return { waits: error.message };
         throw error;

@@ -54,6 +54,29 @@ const failing = ({ tests }: TestReport): Set<string> => new Set(tests.filter((te
 export const failuresOf = ({ failures }: TestReport, keys: ReadonlySet<string>): string =>
   failures.filter(({ key }) => keys.has(key)).slice(0, mostShown).map(({ key, text }) => `${titleOf(key)}\n${text}`).join("\n\n");
 
+/** Without a report nobody knows how it went. */
+const unread = ({ results }: Ran) => { const last = results.at(-1); return failed("report", last?.reason ?? "", last?.output ?? "", []); };
+const sometimes = "The new test failed only sometimes.";
+
+/** Whether the new test fails each time it runs alone. Only then is it worth running everything. `shown`: the tests that did. */
+export function aloneGate(alone: [Ran, Ran]): { ok: true; shown: string[] } | (Gate & { ok: false }) {
+  const reports: TestReport[] = [];
+  for (const ran of alone) {
+    if (!ran.report) return unread(ran);
+    if (ran.report.outside.length) return failed("loading", "The test file could not be loaded.", ran.report.outside.slice(0, mostShown).join("\n\n"), ran.report.outside.map(placeOf));
+    reports.push(ran.report);
+  }
+  const [first = new Set<string>(), second = new Set<string>()] = reports.map(failing), shown = [...first].filter((key) => second.has(key)), output = alone[1].results.at(-1)?.output ?? "";
+  if (!first.size && !second.size) return failed("showing", "The new test did not fail.", output, []);
+  return shown.length ? { ok: true, shown } : failed("showing", sometimes, output, [...first, ...second]);
+}
+
+/** What was run may leave the files only as they were. `changed`: against the state before the runs. */
+export function leftGate(who: "The new test" | "The checks", { files }: Pick<Changed, "files">): Gate {
+  const paths = files.map(({ path }) => path);
+  return paths.length ? failed("left", `${who} changed files${who === "The new test" ? " while it ran" : ""}: ${named(paths)}.`, "", paths) : { ok: true };
+}
+
 /**
  * Whether one new test shows the bug: it fails each time, and everything else is as it was. `before`: how the tests went without it.
  *
@@ -65,19 +88,9 @@ export function reproduceGate({ settings, changed, alone, all, before }: {
 }): Gate & { test?: string; shown?: string[] } {
   const found = newTestIn(settings, changed);
   if (!found.ok) return found;
-  /** Without a report nobody knows how it went. */
-  const unread = ({ results }: Ran) => { const last = results.at(-1); return failed("report", last?.reason ?? "", last?.output ?? "", []); };
-
-  const reports: TestReport[] = [];
-  for (const ran of alone) {
-    if (!ran.report) return unread(ran);
-    if (ran.report.outside.length) return failed("loading", "The test file could not be loaded.", ran.report.outside.slice(0, mostShown).join("\n\n"), ran.report.outside.map(placeOf));
-    reports.push(ran.report);
-  }
-  const [first = new Set<string>(), second = new Set<string>()] = reports.map(failing), shown = [...first].filter((key) => second.has(key)), output = alone[1].results.at(-1)?.output ?? "";
-  if (!first.size && !second.size) return failed("showing", "The new test did not fail.", output, []);
-  const sometimes = "The new test failed only sometimes.";
-  if (!shown.length) return failed("showing", sometimes, output, [...first, ...second]);
+  const each = aloneGate(alone);
+  if (!each.ok) return each;
+  const { shown } = each;
 
   const checks = all.results.slice(0, -1).filter(({ ok }) => !ok);
   if (checks[0]) return failed("checks", `${checks[0].name} failed.`, checks[0].output, checks.map(({ name }) => name));

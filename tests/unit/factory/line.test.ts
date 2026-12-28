@@ -2,7 +2,7 @@
  * A real server with its database.
  * @module-tag slow
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { UserError } from "../../../packages/core/src/errors.ts";
@@ -631,14 +631,14 @@ describe("an approved work order", () => {
       base: async (): Promise<{ commit: string } | { waits: string }> => ({ commit: "c0" }),
       /** Awaited before the files of a copy are compared. */
       comparing: async (_workspaceId: string): Promise<void> => {},
-      /** How the tests go: the new one is there or not, and is run alone or with all others. */
-      tests: async (isThere: boolean, isAlone: boolean, _signal: AbortSignal): Promise<Tests> => ran(isAlone ? [] : [old], isThere ? [its] : []),
+      /** How the tests go: the new one is there or not, and is run alone or with all others. They run in this folder. */
+      tests: async (isThere: boolean, isAlone: boolean, _signal: AbortSignal, _folder: string): Promise<Tests> => ran(isAlone ? [] : [old], isThere ? [its] : []),
     };
     const feature: FeatureModule = { name: "factory", create: (services) => {
       const { workspaceManager: manager } = services;
       const judge: Judge = {
         offered: () => ({ ok: true }), check: async () => { throw new Error("There is no check."); },
-        test: async (space, id, _tests, only, signal) => { own.did.push(only === null ? "all" : "alone"); return own.tests(existsSync(join(manager.folder(space, id), file)), only !== null, signal); },
+        test: async (space, id, _tests, only, signal) => { own.did.push(only === null ? "all" : "alone"); const folder = manager.folder(space, id); return own.tests(existsSync(join(folder, file)), only !== null, signal, folder); },
       };
       const real = groundOf(services, judge);
       const ground: Ground = {
@@ -697,8 +697,9 @@ describe("an approved work order", () => {
     // Nothing reached the person's own workspace.
     expect(existsSync(join(manager.folder(space, workspaceId), file))).toBe(false);
     expect(briefOf(server.model.requests[0] as FakeRequest)).toContain('<source name="brief">\n## What happens\nIt breaks.');
-    // Before each gate the copy is quiet.
-    expect(own.did).toEqual(["base", "copy", "quiet", "all", "quiet", "quiet", "changed", "alone", "alone", "all"]);
+    // Before each gate the copy is quiet, and after it the files are looked at again.
+    expect(own.did).toEqual(["base", "copy", "quiet", "all", "changed", "quiet", "quiet", "changed", "alone", "alone", "all", "changed"]);
+    expect(order(id).judged).toBeNull();
     expect(kept.log(space, id).slice(2)).toMatchObject([
       { state: "waiting" }, { state: "reproduce", reason: "" }, { state: "reproduce", reason: "Everything passed before any work.", results: [{ ok: true }] },
       { state: "repair", reason: "A new test shows the bug.", conversationId: job?.conversationId, results: [{ name: `Tests of ${file}` }, { name: `Tests of ${file}` }, { name: "Tests" }] },
@@ -778,8 +779,72 @@ describe("an approved work order", () => {
     expect(server.model.requests.map((request) => briefOf(request).includes(`An earlier try did not count: ${why}`))).toEqual([false, true]);
     expect(kept.log(space, id).slice(-2)).toMatchObject([{ state: "reproduce", reason: why }, { state: "stopped", reason: `The bug could not be shown with a test. ${why}` }]);
     // The state before the work is judged once, and nothing runs for a try without a test.
-    expect(own.did.filter((each) => each === "all" || each === "alone")).toEqual(["all"]);
-    own.did.forEach((each, at) => { if (each === "changed") expect(own.did[at - 1]).toBe("quiet"); });
+    expect(own.did).toEqual(["base", "copy", "quiet", "all", "changed", "quiet", "quiet", "changed", "quiet", "quiet", "changed"]);
+  });
+
+  it.each([["leaves a file behind", "left.txt"], ["changes itself", file]])("does not count a new test that %s while it runs, which the next try is told", async (_what, path) => {
+    const { server, own, space, kept, manager, order, jobsOf, becomes, ready, approve } = await begin(), usual = own.tests, told: { tries: number; prompt: string }[] = [];
+    own.tests = async (isThere, isAlone, signal, folder) => {
+      if (isThere && !told.length) writeFileSync(join(folder, path), "left behind");
+      return usual(isThere, isAlone, signal, folder);
+    };
+    const id = ready(), why = `The new test changed files while it ran: ${path}.`;
+    server.model.script = (request, at) => {
+      if (!briefOf(request).includes("An earlier try")) return good(request, at);
+      told.push({ tries: order(id).try, prompt: briefOf(request) });
+      rmSync(join(manager.folder(space, order(id).workspaceId ?? ""), "left.txt"), { force: true });
+      return { text: "Done." };
+    };
+    await approve(id);
+    await becomes(id, "repair");
+    expect(told).toEqual([{ tries: 1, prompt: expect.stringContaining(`An earlier try did not count: ${why}`) }]);
+    expect(told[0]?.prompt).toContain("git show c0:<path> > <path>");
+    expect(kept.log(space, id).filter(({ reason }) => reason === why)).toMatchObject([{ state: "reproduce", results: [{}, {}, {}] }]);
+    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
+    expect(order(id)).toMatchObject({ test: file, judged: null, changed: { paths: [file] } });
+  });
+
+  it("uses up no try for what its tests left behind when they were cut off", async () => {
+    const { server, own, ada, space, manager, order, jobsOf, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.", tries: number[] = [];
+    own.tests = async (isThere, isAlone, signal, folder) => {
+      if (!isThere) return usual(isThere, isAlone, signal, folder);
+      writeFileSync(join(folder, "left.txt"), "left behind");
+      throw new UserError("unavailable", text);
+    };
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text });
+    own.tests = usual;
+    server.model.script = (request) => {
+      if (!briefOf(request).includes("An earlier try did not count: The new test changed files while it ran: left.txt.")) return { text: "Nothing was told." };
+      tries.push(order(id).try);
+      rmSync(join(manager.folder(space, order(id).workspaceId ?? ""), "left.txt"));
+      return { text: "Done." };
+    };
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+    expect(tries).toEqual([0]);
+    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
+  });
+
+  it("is judged again without new work when its tests were cut off and left nothing", async () => {
+    const { own, ada, order, jobsOf, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.";
+    own.tests = async (isThere, isAlone, signal, folder) => { if (isThere) throw new UserError("unavailable", text); return usual(isThere, isAlone, signal, folder); };
+    const id = await approve(ready());
+    await asks(id, { kind: "cannot-now", text });
+    expect(order(id).judged).toMatch(/^[0-9a-f]{64}$/);
+    own.tests = usual;
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0"]);
+  });
+
+  it("stops before any work when the checks change a file, and names it", async () => {
+    const { own, order, jobsOf, becomes, ready, approve } = await begin(), usual = own.tests;
+    own.tests = async (isThere, isAlone, signal, folder) => { writeFileSync(join(folder, "left.txt"), "left behind"); return usual(isThere, isAlone, signal, folder); };
+    const id = await approve(ready());
+    await becomes(id, "stopped");
+    expect(order(id).reason).toBe("The checks changed files: left.txt.");
+    expect(jobsOf(id)).toEqual([]);
   });
 
   it("asks when its work ended early with nothing changed, and begins the same try again in a new job", async () => {
@@ -809,7 +874,8 @@ describe("an approved work order", () => {
   it("asks when a step cannot be done now, which uses up no try and holds up no other order", async () => {
     const { own, ada, order, jobsOf, asks, becomes, ready, approve } = await begin();
     const [first, second] = [ready(), ready()], text = "The files could not be compared.";
-    own.comparing = async (id) => { if (id === order(first).workspaceId) throw new UserError("unavailable", text); };
+    // Once the model has worked.
+    own.comparing = async (id) => { if (id === order(first).workspaceId && jobsOf(first).length) throw new UserError("unavailable", text); };
     for (const id of [first, second]) await approve(id);
     await asks(first, { kind: "cannot-now", text });
     expect(order(first)).toMatchObject({ state: "reproduce", try: 0 });
@@ -879,6 +945,43 @@ describe("an approved work order", () => {
     expect(h.jobsOf(id).map((each) => each.id)).toEqual([job?.id]);
     await expect.poll(() => h.copies(workspaceId).toSorted()).toEqual([copy ?? "", changed.id].toSorted());
     expect(unchanged.id).not.toBe(changed.id);
+  });
+
+  it("keeps its unchanged copy when the server was off for longer than unused copies are kept", async () => {
+    const { server, features, ada, userId, services, space, kept, workspaceId, ready } = await begin(), id = ready();
+    const { id: copy } = await copyWork(services).copies.make(space, workspaceId, null, id);
+    kept.change(space, id, { state: "waiting" });
+    kept.change(space, id, { state: "stopped", workspaceId: copy });
+    const { id: other } = await ada.call("workspaces.copy", { id: workspaceId }), old = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    for (const each of [copy, other]) space.db.run("UPDATE workspaces SET last_used_at = ? WHERE id = ?", old, each);
+    ada.close();
+    await server.stop();
+    running.length = 0;
+
+    const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort, features });
+    running.push(again);
+    const h = lookingAt(again, userId);
+    // The other one is unused too, and is looked at after this one.
+    await expect.poll(() => h.copies(workspaceId), { timeout: 15_000 }).toEqual([copy]);
+    expect(h.manager.lastUsed(h.space, copy)).toBeGreaterThan(Date.parse(old));
+  });
+
+  it("does not begin while its line is off, or its workspace is not offered, busy or worked in", async () => {
+    const { server, services, ada, space, kept, manager, workspaceId, lineId } = await begin(() => slow), line = kept.line(space, lineId);
+    let offered: ReturnType<Judge["offered"]> = { ok: true };
+    const no = async () => { throw new Error("Nothing runs here."); };
+    const ground = groundOf(services, { offered: () => offered, check: no, test: no });
+    expect(await ground.base(space, { ...line, on: false })).toEqual({ waits: "This line is switched off." });
+    offered = { ok: false, reason: "There is no sandbox." };
+    expect(await ground.base(space, line)).toEqual({ waits: "There is no sandbox." });
+    offered = { ok: true };
+    const held = Promise.withResolvers<void>(), busy = manager.alone(workspaceId, "trying the checks", () => undefined, () => held.promise);
+    expect(await ground.base(space, line)).toEqual({ waits: "The workspace is busy: trying the checks." });
+    held.resolve();
+    await busy;
+    await ada.call("factory.create", { lineId, title: "Another", report: "It leaks." });
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    expect(await ground.base(space, line)).toEqual({ waits: "An agent or a command works in the workspace." });
   });
 
   it("has no work going on once it was turned down, also when ending it failed then", async () => {

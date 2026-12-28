@@ -134,6 +134,8 @@ export class WorkspaceManager {
   };
   /** Puts what stands at a path into the person's store and notes it as removed, for whoever is about to remove it. Throws when it cannot be kept. Set by the feature `workfiles`. */
   keepBefore: (space: UserSpace, id: string, path: string, by: By) => Promise<void> = async () => { throw new Error("Nothing keeps files here."); };
+  /** Asked before anything of a workspace is ended or deleted. The first reason that one gives refuses it. */
+  readonly refuseDelete: ((space: UserSpace, id: string) => string | undefined)[] = [];
   readonly #onDelete: ((space: UserSpace, id: string) => Promise<void>)[] = [];
   constructor(services: WorkspaceServices) { this.#s = services; }
   /** Awaited one after the other in `delete`, after its refusals and before the entry and the folder go. An error is logged and stops nothing. */

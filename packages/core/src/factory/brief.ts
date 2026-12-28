@@ -18,13 +18,18 @@ function partAt(line: string): keyof Brief | undefined {
   const name = text.replace(/[#*:]/g, "").trim().toLowerCase();
   return parts.find((part) => headings[part].toLowerCase() === name);
 }
-/** The part that begins at each line, if one does. Code between fences has no headings, whatever it looks like. */
+/** The part that begins at each line, if one does. Code between fences has no headings, whatever it looks like. A fence that is never closed hides nothing. */
 function startsIn(lines: readonly string[]): (keyof Brief | undefined)[] {
+  // Behind the marks of a list too. Backticks that end in the same line are no fence.
+  const fences = lines.map((line) => /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line));
+  /** The last line that can close a fence with so many of these marks. */
+  const lastClosing = new Map<string, number>();
+  for (const [index, found] of fences.entries()) if (found?.[1] && !found[2]?.trim()) lastClosing.set(found[1], index);
+  const isClosed = (fence: string, from: number) => [...lastClosing].some(([marks, index]) => index > from && marks.startsWith(fence));
   let fence: string | undefined;
-  return lines.map((line) => {
-    // Behind the marks of a list too. Backticks that end in the same line are no fence.
-    const [, marks, behind = ""] = /^\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
-    if (fence === undefined) { fence = marks; return partAt(line); }
+  return lines.map((line, index) => {
+    const [, marks, behind = ""] = fences[index] ?? [];
+    if (fence === undefined) { if (marks && isClosed(marks, index)) fence = marks; return partAt(line); }
     if (marks?.startsWith(fence) && !behind.trim()) fence = undefined;
     return undefined;
   });
@@ -43,8 +48,8 @@ function itemsOf(lines: readonly string[]): string[] {
   }
   return items;
 }
-/** Models often put a path between backticks and say something about it behind them, or behind a colon or in brackets. */
-const pathIn = (item: string): string => (/`([^`]+)`/.exec(item)?.[1] ?? item.replace(/(?:: | \().*$/, "")).trim().replace(/^(?:\/workspace\/|\.\/)/, "");
+/** Models often put a path between backticks and say something about it behind them, or behind a colon or a dash or in brackets. */
+const pathIn = (item: string): string => (/`([^`]+)`/.exec(item)?.[1] ?? item.replace(/(?:: | \(| [-\u2013\u2014] ).*$/, "")).trim().replace(/^(?:\/workspace\/|\.\/)/, "");
 
 /** Why the model wrote no brief, when it says before any heading that this is no bug or too large. */
 function refusalIn(lines: readonly string[], starts: readonly unknown[]): string | undefined {
@@ -60,8 +65,7 @@ function refusalIn(lines: readonly string[], starts: readonly unknown[]): string
 
 /** Reads what the model answered, which nobody has checked. `missing` names the parts that are not there or cannot be used, and `no` says why there is no brief. */
 export function readBrief(answer: string): { brief: Brief } | { missing: string[] } | { no: string } {
-  const lines = unfenced(readable(answer)).split("\n"), starts = startsIn(lines), no = refusalIn(lines, starts);
-  if (no !== undefined) return { no };
+  const lines = unfenced(readable(answer)).split("\n"), starts = startsIn(lines);
   const found = new Map<keyof Brief, string[]>();
   let open: string[] | undefined;
   for (const [index, line] of lines.entries()) {
@@ -75,7 +79,9 @@ export function readBrief(answer: string): { brief: Brief } | { missing: string[
     return [part, part === "files" ? items.map(pathIn) : part === "statements" ? items : its.join("\n").trim()];
   }));
   const missing = parts.filter((part) => !given[part]?.length || !Brief.shape[part].safeParse(given[part]).success);
-  return missing.length ? { missing: missing.map((part) => headings[part]) } : { brief: Brief.parse(given) };
+  if (!missing.length) return { brief: Brief.parse(given) };
+  const no = refusalIn(lines, starts);
+  return no === undefined ? { missing: missing.map((part) => headings[part]) } : { no };
 }
 
 /** Of every word in it, whatever the order of its fields. */

@@ -80,14 +80,22 @@ describe("the brief in an answer of the model", () => {
   ])("has no heading inside %s", (_, code) => {
     expect(readBrief(answer({ "How to show it": code }))).toEqual({ brief: { ...brief, show: code } });
   });
+  it("keeps its headings behind a code fence that is never closed", () => {
+    const show = "```sh\nnode total.mjs";
+    expect(readBrief(answer({ "How to show it": show }))).toEqual({ brief: { ...brief, show } });
+  });
   it("is read when all of it stands in a code block", () => {
     for (const before of ["```markdown\n", "Here it is:\n\n```\n"]) expect(readBrief(`${before}${answer()}\n\`\`\`\n`)).toEqual({ brief });
   });
   it("names only the paths of its files, whatever is said about them", () => {
-    expect(readBrief(answer({ Files: "- src/total.ts: it adds\n- ./src/list.ts (shows: them)\n- app/(home)/page.tsx\n- `docs/a (b).md` (old)" }))).toEqual({ brief: { ...brief, files: ["src/total.ts", "src/list.ts", "app/(home)/page.tsx", "docs/a (b).md"] } });
+    expect(readBrief(answer({ Files: "- src/total.ts: it adds\n- ./src/list.ts (shows: them)\n- src/a-b.ts - it adds\n- src/c.ts \u2014 it shows\n- app/(home)/page.tsx\n- `docs/a (b).md` (old)" }))).toEqual({ brief: { ...brief, files: ["src/total.ts", "src/list.ts", "src/a-b.ts", "src/c.ts", "app/(home)/page.tsx", "docs/a (b).md"] } });
   });
   it("is there also when a part of it begins with the words for none", () => {
     expect(readBrief(answer({ "What happens": "Not a bug: this is what the page says." }))).toMatchObject({ brief: { happens: "Not a bug: this is what the page says." } });
+  });
+  it("counts more than the words for none before it when it is whole", () => {
+    expect(readBrief(`Not a bug: at first sight.\n\n${answer()}`)).toEqual({ brief });
+    expect(readBrief(`Not a bug: it is meant.\n\n${answer({ Files: undefined })}`)).toMatchObject({ no: expect.stringContaining("Not a bug: it is meant.") });
   });
   it("holds nothing that a person cannot see", () => {
     expect(readBrief(answer({ "Out of scope": "How\u200b the \u202elist looks.\u0007" }))).toEqual({ brief });

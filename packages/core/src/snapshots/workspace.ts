@@ -64,8 +64,9 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
   };
   /** Several folders can have the same name but for its letters, so each of them is looked into. */
   const isLikeIn = async (hash: string, [step = "", ...below]: readonly string[], path: string, isTop: boolean): Promise<boolean> => {
+    const wanted = foldedName(step);
     for (const { name, kind, hash: its } of await listOf(hash, path, isTop)) {
-      if (foldedName(name) === foldedName(step) && (!below.length || (kind === "folder" && await isLikeIn(its, below, path, false)))) return true;
+      if (foldedName(name) === wanted && (!below.length || (kind === "folder" && await isLikeIn(its, below, path, false)))) return true;
     }
     return false;
   };

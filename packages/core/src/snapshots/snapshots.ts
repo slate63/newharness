@@ -23,6 +23,8 @@ export interface WorkspaceSnapshots {
   hashOf(snapshot: string, path: string): Promise<string | undefined>;
   /** What a snapshot has at a path, whatever it is. The content of a link is where it leads. */
   entryOf(snapshot: string, path: string): Promise<{ kind: "file" | "run" | "link" | "folder"; hash: string; size: number } | undefined>;
+  /** Whether a snapshot has anything at a path when capital letters make no difference, nor what else a disk can pass over in a name. */
+  hasLike(snapshot: string, path: string): Promise<boolean>;
   /** The files and folders that the ignore rules leave out now, each folder once and with a slash at its end. At most `most`. */
   ignored(most: number): Promise<string[]>;
   /**

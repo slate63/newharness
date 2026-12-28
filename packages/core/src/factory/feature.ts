@@ -3,6 +3,7 @@ import type { UserSpace } from "../users/space.ts";
 import { factoryHandlers, type Lasting } from "./handlers.ts";
 import { type Judge, judgeOf } from "./judge.ts";
 import { Factory } from "./line.ts";
+import { lockHook } from "./lock-hook.ts";
 import { type FactoryStore, factoryStore } from "./store.ts";
 
 /** Git, copies and files, as the line needs them. */
@@ -25,7 +26,7 @@ export const factoryOf = (parts: { ground?: Ground; judge?: Judge } = {}): Featu
     services.workspaceManager.refuseDelete.push((space, id) => (isNeeded(kept, space, id) ? "A work order is being built with this workspace. Turn it down first." : undefined));
     services.jobs.owners.set("factory", factory);
     return {
-      handlers: factoryHandlers(kept, factory, parts.judge ?? judgeOf(services), lasting), start: () => { factory.begin(); },
+      handlers: factoryHandlers(kept, factory, parts.judge ?? judgeOf(services), lasting), start: () => { factory.begin(); }, hooks: { beforeTool: lockHook(services, kept) },
       close: async () => { factory.close(); closing.abort(); await Promise.allSettled(running); },
     };
   },

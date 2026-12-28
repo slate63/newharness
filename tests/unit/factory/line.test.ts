@@ -2,11 +2,14 @@
  * A real server with its database.
  * @module-tag slow
  */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { hashBrief } from "../../../packages/core/src/factory/brief.ts";
 import { featureModules } from "../../../packages/core/src/features.ts";
 import { factoryStore, type StoredOrder } from "../../../packages/core/src/factory/store.ts";
 import type { JobOwner, NewJob } from "../../../packages/core/src/jobs/jobs.ts";
+import { snapshotsOf } from "../../../packages/core/src/snapshots/service.ts";
 import type { Brief, LineSettings, OrderState } from "../../../packages/protocol/src/index.ts";
 import type { FakeReply, FakeRequest, Script } from "../../fixtures/fake-model.ts";
 import { briefOf, callsMcp, isHelper, leavingOn, stepsOf } from "../../fixtures/leaving.ts";
@@ -271,6 +274,75 @@ describe("a job that belongs to a feature", () => {
       { job: { id: first.id, state: "finished" }, owner }, { job: { id: second.id, state: "finished" }, owner: { ...owner, step: "repair:2" } },
     ]);
     expect(again.services.jobs.ownedBy(its, "factory", owner.id)).toEqual([]);
+  });
+});
+
+describe("the files of a work order", () => {
+  const edit = (path: string) => ({ name: "edit", args: { path, old_text: "one", new_text: "two" } }), write = (path: string) => ({ name: "write", args: { path, content: "two" } });
+  const locked = (path: string) => `${path} is locked for this work. Repair the code instead. If the repair cannot be made without it, end your answer with the line: NEEDS LOCKED FILE: ${path}`;
+
+  /** An order with a workspace of its own as its copy, whose files hold "one" at the base. */
+  async function begin() {
+    const server = await startTestServer();
+    running.push(server);
+    const ada = await server.administrator(), { services } = server.core, kept = factoryStore(services);
+    const space = services.spaces.get((await ada.call("server.info", {})).user.id);
+    const place = async (name: string) => {
+      const { id } = await ada.call("workspaces.create", { name, kind: "scratch" }), folder = services.workspaceManager.folder(space, id);
+      mkdirSync(join(folder, "src"), { recursive: true });
+      for (const path of ["package.json", "src/a.ts", "src/Old.test.ts"]) writeFileSync(join(folder, path), '"one"');
+      return { id, folder, text: (path: string) => readFileSync(join(folder, path), "utf8") };
+    };
+    const home = await place("Garden"), copy = await place("Copy");
+    const taken = await snapshotsOf(services).of(space).of(copy.id, copy.folder).take();
+    if ("missed" in taken) throw new Error(taken.reason);
+    const line = kept.saveLine(space, { workspaceId: home.id, name: "Garden", base: "main", settings, on: true, problem: "", tried: null, packages: null });
+    const { id } = kept.create(space, { lineId: line.id, title: "It breaks", report: "It breaks." });
+    for (const state of ["approve", "waiting"] as const) kept.change(space, id, { state });
+    kept.change(space, id, { state: "reproduce", settings, held: taken.snapshot, workspaceId: copy.id });
+    /** Lets the model answer like this in a new conversation there. Gives what its calls brought. */
+    const says = async (workspaceId: string, script: Script) => {
+      server.model.script = script;
+      const talk = (await ada.call("conversations.create", { kind: "agent", mode: "accept-edits", workspaceId })).id;
+      await ada.say(talk, "Mend it");
+      return space.storeFor(talk).path(talk).flatMap((event) => (event.kind === "tool" ? [event.body] : []));
+    };
+    /** The same for calls that it makes together. */
+    const does = (workspaceId: string, ...calls: NonNullable<FakeReply["calls"]>) => says(workspaceId, (request) => (stepsOf(request) ? { text: "Done." } : { calls }));
+    return { server, space, kept, id, home, copy, says, does };
+  }
+
+  it("that are locked stay as they are, whether the model or its helper calls the tool, and each is told why", async () => {
+    const { server, space, kept, id, home, copy, says, does } = await begin();
+    kept.change(space, id, { state: "repair", test: "src/new.test.ts" });
+    expect(await does(copy.id, edit("/workspace/package.json"), edit("src/a.ts"))).toMatchObject([{ ok: false, text: locked("package.json") }, { ok: true }]);
+    expect([copy.text("package.json"), copy.text("src/a.ts")]).toEqual(['"one"', '"two"']);
+
+    // The helper may write both files as far as its task goes.
+    const calls = [edit("package.json"), write("src/b.ts")], files = ["package.json", "src/b.ts"];
+    await says(copy.id, (request) => {
+      if (stepsOf(request)) return { text: "Done." };
+      return { calls: isHelper(request) ? calls : [{ name: "delegate", args: { tasks: [{ id: "a", helper: "builder", task: "build", files }] } }] };
+    });
+    const last = server.model.requests.filter(isHelper).at(-1)?.messages.filter(({ role }) => role === "tool").map(({ content }) => content);
+    expect(last).toEqual([locked("package.json"), expect.stringContaining("Created /workspace/src/b.ts")]);
+    expect([copy.text("package.json"), copy.text("src/b.ts")]).toEqual(['"one"', "two"]);
+
+    // Elsewhere nothing is locked, not even in the workspace of the line.
+    expect(await does(home.id, edit("package.json"))).toMatchObject([{ ok: true }]);
+    expect(home.text("package.json")).toBe('"two"');
+  });
+
+  it("are all locked but a new test while the bug is to be shown, and the new one too when nobody knows what was there", async () => {
+    const { server, space, kept, id, copy, does } = await begin();
+    const only = { ok: false, text: "In this step you may only write one new test file, such as **/*.test.ts. Nothing else may change." };
+    // The old test is found by other letters too, because on some disks they name the same file.
+    expect(await does(copy.id, edit("src/a.ts"), edit("src/Old.test.ts"), write("SRC/old.test.ts"), write("src/new.test.ts"))).toMatchObject([only, only, only, { ok: true }]);
+    expect(["src/a.ts", "src/Old.test.ts", "src/new.test.ts"].map(copy.text)).toEqual(['"one"', '"one"', "two"]);
+
+    kept.change(space, id, { held: "0".repeat(64) });
+    expect(await does(copy.id, write("src/more.test.ts"))).toMatchObject([only]);
+    expect(server.log.join("\n")).toContain(`Factory, what work order ${id} began with: `);
   });
 });
 

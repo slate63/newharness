@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { ErrorCode } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
+import { foldedName } from "../workspace/files.ts";
 import { checkHash, DamagedContent, type FolderEntry, type Objects, readFolder } from "./objects.ts";
 import type { WorkspaceSnapshots } from "./snapshots.ts";
 import { damagedAt, goneState, type Place, type States } from "./states.ts";
@@ -41,21 +42,32 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
   // It becomes the name of a file.
   if (!/^[\w-]{1,100}$/.test(place.workspaceId)) throw new UserError("invalid", "That is not the id of a workspace.");
   const run = <Do extends StateAsk["do"]>(ask: Extract<StateAsk, { do: Do }>, options?: Options) => inUse(() => inThread(place, ask, options) as Promise<Answers[Do]>);
+  /** What stands in a folder of a state. `path` is what was asked for. `isTop`: it is the state itself. */
+  const listOf = async (hash: string, path: string, isTop: boolean): Promise<FolderEntry[]> => {
+    const bytes = await objects.read(hash).catch((error) => { throw error instanceof DamagedContent ? damagedAt(path) : error; });
+    if (!bytes && isTop) throw goneState();
+    const list = bytes && readFolder(bytes);
+    if (!list) throw damagedAt(path);
+    return list;
+  };
   /** What a state has under this path. */
   const anyAt = async (snapshot: string, path: string): Promise<FolderEntry | undefined> => {
     let entry: FolderEntry | undefined;
     let hash = checkHash(snapshot);
     for (const step of path.split("/")) {
       if (entry && entry.kind !== "folder") return undefined;
-      const bytes = await objects.read(hash).catch((error) => { throw error instanceof DamagedContent ? damagedAt(path) : error; });
-      if (!bytes && !entry) throw goneState();
-      const list = bytes && readFolder(bytes);
-      if (!list) throw damagedAt(path);
-      entry = list.find(({ name }) => name === step);
+      entry = (await listOf(hash, path, !entry)).find(({ name }) => name === step);
       if (!entry) return undefined;
       hash = entry.hash;
     }
     return entry;
+  };
+  /** Several folders can have the same name but for its letters, so each of them is looked into. */
+  const isLikeIn = async (hash: string, [step = "", ...below]: readonly string[], path: string, isTop: boolean): Promise<boolean> => {
+    for (const { name, kind, hash: its } of await listOf(hash, path, isTop)) {
+      if (foldedName(name) === foldedName(step) && (!below.length || (kind === "folder" && await isLikeIn(its, below, path, false)))) return true;
+    }
+    return false;
   };
   const entryAt = async (snapshot: string, path: string): Promise<FolderEntry | undefined> => { const entry = await anyAt(snapshot, path); return entry?.kind === "file" || entry?.kind === "run" ? entry : undefined; };
   return {
@@ -73,6 +85,7 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
     }),
     hashOf: (snapshot, path) => inUse(async () => (await entryAt(snapshot, path))?.hash),
     entryOf: (snapshot, path) => inUse(async () => { const entry = await anyAt(snapshot, path); return entry && { kind: entry.kind, hash: entry.hash, size: entry.size }; }),
+    hasLike: (snapshot, path) => inUse(() => isLikeIn(checkHash(snapshot), path.split("/"), path, true)),
     ignored: async (most) => run({ do: "ignored", most }),
     restore: async (snapshot) => run({ do: "restore", snapshot: checkHash(snapshot) }),
     restoreFile: async (snapshot, path) => run({ do: "restoreFile", snapshot: checkHash(snapshot), path }),

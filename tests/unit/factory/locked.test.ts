@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { refusalAt } from "../../../packages/core/src/factory/lock-hook.ts";
 import { alwaysLocked, isLocked, isTest, matching, packageFiles } from "../../../packages/core/src/factory/patterns.ts";
 import { propose } from "../../../packages/core/src/factory/propose.ts";
+import type { StoredOrder } from "../../../packages/core/src/factory/store.ts";
 import { filesProblem } from "../../../packages/core/src/helpers/scope.ts";
-import { LineSettings } from "../../../packages/protocol/src/index.ts";
+import { LineSettings, OrderState } from "../../../packages/protocol/src/index.ts";
 
 const settings: LineSettings = {
   checks: [], tests: { all: "x {report}", one: "x {file} {report}", minutes: 1 }, testFiles: ["**/*.test.ts"], locked: ["scripts/Run.ts"],
@@ -40,6 +42,47 @@ describe("a file", () => {
   });
   it("is looked for with patterns that can all be used", () => {
     expect([...packageFiles, ...alwaysLocked].filter((pattern) => filesProblem([pattern]))).toEqual([]);
+  });
+});
+
+describe("a call that changes a file of a work order", () => {
+  const base = ["src/a.ts", "src/old.test.ts", "package.json"];
+  /** What is said to a call in this state. Whether a path is in the base is asked with the path as it is stored. */
+  const said = (state: OrderState, name: string, args: object, its: Partial<StoredOrder> = {}) =>
+    refusalAt({ state, settings, test: "src/new.test.ts", released: [], ...its } as StoredOrder, { name, args }, (path) => base.includes(path));
+  const onlyTest = "In this step you may only write one new test file, such as **/*.test.ts. Nothing else may change.";
+  const locked = (path: string) => `${path} is locked for this work. Repair the code instead. If the repair cannot be made without it, end your answer with the line: NEEDS LOCKED FILE: ${path}`;
+
+  it.each(["src/new.test.ts", "/workspace/src/new.test.ts", "./src/x/../new.test.ts", "~/new.test.ts"])("may write the new test %s while the bug is shown", (path) => {
+    expect([said("reproduce", "write", { path, content: "x" }), said("reproduce", "edit", { path })]).toEqual([undefined, undefined]);
+  });
+  it.each<[string, string, object]>([
+    ["an old test", "edit", { path: "src/old.test.ts" }], ["an old test by another path", "write", { path: "/workspace/src/./old.test.ts", delete: true }], ["code", "edit", { path: "src/a.ts" }], ["new code", "write", { path: "src/b.ts", content: "x" }],
+    ["code that becomes a test", "write", { path: "src/a.ts", move_to: "src/new.test.ts" }], ["a test that becomes an old one", "write", { path: "src/new.test.ts", move_to: "src/old.test.ts" }],
+    ["a test somewhere else", "write", { path: "/tmp/new.test.ts" }], ["a path above the workspace", "write", { path: "../new.test.ts" }], ["a path that nobody can judge", "write", { path: "src\\new.test.ts" }],
+  ])("may not change %s meanwhile", (_, name, args) => { expect(said("reproduce", name, args)).toBe(onlyTest); });
+
+  it("may change the code while it is repaired, and what the person released", () => {
+    expect(said("repair", "edit", { path: "src/a.ts" })).toBeUndefined();
+    expect(said("repair", "write", { path: "src/a.ts", move_to: "src/b.ts" })).toBeUndefined();
+    for (const path of ["package.json", "/workspace/package.json", "./package.json"]) expect(said("repair", "edit", { path }, { released: ["package.json"] })).toBeUndefined();
+  });
+  it.each<[string, object, string]>([
+    ["package.json", { path: "package.json" }, "package.json"], ["it by its whole path", { path: "/workspace/package.json" }, "package.json"], ["it by a longer path", { path: "./src/../package.json" }, "package.json"], ["it in other letters", { path: "Package.JSON" }, "Package.JSON"],
+    ["the test of the order", { path: "src/new.test.ts" }, "src/new.test.ts"], ["a new name that is a test", { path: "src/a.ts", move_to: "src/a.test.ts" }, "src/a.test.ts"], ["a path that nobody can judge", { path: "src\\a.ts" }, "src\\a.ts"], ["a path above the workspace", { path: "../a.ts" }, "/a.ts"],
+  ])("may not change %s while the code is repaired", (_, args, path) => { expect(said("repair", "write", args)).toBe(locked(path)); });
+  it("may never change the test that shows the bug, not even when it was released or in other letters", () => {
+    const its = { released: ["src/new.test.ts", "src/New.test.ts"] };
+    for (const path of its.released) expect(said("repair", "edit", { path }, its)).toBe(locked(path));
+  });
+  it("is refused as long as nobody knows the settings", () => {
+    expect(said("reproduce", "write", { path: "src/new.test.ts" }, { settings: null })).toBe("In this step you may only write one new test file. Nothing else may change.");
+    expect(said("repair", "edit", { path: "src/a.ts" }, { settings: null })).toBe(locked("src/a.ts"));
+  });
+  it("is refused in no other state, and other tools are not looked at", () => {
+    const refusing = OrderState.options.filter((state) => said(state, "edit", { path: "package.json" }) !== undefined);
+    expect(refusing).toEqual(["reproduce", "repair"]);
+    expect(["read", "search", "run", "delegate"].filter((name) => said("repair", name, { path: "package.json" }) ?? said("reproduce", name, { path: "package.json" }))).toEqual([]);
   });
 });
 

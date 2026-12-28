@@ -122,17 +122,19 @@ export class CopyWork {
   }
   /** Whoever a copy was made for does not need it any more. It stays while it has something to bring back or somebody works in it. */
   drop(space: UserSpace, id: string): void { if (this.#s.workspaceManager.has(space, id)) void this.#clear(space, id); }
+  /** Deletes a copy, whatever it holds. Its conversations go on in the original. */
+  async remove(space: UserSpace, id: string): Promise<void> {
+    const root = this.#s.workspaceManager.rootOf(space, id), users = this.#usersOf(space, id);
+    await deleteWorkspace(this.#s, space, id);
+    for (const { id: conversation } of users) if (space.has(conversation)) { space.storeFor(conversation).update(conversation, { workspaceId: root }); this.#s.engine.announce(space, conversation); }
+  }
   #usersOf(space: UserSpace, id: string): StoredConversation[] { return [...space.conversations.all(), ...space.incognitoConversations()].filter(({ workspaceId }) => workspaceId === id); }
   async #clear(space: UserSpace, id: string): Promise<void> {
     const manager = this.#s.workspaceManager;
     try {
       const isFree = () => manager.has(space, id) && !inUse(this.#s, space, id) && !manager.doing(id);
       if (!isFree() || await this.#back.count(space, id) || !isFree()) return;
-      const root = manager.rootOf(space, id);
-      const users = this.#usersOf(space, id);
-      await deleteWorkspace(this.#s, space, id);
-      // What was done in it is in the original, so these go on there.
-      for (const { id: conversation } of users) if (space.has(conversation)) { space.storeFor(conversation).update(conversation, { workspaceId: root }); this.#s.engine.announce(space, conversation); }
+      await this.remove(space, id);
     } catch (error) { this.#s.config.log(`Copy ${id}: ${error instanceof Error ? error.message : String(error)}`); }
     this.#s.bus.toUser(space.id, { type: "workspaces.changed" });
   }

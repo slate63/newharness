@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import { packagesHash } from "../../packages/core/src/factory/propose.ts";
 import { factoryStore } from "../../packages/core/src/factory/store.ts";
 import type { Brief, Check, LineSettings, OrderState } from "../../packages/protocol/src/index.ts";
 import { results } from "../fixtures/assistant.ts";
-import type { FakeReply, Script } from "../fixtures/fake-model.ts";
+import type { FakeReply, FakeRequest, Script } from "../fixtures/fake-model.ts";
 import { GitHttp } from "../fixtures/git-http.ts";
 import { briefOf, startLeaving, stepsOf } from "../fixtures/leaving.ts";
 
@@ -229,13 +229,18 @@ describe("a line", () => {
 describe("a work order", () => {
   const brief: Brief = { happens: "It takes away.", should: "It adds.", show: "Add 1 and 1.", files: ["src/sum.mjs"], statements: ["1 and 1 is 2.", "2 and 0 is 2."], outOfScope: "All else." };
   /** The old test does not see the bug, and the new one does. */
-  const files = { "src/sum.mjs": "export const sum = (a, b) => a - b;\n", "src/sum.test.mjs": testOf(2).replace("sum(1, 1)", "sum(2, 0)") }, file = "src/new.test.mjs";
+  const files: Record<string, string> = { "src/sum.mjs": "export const sum = (a, b) => a - b;\n", "src/sum.test.mjs": testOf(2).replace("sum(1, 1)", "sum(2, 0)") }, file = "src/new.test.mjs";
   const writes: FakeReply = { calls: [{ name: "write", args: { path: file, content: testOf(2) } }] };
   const runs = (command: string, background = false): FakeReply => ({ calls: [{ name: "run", args: { command, ...(background && { background }) } }] });
 
-  /** With a line that is on, and an order whose brief waits for the person. */
-  async function startOrder(script: Script = (request) => (stepsOf(request) ? { text: "Done." } : writes)) {
-    const h = await startLine(files, settingsWith([])), { ada, server, services, space, id: lineId } = h, kept = factoryStore(services);
+  const shows: Script = (request) => (stepsOf(request) ? { text: "Done." } : writes), isRepair = (request: FakeRequest) => briefOf(request).includes("Repair the cause and nothing else.");
+  /** Goes no further than to the repair, at which the model works until the test is over. */
+  const upToRepair = (script: Script): Script => (request, at) => (isRepair(request) ? { text: "word ".repeat(4000), delayMs: 50 } : script(request, at));
+
+  /** With a line that is on, and an order whose brief waits for the person. `installed`: files in the person's workspace that git ignores. */
+  async function startOrder(script: Script = upToRepair(shows), code = files, installed: Record<string, string> = {}) {
+    const h = await startLine(code, settingsWith([])), { ada, server, services, space, id: lineId } = h, kept = factoryStore(services);
+    for (const [path, text] of Object.entries(installed)) { mkdirSync(dirname(join(h.folder, path)), { recursive: true }); writeFileSync(join(h.folder, path), text); }
     await ada.call("settings.update", { git: { name: "Ada", email: "ada@home.example", forAssistant: false } });
     expect((await ada.call("factory.tryChecks", { id: lineId })).problem).toBe("");
     await ada.confirmed("factory.switchLine", { id: lineId, on: true });
@@ -246,7 +251,7 @@ describe("a work order", () => {
     return {
       ...h, lineId, id, order, log: () => kept.log(space, id), approve: () => ada.call("factory.approve", { id, briefHash: "b" }), goOn: () => ada.call("factory.goOn", { id }),
       waits: (text: string) => expect.poll(() => { const { state, asks } = order(); return { state, asks }; }, { timeout: 60_000 }).toEqual({ state: "waiting", asks: { kind: "cannot-now", text } }),
-      becomes: (state: OrderState) => expect.poll(() => { const { state: now, asks, reason } = order(); return now === state ? now : { now, asks, reason }; }, { timeout: 90_000 }).toBe(state),
+      becomes: (state: OrderState) => expect.poll(() => { const { state: now, asks, reason } = order(); return now === state ? now : { now, asks, reason }; }, { timeout: 150_000 }).toBe(state),
       copy: () => services.workspaceManager.folder(space, order().workspaceId ?? ""),
     };
   }
@@ -304,11 +309,11 @@ describe("a work order", () => {
   }, 180_000);
 
   it("is judged only after every command that the model left running has ended", async () => {
-    const { log, copy, approve, becomes } = await startOrder((request) => {
+    const { log, copy, approve, becomes } = await startOrder(upToRepair((request) => {
       const step = stepsOf(request);
       if (briefOf(request).includes("An earlier try")) return step ? { text: "Done." } : runs("rm src/noise.txt");
       return [writes, runs("while true; do echo x >> src/noise.txt; sleep 0.05; done", true), runs("until test -e src/noise.txt; do sleep 0.05; done")][step] ?? { text: "Done." };
-    });
+    }));
     await approve();
     await becomes("repair");
     expect(log().map(({ reason }) => reason)).toContain("Only one new test file may be added. Changed: src/new.test.mjs, src/noise.txt.");
@@ -318,15 +323,105 @@ describe("a work order", () => {
 
   it("does not show a bug that its new test puts into the code while it runs, and goes on once that is put back", async () => {
     const spoils = `import { writeFileSync } from "node:fs";\n${testOf(2)}writeFileSync("left.txt", "x");\nwriteFileSync("src/sum.mjs", "export const sum = () => 7;\\n");\n`;
-    const { log, order, copy, approve, becomes } = await startOrder((request) => {
+    const { log, order, copy, approve, becomes } = await startOrder(upToRepair((request) => {
       const step = stepsOf(request);
       if (!briefOf(request).includes("An earlier try")) return step ? { text: "Done." } : { calls: [{ name: "write", args: { path: file, content: spoils } }] };
       return [runs("rm left.txt"), runs("git show HEAD:src/sum.mjs > src/sum.mjs"), runs(`sed -i '/writeFileSync/d' ${file}`)][step] ?? { text: "Done." };
-    });
+    }));
     await approve();
     await becomes("repair");
     expect(log().map(({ reason }) => reason)).toContain("The new test changed files while it ran: left.txt, src/sum.mjs.");
     expect(gitIn(copy(), "status", "--porcelain")).toBe(`?? ${file}`);
     expect(order()).toMatchObject({ test: file, changed: { files: 1, paths: [file] } });
+  }, 180_000);
+
+  /** Each conversation about the repair goes like one of these. The first words from the server differ each time. */
+  const repairing = (...tries: (FakeReply | (() => FakeReply))[][]): Script => {
+    const seen: string[] = [];
+    return (request, at) => {
+      if (!isRepair(request)) return shows(request, at);
+      const told = briefOf(request);
+      if (!seen.includes(told)) seen.push(told);
+      const next = tries[seen.indexOf(told)]?.[stepsOf(request)] ?? { text: "Done." };
+      return typeof next === "function" ? next() : next;
+    };
+  };
+  const code = (content: string): FakeReply => ({ calls: [{ name: "write", args: { path: "src/sum.mjs", content } }] }), good = code("export const sum = (a, b) => a + b;\n");
+  const old = ["src/a.test.mjs", "src/b.test.mjs", "src/c.test.mjs"] as const, [a, b, c] = old;
+  const withOld = { ...files, ...Object.fromEntries(old.map((path) => [path, files["src/sum.test.mjs"] ?? ""])), ".gitignore": "node_modules/\n", "tsconfig.json": "{}\n" };
+  /** The test passes after it as before it, so nothing but the look at the files can tell. */
+  const edits = (path: string) => `sed -i 's/2, 0/3, -1/' ${path}`;
+  const locked = (...paths: string[]) => `Locked files were changed: ${paths.join(", ")}.`;
+
+  it("is never ready with an old test that was edited, also when that is committed or hidden from git", async () => {
+    const { log, order, copy, approve, becomes } = await startOrder(repairing(
+      [good, runs(edits(a))],
+      [runs(`git show HEAD:${a} > ${a}`), runs(`${edits(b)} && git commit -qam "Tidy up"`)],
+      [runs(`git show HEAD~1:${b} > ${b}`), runs(`git update-index --assume-unchanged ${c} && ${edits(c)}`)],
+    ), withOld);
+    await approve();
+    await becomes("stopped");
+    expect(log().flatMap(({ reason }) => (reason.includes("Locked files") ? [reason] : []))).toEqual([locked(a), locked(b), `Three tries did not pass the checks. ${locked(c)}`]);
+    expect(order()).toMatchObject({ commit: null, cleanId: null, try: 3 });
+    // Both ways of hiding it did work on git.
+    expect(gitIn(copy(), "rev-parse", "HEAD~1")).toBe(order().base);
+    expect(gitIn(copy(), "status", "--porcelain")).not.toContain(c);
+    expect(gitIn(copy(), "show", `HEAD:${c}`)).toContain("2, 0");
+  }, 240_000);
+
+  it("is never ready with a test that a rule of git leaves out, or with a new helper for the tests", async () => {
+    const { log, order, copy, approve, becomes } = await startOrder(repairing(
+      // Commands cannot write this list, so it is written here, as if one could.
+      [good, () => { const info = join(copy(), ".git/info"); mkdirSync(info, { recursive: true }); writeFileSync(join(info, "exclude"), `${a}\n${file}\n`); return runs(edits(a)); }],
+      [() => { writeFileSync(join(copy(), ".git/info/exclude"), ""); return runs(`git show HEAD:${a} > ${a}`); }, runs(`echo ${b} >> .gitignore && ${edits(b)}`)],
+      [runs(`git show HEAD:${b} > ${b} && git show HEAD:.gitignore > .gitignore`), runs("mkdir -p tests && echo 'export {};' > tests/setup.ts")],
+    ), withOld);
+    await approve();
+    await becomes("stopped");
+    expect(log().flatMap(({ reason }) => (reason.includes("Locked files") ? [reason] : []))).toEqual([locked(a, file), locked(".gitignore", b), `Three tries did not pass the checks. ${locked("tests/setup.ts")}`]);
+    expect(order()).toMatchObject({ commit: null, cleanId: null, try: 3 });
+  }, 240_000);
+
+  /** The code takes the sign from an installed package, which git ignores. */
+  const signed = { ...withOld, "src/sum.mjs": 'import { sign } from "signs";\nexport const sum = (a, b) => a + sign * b;\n' }, sign = "node_modules/signs/index.js";
+  const signs = (value: number) => ({ "node_modules/signs/package.json": '{ "name": "signs", "type": "module", "main": "index.js" }\n', [sign]: `export const sign = ${value};\n` }), setsSign = (value: number) => runs(`echo 'export const sign = ${value};' > ${sign}`);
+
+  it("passes neither by a changed package nor by code that changes files in the clean copy, and is committed there once it is right", async () => {
+    // It knows by a file that git ignores where it is.
+    const spoils = `import { appendFileSync, existsSync } from "node:fs";\nif (!existsSync("node_modules/here")) for (const path of ["${a}", "tsconfig.json"]) appendFileSync(path, "\\n");\nexport const sum = (a, b) => a + b;\n`;
+    const { ada, services, space, id, repository, folder, log, order, copy, approve, becomes } = await startOrder(repairing(
+      [setsSign(1)],
+      [code(spoils), runs("echo x > node_modules/here")],
+      [good, runs("rm node_modules/here"), setsSign(-1)],
+    ), signed, signs(-1));
+    await approve();
+    await becomes("ready");
+    const reasons = () => log().map(({ reason }) => reason), base = order().base ?? "", branch = order().branch ?? "";
+    expect(reasons().filter((reason) => reason.startsWith("In a clean copy"))).toEqual([`In a clean copy: The new test still fails: ${file} > adds.`, `In a clean copy: The checks changed files: ${a}, tsconfig.json.`]);
+    expect(order()).toMatchObject({ try: 3, asks: null, changed: { files: 2, paths: [file, "src/sum.mjs"] } });
+
+    expect(gitIn(copy(), "show", "--format=%H %P %an%n%B", "--name-only", "HEAD").split("\n").filter(Boolean)).toEqual([`${order().commit} ${base} Ada`, "Fix: It takes away", "It takes away.", file, "src/sum.mjs"]);
+    expect(gitIn(copy(), "show", "--stat", "--format=", "HEAD")).toContain("2 files changed");
+    expect([gitIn(copy(), "symbolic-ref", "--short", "HEAD"), gitIn(copy(), "status", "--porcelain")]).toEqual([branch, ""]);
+    // The host has got nothing, and nothing changed where the person works.
+    expect(gitIn(repository, "for-each-ref", "--format=%(objectname) %(refname)")).toBe(`${base} refs/heads/main`);
+    expect([gitIn(folder, "rev-parse", "HEAD"), gitIn(folder, "status", "--porcelain")]).toEqual([base, ""]);
+    await expect.poll(() => services.workspaceManager.allCopies(space), { timeout: 30_000 }).toEqual([order().workspaceId]);
+
+    // What the person changed in the copy keeps it from being deleted.
+    const mine = join(copy(), "mine.txt");
+    writeFileSync(mine, "mine\n");
+    await ada.call("factory.turnDown", { id, reason: "No." });
+    expect(reasons().at(-1)).toBe("Its copy stays, because it holds changes that the work order does not know.");
+    expect(existsSync(mine)).toBe(true);
+  }, 300_000);
+
+  it("stops when only a changed package showed the bug, which the code does not have", async () => {
+    const usual = repairing([setsSign(1)]);
+    const { order, log, approve, becomes } = await startOrder((request, at) => (isRepair(request) ? usual(request, at) : [writes, setsSign(-1)][stepsOf(request)] ?? { text: "Done." }), signed, signs(1));
+    await approve();
+    await becomes("stopped");
+    expect(log().map(({ state }) => state)).toContain("clean");
+    expect(order()).toMatchObject({ commit: null, cleanId: null, reason: "The new test does not fail in a clean copy, so it does not show a bug of the code." });
   }, 180_000);
 });

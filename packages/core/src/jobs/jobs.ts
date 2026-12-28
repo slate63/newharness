@@ -143,10 +143,10 @@ export class Jobs {
     const row = space.db.get("SELECT body FROM jobs WHERE conversation_id = ?", conversationId);
     return row && (JSON.parse(String(row.body)) as Stored).owner;
   }
-  /** The jobs for one thing of a feature, the oldest first, also those that have ended. */
-  ownedBy(space: UserSpace, feature: string, id: string): { job: Job; owner: JobOwner }[] {
+  /** The jobs for one thing of a feature, the oldest first, also those that have ended. `spentMs`: the time each has worked, as it was last written down. */
+  ownedBy(space: UserSpace, feature: string, id: string): { job: Job; owner: JobOwner; spentMs: number }[] {
     return space.db.all("SELECT * FROM jobs WHERE body::jsonb->'owner'->>'feature' = ? AND body::jsonb->'owner'->>'id' = ? ORDER BY created_at, id", feature, id)
-      .map((row) => ({ job: this.#job(space, row), owner: (JSON.parse(String(row.body)) as Stored).owner as JobOwner }));
+      .map((row) => { const { owner, spentMs = 0 } = JSON.parse(String(row.body)) as Stored; return { job: this.#job(space, row), owner: owner as JobOwner, spentMs }; });
   }
   /** Whom the jobs of a feature belong to that have not ended. A paused one counts too. */
   openOf(space: UserSpace, feature: string): JobOwner[] {

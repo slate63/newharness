@@ -74,15 +74,20 @@ const notCovered = ["Files the workspace ignores (such as installed packages) we
 
 /** Deletes a workspace with everything that belongs to it. Refused while an agent works there, or a feature needs it. */
 export async function deleteWorkspace(s: Services, space: UserSpace, id: string): Promise<void> {
-  for (const refuse of s.workspaceManager.refuseDelete) {
-    const reason = refuse(space, id);
-    if (reason) throw new UserError("conflict", reason);
-  }
+  const needFree = () => {
+    for (const refuse of s.workspaceManager.refuseDelete) {
+      const reason = refuse(space, id);
+      if (reason) throw new UserError("conflict", reason);
+    }
+  };
+  needFree();
   const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
   if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
   for (const conversation of using) await s.workspaces.close(conversation.id);
   // A program of the workspace could otherwise write into the folder while it is being removed.
   await s.connectors.stopOfWorkspace(space.id, id);
+  // A feature can have begun to need it meanwhile.
+  needFree();
   await s.workspaceManager.delete(space, id);
   await forgetServers(s, space, id);
   if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);

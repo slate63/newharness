@@ -42,7 +42,7 @@ describe("the store of lines and work orders", () => {
     const order = (title = "It breaks") => kept.create(space, { lineId: line.id, title, report: "It breaks when it rains." });
     /** Takes an order through these states, one after the other. */
     const through = ({ id }: StoredOrder, ...states: OrderState[]) => { for (const state of states) kept.change(space, id, { state }); return kept.order(space, id); };
-    return { ada, space, kept, workspace, fields, line, order, through };
+    return { ada, services, space, kept, workspace, fields, line, order, through };
   }
 
   it("changes an order together with its log, and a refused change leaves both as they were", async () => {
@@ -121,6 +121,14 @@ describe("the store of lines and work orders", () => {
     await ada.call("workspaces.delete", { id: copy });
     await ada.call("workspaces.delete", { id: line.workspaceId });
     expect([kept.lines(space), kept.orders(space)]).toEqual([[], []]);
+  });
+
+  it("keeps a workspace that a feature began to need while it was about to be deleted", async () => {
+    const { ada, services, workspace } = await begin(), id = await workspace("Pond"), reason = "It is needed now.";
+    let asked = 0;
+    services.workspaceManager.refuseDelete.push((_space, each) => (each === id && ++asked > 1 ? reason : undefined));
+    await expect(ada.call("workspaces.delete", { id })).rejects.toMatchObject({ code: "conflict", message: reason });
+    expect((await ada.call("workspaces.list", {})).map((each) => each.id)).toContain(id);
   });
 });
 
@@ -613,6 +621,9 @@ describe("an approved work order", () => {
   const writes: FakeReply = { calls: [{ name: "write", args: { path: file, content: "two" } }] }, looks: FakeReply = { calls: [{ name: "search", args: { mode: "names", pattern: "roof" } }] };
   const slow: FakeReply = { text: "word ".repeat(2000), delayMs: 20 };
   const good: Script = (request) => (stepsOf(request) ? { text: "Done." } : writes), idle: Script = () => ({ text: "Done." });
+  const isRepair = (request: FakeRequest) => briefOf(request).includes("Repair the cause and nothing else.");
+  /** Goes no further than to the repair, at which the model works until the test is over. */
+  const upToRepair = (script: Script): Script => (request, at) => (isRepair(request) ? slow : script(request, at));
   type Tests = Awaited<ReturnType<Judge["test"]>>;
   /** One run in which these tests passed and those failed. */
   function ran(passed: string[], failed: string[] = []): Tests {
@@ -633,6 +644,8 @@ describe("an approved work order", () => {
       comparing: async (_workspaceId: string): Promise<void> => {},
       /** How the tests go: the new one is there or not, and is run alone or with all others. They run in this folder. */
       tests: async (isThere: boolean, isAlone: boolean, _signal: AbortSignal, _folder: string): Promise<Tests> => ran(isAlone ? [] : [old], isThere ? [its] : []),
+      /** What says which packages are installed. */
+      packages: "p",
     };
     const feature: FeatureModule = { name: "factory", create: (services) => {
       const { workspaceManager: manager } = services;
@@ -649,7 +662,20 @@ describe("an approved work order", () => {
           return { workspaceId, branch: "work/garden", held: copies.held(space, workspaceId) ?? "" };
         },
         quiet: async (space, order) => { own.did.push("quiet"); await real.quiet(space, order); },
-        changed: async (space, id, held) => { own.did.push("changed"); await own.comparing(id); return real.changed(space, id, held); },
+        changed: async (space, id, held, state) => { own.did.push("changed"); await own.comparing(id); return real.changed(space, id, held, state); },
+        packages: async () => own.packages,
+        clean: async (space, { id, lineId, packages }, made) => {
+          own.did.push("clean");
+          if (own.packages !== packages) return "packages";
+          const { copies } = copyWork(services), { id: workspaceId } = await copies.make(space, factoryStore(services).line(space, lineId).workspaceId, null, id);
+          made(workspaceId);
+          return { workspaceId, branch: "work/garden", held: copies.held(space, workspaceId) ?? "" };
+        },
+        commit: async (space, _order, { workspaceId, held }, brought) => {
+          own.did.push("commit");
+          const { state, files } = await real.changed(space, workspaceId, held), wrong = files.map(({ path }) => path).filter((path) => !brought.files.some((each) => each.path === path));
+          return wrong.length ? { problem: `The checks changed files: ${wrong.join(", ")}.` } : { commit: "c1", seen: state };
+        },
       };
       return factoryOf({ ground, judge }).create(services);
     } };
@@ -661,12 +687,14 @@ describe("an approved work order", () => {
     return {
       services, space, kept, manager, order,
       jobsOf: (id: string) => services.jobs.ownedBy(space, "factory", id).map(({ job, owner }) => ({ ...job, step: owner.step })),
+      /** Those that were to show the bug. */
+      testsBy: (id: string) => services.jobs.ownedBy(space, "factory", id).flatMap(({ job, owner }) => (owner.step.startsWith("reproduce") ? [{ ...job, step: owner.step }] : [])),
       becomes: (id: string, state: OrderState) => expect.poll(() => order(id).state, { timeout: 15_000 }).toBe(state),
       asks: (id: string, asks: { kind: string; text: string }) => expect.poll(() => order(id).asks, { timeout: 15_000 }).toEqual(asks),
       copies: (id: string) => manager.copiesOf(space, id),
     };
   }
-  async function begin(script: Script = good, limits: Partial<LineSettings["limits"]> = {}) {
+  async function begin(script: Script = upToRepair(good), limits: Partial<LineSettings["limits"]> = {}) {
     const { own, features } = standIn(), server = await startTestServer({ script, features });
     running.push(server);
     const ada = await server.administrator(), userId = (await ada.call("server.info", {})).user.id, h = lookingAt(server, userId);
@@ -681,13 +709,14 @@ describe("an approved work order", () => {
   }
 
   it("gets a copy of its own, in which the model shows the bug with a test", async () => {
-    const { server, own, space, kept, manager, workspaceId, order, jobsOf, copies, becomes, ready, approve } = await begin();
+    const { server, own, space, kept, manager, workspaceId, order, testsBy, copies, becomes, ready, approve } = await begin();
     const id = await approve(ready());
     await becomes(id, "repair");
-    const [copy, ...others] = copies(workspaceId), [job, ...more] = jobsOf(id);
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    const [copy, ...others] = copies(workspaceId), [job, ...more] = testsBy(id);
     expect([others, more]).toEqual([[], []]);
     expect(order(id)).toMatchObject({
-      workspaceId: copy, base: "c0", branch: "work/garden", packages: "p", settings: { testFiles: ["**/*.test.ts"] }, asks: null, try: 0, conversationId: null, test: file, shown: [its], changed: { files: 1, lines: 1, paths: [file] },
+      workspaceId: copy, base: "c0", branch: "work/garden", packages: "p", settings: { testFiles: ["**/*.test.ts"] }, asks: null, try: 0, test: file, shown: [its], changed: { files: 1, lines: 1, paths: [file] },
     });
     expect(order(id).testHash).toMatch(/^[0-9a-f]{64}$/);
     expect(kept.tests(space, id)).toEqual([{ key: old, passed: 1, failed: 0, skipped: 0 }]);
@@ -697,8 +726,8 @@ describe("an approved work order", () => {
     // Nothing reached the person's own workspace.
     expect(existsSync(join(manager.folder(space, workspaceId), file))).toBe(false);
     expect(briefOf(server.model.requests[0] as FakeRequest)).toContain('<source name="brief">\n## What happens\nIt breaks.');
-    // Before each gate the copy is quiet, and after it the files are looked at again.
-    expect(own.did).toEqual(["base", "copy", "quiet", "all", "changed", "quiet", "quiet", "changed", "alone", "alone", "all", "changed"]);
+    // Before each gate the copy is quiet, and after it the files are looked at again. The last two are for the repair.
+    expect(own.did).toEqual(["base", "copy", "quiet", "all", "changed", "quiet", "quiet", "changed", "alone", "alone", "all", "changed", "quiet", "changed"]);
     expect(order(id).judged).toBeNull();
     expect(kept.log(space, id).slice(2)).toMatchObject([
       { state: "waiting" }, { state: "reproduce", reason: "" }, { state: "reproduce", reason: "Everything passed before any work.", results: [{ ok: true }] },
@@ -740,7 +769,7 @@ describe("an approved work order", () => {
     for (let at = 0; at < 3; at++) {
       const id = ready(), { id: copy } = await copyWork(services).copies.make(space, workspaceId, null, id);
       kept.change(space, id, { state: "waiting" });
-      kept.change(space, id, { state: "stopped", workspaceId: copy });
+      kept.change(space, id, { state: "stopped", workspaceId: copy, held: copyWork(services).copies.held(space, copy) ?? null });
       held.push(id);
     }
     const id = await approve(ready());
@@ -783,29 +812,29 @@ describe("an approved work order", () => {
   });
 
   it.each([["leaves a file behind", "left.txt"], ["changes itself", file]])("does not count a new test that %s while it runs, which the next try is told", async (_what, path) => {
-    const { server, own, space, kept, manager, order, jobsOf, becomes, ready, approve } = await begin(), usual = own.tests, told: { tries: number; prompt: string }[] = [];
+    const { server, own, space, kept, manager, order, testsBy, becomes, ready, approve } = await begin(), usual = own.tests, told: { tries: number; prompt: string }[] = [];
     own.tests = async (isThere, isAlone, signal, folder) => {
       if (isThere && !told.length) writeFileSync(join(folder, path), "left behind");
       return usual(isThere, isAlone, signal, folder);
     };
     const id = ready(), why = `The new test changed files while it ran: ${path}.`;
-    server.model.script = (request, at) => {
+    server.model.script = upToRepair((request, at) => {
       if (!briefOf(request).includes("An earlier try")) return good(request, at);
       told.push({ tries: order(id).try, prompt: briefOf(request) });
       rmSync(join(manager.folder(space, order(id).workspaceId ?? ""), "left.txt"), { force: true });
       return { text: "Done." };
-    };
+    });
     await approve(id);
     await becomes(id, "repair");
     expect(told).toEqual([{ tries: 1, prompt: expect.stringContaining(`An earlier try did not count: ${why}`) }]);
     expect(told[0]?.prompt).toContain("git show c0:<path> > <path>");
     expect(kept.log(space, id).filter(({ reason }) => reason === why)).toMatchObject([{ state: "reproduce", results: [{}, {}, {}] }]);
-    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
+    expect(testsBy(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
     expect(order(id)).toMatchObject({ test: file, judged: null, changed: { paths: [file] } });
   });
 
   it("uses up no try for what its tests left behind when they were cut off", async () => {
-    const { server, own, ada, space, manager, order, jobsOf, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.", tries: number[] = [];
+    const { server, own, ada, space, manager, order, testsBy, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.", tries: number[] = [];
     own.tests = async (isThere, isAlone, signal, folder) => {
       if (!isThere) return usual(isThere, isAlone, signal, folder);
       writeFileSync(join(folder, "left.txt"), "left behind");
@@ -814,20 +843,20 @@ describe("an approved work order", () => {
     const id = await approve(ready());
     await asks(id, { kind: "cannot-now", text });
     own.tests = usual;
-    server.model.script = (request) => {
+    server.model.script = upToRepair((request) => {
       if (!briefOf(request).includes("An earlier try did not count: The new test changed files while it ran: left.txt.")) return { text: "Nothing was told." };
       tries.push(order(id).try);
       rmSync(join(manager.folder(space, order(id).workspaceId ?? ""), "left.txt"));
       return { text: "Done." };
-    };
+    });
     await ada.call("factory.goOn", { id });
     await becomes(id, "repair");
     expect(tries).toEqual([0]);
-    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
+    expect(testsBy(id).map(({ step }) => step)).toEqual(["reproduce:0", "reproduce:1"]);
   });
 
   it("is judged again without new work when its tests were cut off and left nothing", async () => {
-    const { own, ada, order, jobsOf, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.";
+    const { own, ada, order, testsBy, asks, becomes, ready, approve } = await begin(), usual = own.tests, text = "The sandbox is not there.";
     own.tests = async (isThere, isAlone, signal, folder) => { if (isThere) throw new UserError("unavailable", text); return usual(isThere, isAlone, signal, folder); };
     const id = await approve(ready());
     await asks(id, { kind: "cannot-now", text });
@@ -835,7 +864,7 @@ describe("an approved work order", () => {
     own.tests = usual;
     await ada.call("factory.goOn", { id });
     await becomes(id, "repair");
-    expect(jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0"]);
+    expect(testsBy(id).map(({ step }) => step)).toEqual(["reproduce:0"]);
   });
 
   it("stops before any work when the checks change a file, and names it", async () => {
@@ -887,14 +916,14 @@ describe("an approved work order", () => {
 
   it("asks when its work ended early with nothing changed, and begins the same try again in a new job", async () => {
     // One step is all it may take, so it is paused after its first call.
-    const { server, ada, order, jobsOf, asks, becomes, ready, approve } = await begin(() => looks, { turns: 1 });
+    const { server, ada, order, testsBy, asks, becomes, ready, approve } = await begin(() => looks, { turns: 1 });
     const id = await approve(ready());
     await asks(id, { kind: "work-ended", text: "The work on this step stopped before it was finished." });
     expect(order(id)).toMatchObject({ state: "reproduce", try: 0 });
-    server.model.script = () => writes;
+    server.model.script = upToRepair(() => writes);
     await ada.call("factory.goOn", { id });
     await becomes(id, "repair");
-    expect(jobsOf(id).map(({ step, state }) => [step, state])).toEqual([["reproduce:0", "cancelled"], ["reproduce:1", "cancelled"]]);
+    expect(testsBy(id).map(({ step, state }) => [step, state])).toEqual([["reproduce:0", "cancelled"], ["reproduce:1", "cancelled"]]);
   });
 
   it("is judged by its files when its work ended early but changed some, and that uses up the try", async () => {
@@ -910,7 +939,7 @@ describe("an approved work order", () => {
   });
 
   it("asks when a step cannot be done now, which uses up no try and holds up no other order", async () => {
-    const { own, ada, order, jobsOf, asks, becomes, ready, approve } = await begin();
+    const { own, ada, order, jobsOf, testsBy, asks, becomes, ready, approve } = await begin();
     const [first, second] = [ready(), ready()], text = "The files could not be compared.";
     // Once the model has worked.
     own.comparing = async (id) => { if (id === order(first).workspaceId && jobsOf(first).length) throw new UserError("unavailable", text); };
@@ -925,7 +954,7 @@ describe("an approved work order", () => {
     await ada.call("factory.goOn", { id: first });
     await becomes(first, "repair");
     // The gate is done again, and not the work.
-    expect(jobsOf(first).map(({ step }) => step)).toEqual(["reproduce:0"]);
+    expect(testsBy(first).map(({ step }) => step)).toEqual(["reproduce:0"]);
   });
 
   it("stops when its copy was deleted", async () => {
@@ -975,13 +1004,13 @@ describe("an approved work order", () => {
     await server.stop();
     running.length = 0;
 
-    server.model.script = good;
+    server.model.script = upToRepair(good);
     const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort, features });
     running.push(again);
     const h = lookingAt(again, userId);
     await h.becomes(id, "repair");
     expect(h.order(id).workspaceId).toBe(copy);
-    expect(h.jobsOf(id).map((each) => each.id)).toEqual([job?.id]);
+    expect(h.testsBy(id).map((each) => each.id)).toEqual([job?.id]);
     await expect.poll(() => h.copies(workspaceId).toSorted()).toEqual([copy ?? "", changed.id].toSorted());
     expect(unchanged.id).not.toBe(changed.id);
   });
@@ -1030,5 +1059,287 @@ describe("an approved work order", () => {
     kept.change(space, id, { state: "turned-down" });
     services.jobs.owners.get("factory")?.ended(space, services.jobs.get(space, jobsOf(id)[0]?.id ?? ""), { feature: "factory", id, step: "" }, "failed");
     await expect.poll(() => jobsOf(id).map(({ state }) => state)).toEqual(["cancelled"]);
+  });
+
+  const roof = "src/roof.ts", tries = ["repair:0", "repair:1", "repair:2"];
+  const writesTo = (path: string, content: string): FakeReply => ({ calls: [{ name: "write", args: { path, content } }] }), code = (content: string) => writesTo(roof, content);
+  /** The bug is shown at once, and then each conversation about the repair goes like one of these. The same words from the server are the same conversation begun again. */
+  const repairing = (...replies: FakeReply[][]): Script => {
+    const seen: string[] = [];
+    return (request, at) => {
+      if (!isRepair(request)) return good(request, at);
+      const told = briefOf(request);
+      if (!seen.includes(told)) seen.push(told);
+      return replies[seen.indexOf(told)]?.[stepsOf(request)] ?? { text: "Done." };
+    };
+  };
+  /** Begins with tests that the new one passes in once the roof is mended. */
+  async function toRepair(script: Script, limits?: Partial<LineSettings["limits"]>) {
+    const h = await begin(script, limits), { own, server, space, services, manager, order, workspaceId } = h;
+    const mended: typeof own.tests = async (isThere, isAlone, _signal, folder) => {
+      const isGood = existsSync(join(folder, roof)) && readFileSync(join(folder, roof), "utf8") === "mended";
+      return ran([...(isAlone ? [] : [old]), ...(isThere && isGood ? [its] : [])], isThere && !isGood ? [its] : []);
+    };
+    own.tests = mended;
+    return {
+      ...h, mended, asked: () => server.model.requests.filter((request) => isRepair(request) && !stepsOf(request)),
+      reasons: (id: string) => h.kept.log(space, id).map(({ reason }) => reason),
+      folder: (id: string) => manager.folder(space, order(id).workspaceId ?? ""),
+      /** The copies that are there, once none is to be deleted any more. */
+      left: async () => { await expect.poll(() => h.kept.withLeftCopies(space).length, { timeout: 15_000 }).toBe(0); return h.copies(workspaceId); },
+      repairsOf: (id: string) => services.jobs.ownedBy(space, "factory", id).flatMap(({ job, owner }) => (owner.step.startsWith("repair") ? [{ ...job, step: owner.step }] : [])),
+    };
+  }
+  /** Stops the server and starts it again on the same data. `meanwhile` is done in between. */
+  async function restart({ server, ada, userId, features }: Awaited<ReturnType<typeof begin>>, meanwhile = () => {}) {
+    ada.close();
+    await server.stop();
+    running.length = 0;
+    meanwhile();
+    const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort, features });
+    running.push(again);
+    return lookingAt(again, userId);
+  }
+
+  it("is repaired at the second try, which knows only what the server tells it, and is ready in a clean copy", async () => {
+    const { own, asked, space, kept, manager, workspaceId, order, repairsOf, becomes, left, folder, ready, approve } = await toRepair(repairing([code("half a roof"), { text: "I named it quokka." }], [code("mended")]));
+    const id = await approve(ready());
+    await becomes(id, "ready");
+    const copies = await left();
+    expect(order(id)).toMatchObject({ try: 2, asks: null, reason: "", commit: "c1", cleanId: null, leaving: null, changed: { files: 2, paths: [file, roof] } });
+    // Only the clean copy is there, and nothing reached the person's own workspace.
+    expect(copies).toEqual([order(id).workspaceId]);
+    expect([readFileSync(join(folder(id), roof), "utf8"), existsSync(join(manager.folder(space, workspaceId), roof))]).toEqual(["mended", false]);
+
+    const [first = "", second = "", ...more] = asked().map(briefOf);
+    expect(more).toEqual([]);
+    expect(repairsOf(id).map(({ step }) => step)).toEqual(tries.slice(0, 2));
+    expect(new Set(repairsOf(id).map(({ conversationId }) => conversationId)).size).toBe(2);
+    for (const text of [first, second]) expect(text).toContain("## What happens\nIt breaks.");
+    expect(first).toContain(`+++ b/${file}`);
+    expect([first.includes("An earlier try"), first.includes("half a roof")]).toEqual([false, false]);
+    expect(second).toContain("An earlier try did not count: The new test still fails: src/new.test.ts > shows it.");
+    expect(second).toContain("+half a roof");
+    expect(second).toContain("1 is not 2");
+    expect(second).not.toContain("quokka");
+
+    const names = kept.log(space, id).slice(-3);
+    expect(names).toMatchObject([{ state: "repair", results: [{ ok: false }] }, { state: "clean", reason: "The repair passed every check.", results: [{ ok: true }] }, { state: "ready", commit: "c1", results: [{ name: `Tests of ${file}`, ok: false }, { ok: true }] }]);
+    // The new test shows the bug in a copy without the repair, and all the rest is judged in another one.
+    expect(own.did.slice(own.did.indexOf("clean")).filter((what) => ["clean", "alone", "all", "commit"].includes(what))).toEqual(["clean", "alone", "clean", "all", "commit"]);
+  });
+
+  it("stops after three tries at the repair with what was wrong last, or as soon as the same goes wrong twice", async () => {
+    const { own, server, mended, order, repairsOf, becomes, ready, approve } = await toRepair(repairing([code("one")], [code("two")], [code("three")]));
+    // The second try breaks an old test instead.
+    own.tests = async (isThere, isAlone, signal, folder) => (existsSync(join(folder, roof)) && readFileSync(join(folder, roof), "utf8") === "two" ? ran([its], [old]) : mended(isThere, isAlone, signal, folder));
+    const first = await approve(ready());
+    await becomes(first, "stopped");
+    expect(order(first)).toMatchObject({ try: 3, reason: "Three tries did not pass the checks. The new test still fails: src/new.test.ts > shows it.", lastOutput: expect.stringContaining("1 is not 2") });
+    expect(repairsOf(first).map(({ step }) => step)).toEqual(tries);
+
+    server.model.script = repairing([code("one")], [code("three")], [code("mended")]);
+    const second = await approve(ready());
+    await becomes(second, "stopped");
+    expect(order(second)).toMatchObject({ try: 2, reason: "The same failure came twice: The new test still fails: src/new.test.ts > shows it." });
+    expect(repairsOf(second).map(({ step }) => step)).toEqual(tries.slice(0, 2));
+  });
+
+  it("does not run anything when a locked file or its own test was changed, and tells the next try", async () => {
+    const h = await toRepair(good), { own, server, asked, reasons, folder, becomes, ready, approve } = h, id = ready();
+    // As a command would, which no rule for the tools sees.
+    server.model.script = (request, at) => {
+      if (!isRepair(request) || stepsOf(request)) return good(request, at);
+      if (asked().length === 1) { writeFileSync(join(folder(id), "src/a.test.ts"), "easy"); writeFileSync(join(folder(id), file), "easy"); return code("mended"); }
+      writeFileSync(join(folder(id), "src/a.test.ts"), "one"); writeFileSync(join(folder(id), file), "two");
+      return { text: "Done." };
+    };
+    await approve(id);
+    await becomes(id, "ready");
+    expect(reasons(id)).toContain("Locked files were changed: src/a.test.ts, src/new.test.ts.");
+    expect(briefOf(asked()[1] as FakeRequest)).toContain("An earlier try did not count: Locked files were changed: src/a.test.ts, src/new.test.ts.");
+    // Four before the repair, one for the good try, and two in clean copies.
+    expect(own.did.filter((what) => ["all", "alone"].includes(what))).toEqual(["all", "alone", "alone", "all", "all", "alone", "all"]);
+  });
+
+  it("asks for a locked file, and goes on at the same try once the person released just that one", async () => {
+    const manifest = "package.json", { services, ada, asked, folder, order, asks, repairsOf, becomes, ready, approve } = await toRepair(repairing([{ text: `It needs one more.\n\n**NEEDS LOCKED FILE:** \`${manifest}\`` }], [writesTo(manifest, "{}"), code("mended")]));
+    const id = await approve(ready());
+    await asks(id, { kind: "release", path: manifest, text: "The repair needs a change to package.json, which is locked." } as { kind: string; text: string });
+    expect(order(id)).toMatchObject({ state: "repair", try: 0 });
+    const released = () => services.accounts.auditLog().filter(({ action }) => action === "work order file released").map(({ user, detail }) => ({ user, detail }));
+    await expect(ada.call("factory.release", { id, path: "tsconfig.json" })).rejects.toMatchObject({ code: "conflict", message: "This work order does not ask for a file." });
+    expect([released(), order(id).asks?.kind]).toEqual([[], "release"]);
+    await ada.call("factory.release", { id, path: manifest });
+    await becomes(id, "ready");
+    expect(released()).toEqual([{ user: "ada", detail: "#1" }]);
+    expect(order(id)).toMatchObject({ try: 1, changed: { paths: [manifest, file, roof] } });
+    expect(readFileSync(join(folder(id), manifest), "utf8")).toBe("{}");
+    expect(repairsOf(id).map(({ step }) => step)).toEqual(tries.slice(0, 2));
+    expect(briefOf(asked()[1] as FakeRequest)).toContain("The person released these locked files, so they may change now: package.json");
+  });
+
+  it.each(["/etc/passwd", "../package.json", "src/roof.ts", file, ".git/config"])("is asked nothing when the model says that it needs %s", async (path) => {
+    const { order, reasons, becomes, ready, approve } = await toRepair(repairing([code("mended"), { text: `NEEDS LOCKED FILE: ${path}` }]));
+    const id = await approve(ready());
+    await becomes(id, "ready");
+    expect(order(id).released).toEqual([]);
+    expect(reasons(id).some((reason) => reason.includes("which is locked"))).toBe(false);
+  });
+
+  it("begins the next try when the clean check fails, and the clean copy is deleted", async () => {
+    const { own, asked, mended, space, manager, order, reasons, becomes, left, ready, approve } = await toRepair(repairing([code("mended")], [writesTo("src/more.ts", "more")])), id = ready(), spoiled: string[] = [];
+    own.tests = async (isThere, isAlone, signal, folder) => {
+      const { cleanId } = order(id);
+      if (!isAlone && !spoiled.length && cleanId !== null && folder === manager.folder(space, cleanId)) { spoiled.push(cleanId); writeFileSync(join(folder, "left.txt"), "left behind"); }
+      return mended(isThere, isAlone, signal, folder);
+    };
+    const why = "In a clean copy: The checks changed files: left.txt.";
+    await approve(id);
+    await becomes(id, "ready");
+    expect(reasons(id)).toContain(why);
+    expect(briefOf(asked()[1] as FakeRequest)).toContain(`An earlier try did not count: ${why}`);
+    expect(order(id)).toMatchObject({ try: 2, changed: { paths: ["src/more.ts", file, roof] } });
+    const copies = await left();
+    expect(copies).toEqual([order(id).workspaceId]);
+    expect(copies).not.toContain(spoiled[0]);
+  });
+
+  it("stops when its test does not fail in a clean copy, because something git ignores showed the bug", async () => {
+    const { own, mended, space, manager, order, becomes, left, ready, approve } = await toRepair(repairing([code("mended")])), id = ready();
+    own.tests = async (isThere, isAlone, signal, folder) => (isAlone && order(id).cleanId !== null && folder === manager.folder(space, order(id).cleanId ?? "") ? ran([its]) : mended(isThere, isAlone, signal, folder));
+    await approve(id);
+    await becomes(id, "stopped");
+    expect(order(id)).toMatchObject({ commit: null, reason: "The new test does not fail in a clean copy, so it does not show a bug of the code." });
+    expect(own.did).not.toContain("commit");
+    // The copy with the work stays until the person decides.
+    expect(await left()).toEqual([order(id).workspaceId]);
+  });
+
+  it("fails a try whose checks change files, and counts none that was cut off", async () => {
+    const { own, server, ada, mended, order, asks, reasons, folder, becomes, repairsOf, ready, approve } = await toRepair(good), id = ready(), text = "The sandbox is not there.", why = "The checks changed files: left.txt.";
+    let runs = 0;
+    server.model.script = (request, at) => {
+      if (!isRepair(request)) return good(request, at);
+      rmSync(join(folder(id), "left.txt"), { force: true });
+      return stepsOf(request) ? { text: "Done." } : code("mended");
+    };
+    own.tests = async (isThere, isAlone, signal, where) => {
+      if (order(id).state !== "repair" || ++runs > 2) return mended(isThere, isAlone, signal, where);
+      writeFileSync(join(where, "left.txt"), "left behind");
+      if (runs === 1) throw new UserError("unavailable", text);
+      return mended(isThere, isAlone, signal, where);
+    };
+    await approve(id);
+    await asks(id, { kind: "cannot-now", text });
+    expect(order(id).try).toBe(0);
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "ready");
+    // The first was cut off, the second failed, and the third passed.
+    expect(reasons(id).filter((reason) => reason === why)).toHaveLength(2);
+    expect(repairsOf(id).map(({ step }) => step)).toEqual(tries);
+    expect(order(id).try).toBe(2);
+  });
+
+  it("stops once it has worked for four hours, with its jobs and all else counted", async () => {
+    const { space, kept, order, reasons, repairsOf, asks, ada, becomes, ready, approve } = await toRepair(upToRepair(good));
+    const id = await approve(ready()), hour = 3_600_000;
+    await becomes(id, "repair");
+    await expect.poll(() => repairsOf(id)[0]?.state, { timeout: 15_000 }).toBe("running");
+    await ada.call("jobs.cancel", { id: repairsOf(id)[0]?.id ?? "" });
+    await asks(id, { kind: "work-ended", text: "The work on this step was cancelled." });
+    // Neither of the two is four hours by itself.
+    const [job] = repairsOf(id), { body } = space.db.get("SELECT body FROM jobs WHERE id = ?", job?.id ?? "") as { body: string };
+    space.db.run("UPDATE jobs SET body = ? WHERE id = ?", JSON.stringify({ ...JSON.parse(body), spentMs: 2 * hour }), job?.id ?? "");
+    kept.change(space, id, { workedMs: 2 * hour });
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "stopped");
+    expect(order(id).reason).toBe("It reached its limit of 4 hours.");
+    expect(reasons(id).at(-1)).toBe("It reached its limit of 4 hours.");
+    expect(repairsOf(id)).toHaveLength(1);
+  });
+
+  it("goes on with the same repair when the server stops in the middle of it", async () => {
+    const h = await toRepair(upToRepair(good)), { server, repairsOf, becomes, ready, approve } = h;
+    const id = await approve(ready());
+    await becomes(id, "repair");
+    await expect.poll(() => server.model.working.length, { timeout: 15_000 }).toBe(1);
+    const [job] = repairsOf(id);
+    const later = await restart(h, () => { server.model.script = repairing([code("mended")]); });
+    await later.becomes(id, "ready");
+    expect(later.jobsOf(id).filter(({ step }) => step.startsWith("repair")).map((each) => each.id)).toEqual([job?.id]);
+    expect(later.order(id).try).toBe(1);
+  });
+
+  it.each(["repair", "clean"] as const)("runs its checks again when the server stopped during those of the step %s, without new work", async (state) => {
+    const h = await toRepair(repairing([code("mended")])), { own, mended, order, workspaceId, ready, approve } = h, id = ready();
+    let isWaiting = false;
+    own.tests = (isThere, isAlone, signal, folder) => (order(id).state !== state ? mended(isThere, isAlone, signal, folder) : new Promise((_, reject) => { isWaiting = true; signal.addEventListener("abort", () => { reject(new Error("Stopped.")); }, { once: true }); }));
+    await approve(id);
+    await expect.poll(() => isWaiting, { timeout: 15_000 }).toBe(true);
+    const cut = order(id).cleanId;
+    expect(cut === null).toBe(state === "repair");
+    const later = await restart(h, () => { own.tests = mended; });
+    await later.becomes(id, "ready");
+    expect(later.order(id)).toMatchObject({ try: 1, commit: "c1" });
+    expect(later.jobsOf(id).map(({ step }) => step)).toEqual(["reproduce:0", "repair:0"]);
+    await expect.poll(() => later.copies(workspaceId), { timeout: 15_000 }).toEqual([later.order(id).workspaceId]);
+  });
+
+  it("deletes the copy it left at the next start, when the server stopped right after it became ready", async () => {
+    const h = await toRepair(repairing([code("mended")])), { services, space, kept, becomes, left, workspaceId, ready, approve } = h;
+    const id = await approve(ready());
+    await becomes(id, "ready");
+    await left();
+    // As it stands between the two writes: the old copy is named and still there.
+    const { id: old } = await copyWork(services).copies.make(space, workspaceId, null, id);
+    kept.change(space, id, { leaving: old, leavingSeen: copyWork(services).copies.held(space, old) ?? null });
+    const later = await restart(h);
+    await expect.poll(() => later.copies(workspaceId), { timeout: 15_000 }).toEqual([later.order(id).workspaceId]);
+    expect(later.order(id)).toMatchObject({ state: "ready", leaving: null });
+  });
+
+  it("asks when the packages changed meanwhile, and goes on with those when the person says so", async () => {
+    const { own, ada, order, asks, becomes, left, ready, approve } = await toRepair(repairing([code("mended")]));
+    own.packages = "others";
+    const id = await approve(ready());
+    await asks(id, { kind: "packages", text: "The packages in the workspace are others than when this order began. Go on with these, or turn it down." });
+    expect(order(id)).toMatchObject({ state: "clean", packages: "p" });
+    expect(await left()).toEqual([order(id).workspaceId]);
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "ready");
+    expect(order(id).packages).toBe("others");
+  });
+
+  it("is deleted with its copy when it is turned down during a step, and what was in the copy is written down", async () => {
+    const { server, ada, reasons, copies, workspaceId, folder, becomes, order, ready, approve } = await toRepair(good), id = ready();
+    server.model.script = (request, at) => (isRepair(request) ? (stepsOf(request) ? slow : code("half")) : good(request, at));
+    await approve(id);
+    await becomes(id, "repair");
+    await expect.poll(() => existsSync(join(folder(id), roof)), { timeout: 15_000 }).toBe(true);
+    expect(await ada.call("factory.turnDown", { id, reason: "No." })).toMatchObject({ state: "turned-down", reason: "No.", workspaceId: null });
+    expect(copies(workspaceId)).toEqual([]);
+    expect(reasons(id)).toContain("What was changed in its copy until then: src/new.test.ts, src/roof.ts.");
+    expect(order(id).seen).toMatch(/^[0-9a-f]{64}$/);
+    await ada.call("factory.deleteOrder", { id });
+  });
+
+  it("leaves a copy that somebody changed while no step was at work, and says so", async () => {
+    const { ada, reasons, lineId, copies, workspaceId, folder, becomes, left, order, ready, approve } = await toRepair(repairing([code("mended")], [code("mended")]));
+    const [edited, untouched] = [await approve(ready()), ready()];
+    await becomes(edited, "ready");
+    await left();
+    await approve(untouched);
+    await becomes(untouched, "ready");
+    await left();
+    await expect(ada.call("factory.deleteLine", { id: lineId })).rejects.toMatchObject({ code: "conflict", message: "A work order of this line still has a copy. Turn it down first, or wait until its copy is deleted." });
+    const kept = order(edited).workspaceId, mine = join(folder(edited), "mine.txt");
+    writeFileSync(mine, "mine");
+    for (const id of [edited, untouched]) await ada.call("factory.turnDown", { id, reason: "No." });
+    expect(copies(workspaceId)).toEqual([kept]);
+    expect(readFileSync(mine, "utf8")).toBe("mine");
+    const stays = "Its copy stays, because it holds changes that the work order does not know.";
+    expect([edited, untouched].map((id) => reasons(id).includes(stays))).toEqual([true, false]);
+    await ada.call("factory.deleteLine", { id: lineId });
   });
 });

@@ -10,7 +10,7 @@ type Told = Pick<StoredOrder, "title" | "report"> & { settings: Pick<LineSetting
 /** So much of the output of an earlier try is told, from its end. */
 const mostOutput = 6000;
 /** So much of the changes so far, from their beginning. The model can read the files. */
-const mostChanges = 40_000;
+const mostChanges = 20_000;
 /** Why an earlier try did not count. It can name files, and code of the model chose their names. */
 const told = (reason: string): string => quoteOutside(readable(reason));
 /** What was printed then, from its end. */
@@ -61,6 +61,8 @@ What is not to be changed.`,
     `When you are done, programs check this. They run the file alone, twice, with this command, in which {file} is its path and {report} the place for a report:\n${tests.one}\nThen they run everything. What you say in your answer counts for nothing. End every command that you left running in the background, and leave no other file behind.`,
     ...(failed ? [`An earlier try did not count: ${told(failed.reason)} What it changed is still there, also what the test itself left behind. ${putRight(base)}`, ...printed(failed.output)] : []),
   ].join("\n\n"),
+  /** The message of the commit. */
+  commit: (title: string, { happens }: Brief): string => `Fix: ${readable(title).replace(/\s+/g, " ").trim()}\n\n${readable(happens).trim()}`,
   /** `changes`: what differs from the base so far, the new test included. `failed`: as in `reproduce`. */
   repair: (
     { brief, base, test, released, settings: { limits, locked, testFiles } }: { brief: Brief; base: string | null; test: string; released: readonly string[]; settings: Pick<LineSettings, "limits" | "locked" | "testFiles"> },

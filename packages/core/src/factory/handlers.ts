@@ -44,8 +44,13 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
   "factory.lines": { run: (_p, { space }) => kept.lines(space).map(sentLine) },
   "factory.deleteLine": {
     run: ({ id }, { space }) => lasting(async () => {
+      const needIdle = () => { if (kept.orders(space, id).some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first."); };
+      needIdle();
+      for (const order of kept.orders(space, id)) await factory.clear(space, order.id);
+      needIdle();
       const orders = kept.orders(space, id);
-      if (orders.some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first.");
+      // Nobody would know any more whose copy it is.
+      if (orders.some((order) => factory.holds(space, order.id))) throw new UserError("conflict", "A work order of this line still has a copy. Turn it down first, or wait until its copy is deleted.");
       kept.deleteLine(space, id);
       // A brief can still be written for one of them, and nobody would read it.
       const failed: unknown[] = [];
@@ -62,11 +67,13 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
   },
   "factory.order": { run: ({ id }, { space }) => ({ order: sentOrder(kept.order(space, id)), log: kept.log(space, id) }) },
   "factory.deleteOrder": {
-    run: ({ id }, { space }) => {
+    run: ({ id }, { space }) => lasting(async () => {
       if (kept.order(space, id).state !== "turned-down") throw new UserError("conflict", "Turn this work order down first.");
+      await factory.clear(space, id);
+      if (factory.holds(space, id)) throw new UserError("conflict", "The copy of this work order could not be deleted yet. Try again in a moment.");
       kept.deleteOrder(space, id);
       return {};
-    },
+    }),
   },
   "factory.propose": {
     run: async ({ workspaceId }, { space }, s) => {
@@ -112,7 +119,13 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       return order;
     },
   },
-  "factory.release": { run: (input, { space }) => factory.release(space, input) },
+  "factory.release": {
+    run: (input, { user, space }, s) => {
+      const order = factory.release(space, input);
+      s.accounts.audit(user.username, "work order file released", `#${order.number}`);
+      return order;
+    },
+  },
   "factory.goOn": { run: (input, { space }) => lasting(() => factory.goOn(space, input)) },
   "factory.turnDown": { run: (input, { space }) => lasting(() => factory.turnDown(space, input)) },
 });

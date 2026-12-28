@@ -24,6 +24,8 @@ export type StoredOrder = WorkOrder & {
   cleanId: string | null;
   /** A copy that is still to be deleted. */
   leaving: string | null;
+  /** The saved state that the files of `leaving` were last known in. Null: only programs of the server have worked there. */
+  leavingSeen: string | null;
   testHash: string | null;
   /** Keys of the tests that show the bug. */
   shown: string[];
@@ -40,7 +42,7 @@ type LogBody = Pick<OrderLog, "reason" | "conversationId" | "commit" | "results"
 
 const fresh: Omit<OrderBody, "title" | "report"> = {
   asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, conversationId: null, test: null, changed: null, commit: null,
-  settings: null, held: null, seen: null, judged: null, cleanId: null, leaving: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
+  settings: null, held: null, seen: null, judged: null, cleanId: null, leaving: null, leavingSeen: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
 };
 /** Without `tests`, which only the gates read. */
 const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, body";
@@ -108,6 +110,11 @@ export class FactoryStore {
   at(space: UserSpace, workspaceId: string): StoredOrder | undefined {
     const row = space.db.get(`SELECT ${columns} FROM work_orders WHERE workspace_id = ?`, workspaceId);
     return row && this.#order(row);
+  }
+  /** Those with a copy that is to be deleted: one they left, or any of an order that has ended. */
+  withLeftCopies(space: UserSpace): StoredOrder[] {
+    const ended = "state IN ('turned-down', 'merged') AND (workspace_id IS NOT NULL OR body::jsonb->>'cleanId' IS NOT NULL)";
+    return space.db.all(`SELECT ${columns} FROM work_orders WHERE body::jsonb->>'leaving' IS NOT NULL OR (${ended}) ORDER BY number`).map((row) => this.#order(row));
   }
   log(space: UserSpace, id: string): OrderLog[] {
     return space.db.all("SELECT * FROM work_order_log WHERE order_id = ? ORDER BY seq", id).map((row) => ({ ...(JSON.parse(String(row.body)) as LogBody), seq: Number(row.seq), at: String(row.at), state: String(row.state) as OrderState }));

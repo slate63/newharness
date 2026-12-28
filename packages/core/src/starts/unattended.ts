@@ -5,6 +5,7 @@ import type { EngineHooks } from "../conversation/engine.ts";
 import type { StoredConversation } from "../conversation/store.ts";
 import { holdsWebText } from "../conversation/web-text.ts";
 import { UserError } from "../errors.ts";
+import { underWay } from "../jobs/jobs.ts";
 import { rootOf } from "../online/root.ts";
 import type { LeaveAnswer } from "../permissions/leaving.ts";
 import { privateSources } from "../permissions/private-material.ts";
@@ -27,8 +28,11 @@ const no = (request: Ask): Answer | undefined => {
 /**
  * Answers in place of a person for work that began by itself. It only ever says no, or how to go on without an answer. Nothing means that the
  * question waits for the person: they chose that for this start, or they have written here and count as there.
+ * While a job that belongs to a feature is at work, nobody counts as there.
  */
 export const unattended = (services: Services): EngineHooks["unattended"] => (space: UserSpace, { id }: StoredConversation, request: Ask) => {
+  const { jobs } = services, root = rootOf(space, id), owned = jobs.ownerOf(space, root) && jobs.forConversation(space, root);
+  if (owned && underWay.includes(owned.state)) return no(request);
   if (!nobodyThere(space, id)) return undefined;
   // The app itself is changed only with somebody there who asked for it, whatever was chosen for the start.
   if (request.kind === "change") return no(request);

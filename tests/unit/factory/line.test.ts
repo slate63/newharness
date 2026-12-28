@@ -3,8 +3,12 @@
  * @module-tag slow
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { featureModules } from "../../../packages/core/src/features.ts";
 import { factoryStore, type StoredOrder } from "../../../packages/core/src/factory/store.ts";
+import type { JobOwner, NewJob } from "../../../packages/core/src/jobs/jobs.ts";
 import type { LineSettings, OrderState } from "../../../packages/protocol/src/index.ts";
+import type { FakeReply, FakeRequest, Script } from "../../fixtures/fake-model.ts";
+import { isHelper } from "../../fixtures/leaving.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
 const running: TestServer[] = [];
@@ -107,5 +111,153 @@ describe("the store of lines and work orders", () => {
     await ada.call("workspaces.delete", { id: copy });
     await ada.call("workspaces.delete", { id: line.workspaceId });
     expect([kept.lines(space), kept.orders(space)]).toEqual([[], []]);
+  });
+});
+
+describe("a job that belongs to a feature", () => {
+  const owner: JobOwner = { feature: "test-line", id: "quokka-order", step: "repair:1" };
+  const nobodyAnswers = "Nobody is there to answer. Take the simplest meaning and say so.", nobodyAllows = "Nobody is there to allow this.";
+  const belongs = { code: "refused", message: "This belongs to a work order. Go on from there." };
+  /** How many calls have a result by now. */
+  const done = (request: FakeRequest) => request.messages.filter((message) => message.role === "tool").length;
+  const asks: FakeReply = { calls: [{ name: "ask_user", args: { question: "Red or blue?" } }] };
+  const slow: Script = () => ({ text: "word ".repeat(2000), delayMs: 20 });
+
+  /** A server with one more feature, which owns jobs and notes what it hears. */
+  async function begin(options: Parameters<typeof startTestServer>[0] = {}, fails = false) {
+    const heard: { title: string; state: string; written: string; owner: JobOwner }[] = [];
+    const server = await startTestServer({
+      ...options,
+      features: [...featureModules, { name: "test-line", create: ({ jobs }) => {
+        jobs.owners.set("test-line", { ended: (space, job, its, state) => { heard.push({ title: job.title, state, written: jobs.get(space, job.id).state, owner: its }); if (fails) throw new Error("The owner failed."); } });
+        return {};
+      } }],
+    });
+    running.push(server);
+    return { server, heard, services: server.core.services };
+  }
+  async function work(options?: Parameters<typeof begin>[0], fails?: boolean) {
+    const begun = await begin(options, fails), { server, services: { spaces, jobs } } = begun;
+    const ada = await server.administrator(), userId = (await ada.call("server.info", {})).user.id, space = spaces.get(userId);
+    const { id: workspaceId } = await ada.call("workspaces.create", { name: "Garden", kind: "scratch" });
+    const create = (title: string, extra: Partial<NewJob> = {}) => jobs.create(space, { kind: "agent", prompt: "Mend it", title, workspaceId, mode: "ask", ...extra });
+    const becomes = (id: string, state: string) => expect.poll(() => jobs.get(space, id).state).toBe(state);
+    /** Titles of the jobs that the person was told of. */
+    const told = () => ada.events.flatMap((event) => (event.type === "notification" && event.kind === "job" ? [event.title] : []));
+    const results = (id: string) => space.storeFor(id).path(id).flatMap((event) => (event.kind === "tool" ? [event.body] : []));
+    return { ...begun, ada, userId, space, jobs, create, becomes, told, results };
+  }
+
+  it("tells the feature once that it has finished and the person nothing, and one without an owner tells the person", async () => {
+    const { ada, heard, create, becomes, told } = await work();
+    const owned = create("Owned", { owner });
+    await becomes(owned.id, "finished");
+    // Its end comes after that of the other, so whatever was to be told of that is told by now.
+    const plain = create("Plain");
+    await becomes(plain.id, "finished");
+    await expect.poll(told).toEqual(["Plain"]);
+    expect(heard).toEqual([{ title: "Owned", state: "finished", written: "finished", owner }]);
+    // Whom it belongs to is nobody else's business.
+    const sent = JSON.stringify([owned, await ada.call("jobs.list", {}), await ada.call("jobs.follow", { id: owned.id, afterSeq: -1 }), ada.events]);
+    expect(sent).toContain(owned.id);
+    expect(sent).not.toContain(owner.id);
+  });
+
+  it("tells the feature once that it was cancelled, and the next job runs", async () => {
+    const { server, ada, heard, create, becomes, told } = await work({ script: slow });
+    const owned = create("Owned", { owner });
+    await expect.poll(() => server.model.working.length).toBe(1);
+    await ada.call("jobs.cancel", { id: owned.id });
+    server.model.script = () => ({ text: "Done." });
+    const plain = create("Plain");
+    await becomes(plain.id, "finished");
+    await expect.poll(told).toEqual(["Plain"]);
+    expect(heard).toEqual([{ title: "Owned", state: "cancelled", written: "cancelled", owner }]);
+  });
+
+  it("goes on with the queue when the feature fails, and writes that down", async () => {
+    const { server, heard, create, becomes, told } = await work({}, true);
+    const [owned, plain] = [create("Owned", { owner }), create("Plain")];
+    await becomes(owned.id, "finished");
+    await becomes(plain.id, "finished");
+    await expect.poll(told).toEqual(["Plain"]);
+    expect(heard).toHaveLength(1);
+    expect(server.log.join("\n")).toContain(`Job ${owned.id}: Error: The owner failed.`);
+  });
+
+  it("waits for nobody while it works, and neither do its helpers, but asks a person who writes there afterwards", async () => {
+    const write = { name: "write", args: { path: "a.txt", content: "a" } };
+    const { server, ada, heard, create, becomes, results } = await work({ script: (request) => {
+      if (isHelper(request)) return done(request) ? { text: "Built." } : { calls: [write] };
+      return [{ calls: [...(asks.calls ?? []), write] }, undefined, { calls: [{ name: "delegate", args: { tasks: [{ id: "a", helper: "builder", task: "build", files: ["a.txt"] }] } }] }][done(request)] ?? { text: "Done." };
+    } });
+    const owned = create("Owned", { owner });
+    await becomes(owned.id, "finished");
+    expect(results(owned.conversationId)).toMatchObject([
+      { name: "ask_user", ok: true, text: nobodyAnswers }, { name: "write", ok: false, text: expect.stringContaining(nobodyAllows) }, { name: "delegate" },
+    ]);
+    const helper = server.model.requests.filter(isHelper);
+    expect(helper).toHaveLength(2);
+    expect(JSON.stringify(helper[1]?.messages)).toContain(nobodyAllows);
+    expect(ada.events.filter((event) => event.type === "notification")).toEqual([]);
+    expect(heard).toHaveLength(1);
+
+    server.model.script = () => asks;
+    await ada.call("conversations.send", { id: owned.conversationId, text: "And now?" });
+    await expect.poll(async () => (await ada.call("conversations.open", { id: owned.conversationId })).pending).toMatchObject([{ kind: "question", question: "Red or blue?" }]);
+  });
+
+  it("can be paused and resumed by nobody, while any other goes on when the person says so", async () => {
+    // One step is all it may take, so it is paused after its first call.
+    const { server, ada, heard, create, becomes, told, jobs, space } = await work({ script: () => ({ calls: [{ name: "search", args: { mode: "names", pattern: "quokka" } }] }) });
+    const limits = { turns: 1 };
+    const [owned, plain] = [create("Owned", { owner, limits }), create("Plain", { limits })];
+    await becomes(owned.id, "paused");
+    await becomes(plain.id, "paused");
+    expect(heard).toMatchObject([{ title: "Owned", state: "paused" }]);
+    await expect.poll(told).toEqual(["Plain"]);
+
+    server.model.script = slow;
+    await expect(ada.call("jobs.resume", { id: owned.id })).rejects.toMatchObject(belongs);
+    await expect(ada.call("conversations.goOn", { id: owned.conversationId })).rejects.toMatchObject(belongs);
+    expect(jobs.get(space, owned.id).state).toBe("paused");
+
+    await ada.call("conversations.goOn", { id: plain.conversationId });
+    await becomes(plain.id, "running");
+    expect((await ada.call("jobs.pause", { id: plain.id })).state).toBe("paused");
+    const atWork = create("At work", { owner });
+    await becomes(atWork.id, "running");
+    await expect(ada.call("jobs.pause", { id: atWork.id })).rejects.toMatchObject(belongs);
+    expect(jobs.get(space, atWork.id).state).toBe("running");
+    server.model.script = () => ({ text: "Done." });
+    await ada.call("jobs.cancel", { id: atWork.id });
+    expect((await ada.call("jobs.resume", { id: plain.id })).state).toMatch(/queued|running/);
+    await becomes(plain.id, "finished");
+  });
+
+  it("still belongs to it after the server has started again, and goes on", async () => {
+    const { server, ada, userId, heard, create, becomes, jobs, space } = await work();
+    const first = create("First", { owner });
+    await becomes(first.id, "finished");
+    const another = create("Of another", { owner: { ...owner, id: "another" } }), plain = create("Plain");
+    for (const { id } of [another, plain]) await becomes(id, "finished");
+    server.model.script = slow;
+    const second = create("Second", { owner: { ...owner, step: "repair:2" } });
+    await expect.poll(() => server.model.working.length).toBe(1);
+    expect(jobs.ownerOf(space, second.conversationId)).toEqual({ ...owner, step: "repair:2" });
+    expect(jobs.ownerOf(space, plain.conversationId)).toBeUndefined();
+    ada.close();
+    await server.stop();
+    running.length = 0;
+    expect(heard.map(({ title }) => title)).toEqual(["First", "Of another"]);
+
+    server.model.script = () => ({ text: "Done." });
+    const again = await begin({ dir: server.dir, model: server.model, modelPort: server.modelPort });
+    const its = again.services.spaces.get(userId);
+    await expect.poll(() => again.heard).toEqual([{ title: "Second", state: "finished", written: "finished", owner: { ...owner, step: "repair:2" } }]);
+    expect(again.services.jobs.ownedBy(its, owner.feature, owner.id)).toMatchObject([
+      { job: { id: first.id, state: "finished" }, owner }, { job: { id: second.id, state: "finished" }, owner: { ...owner, step: "repair:2" } },
+    ]);
+    expect(again.services.jobs.ownedBy(its, "factory", owner.id)).toEqual([]);
   });
 });

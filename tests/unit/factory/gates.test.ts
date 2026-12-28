@@ -3,9 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
+import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
+import { type Judge, marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
+import type { StoredLine } from "../../../packages/core/src/factory/store.ts";
+import type { Caller, Services } from "../../../packages/core/src/server/services.ts";
+import type { CheckResult, LineSettings } from "../../../packages/protocol/src/index.ts";
 
 // What the three runners really wrote. Only the folder, the name of the machine and its time zone are other ones.
 /** Node 26, with a file that cannot load. */
@@ -322,5 +326,84 @@ describe("a command of a line", () => {
   });
   it.each(['run "src/{file}"', "sh -c 'cat {file}'", 'run "--out={report}"', 'run "a \\" {file}"', "run '{file} {report}'"])("may not be %s", (command) => {
     expect(marksProblem(command)).toBe("Write {file} and {report} outside of quotes, as in --out={report}: inside a longer text in quotes they do not work.");
+  });
+});
+
+const passes: CheckResult = { name: "x", command: "x", ok: true, exitCode: 0, ms: 1, reason: "", output: "" };
+const settings: LineSettings = {
+  checks: [{ name: "x", command: "x", minutes: 1 }], tests: { all: "x {report}", one: "x {file} {report}", minutes: 1 }, testFiles: ["**/*.test.ts"], locked: [],
+  limits: { files: 10, lines: 300, minutes: 60, turns: 100, hours: 4 }, models: { brief: null, work: null },
+};
+/** The feature with one line that is on, whose checks passed before. `check` stands in for its one check, and `more` says that not all files could be listed. */
+function lineThatIsOn(check: Judge["check"], more = false) {
+  const before = { name: "Sums", base: "main", settings, on: true, problem: "", tried: { at: "then", ok: true, results: [] }, packages: "before" };
+  const row = { id: "l", version: 1, workspace_id: "w", body: JSON.stringify(before) };
+  const db = {
+    get: (sql: string) => (sql.startsWith("SELECT 1") ? undefined : { ...row }),
+    run: (_sql: string, ...[, , , body]: string[]) => { row.version++; row.body = body as string; return 1; },
+  };
+  const files = { search: async () => ({ hits: ["package.json", "src/a.test.ts"], more }), hash: async () => "hash" };
+  const workspaceManager = {
+    refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => undefined, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
+    alone: (_id: string, _doing: string, _inUse: () => unknown, work: () => Promise<unknown>) => work(),
+  };
+  const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {} }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
+  const judge: Judge = { offered: () => ({ ok: true }), check, test: async () => ({ result: passes, report: { tests: [{ key: "a\nb\nc", passed: 1, failed: 0, skipped: 0 }], outside: [], failures: [] } }) };
+  const { handlers, close } = factoryOf({ judge }).create(services);
+  return {
+    line: () => JSON.parse(row.body) as StoredLine, close: async () => close?.(), tryChecks: async () => handlers?.["factory.tryChecks"]?.run({ id: "l" }, caller, services),
+    switchOff: async () => handlers?.["factory.switchLine"]?.run({ id: "l", on: false }, caller, services),
+    save: async (change: Partial<LineSettings>) => handlers?.["factory.saveLine"]?.run({ id: "l", workspaceId: "w", name: "Sums", settings: { ...settings, ...change } }, caller, services),
+  };
+}
+describe("a line that is on and is tried again", () => {
+  it("stays on when everything passes, and is off while that is not known", async () => {
+    const meanwhile: StoredLine[] = [], h = lineThatIsOn(async () => { meanwhile.push(h.line()); return passes; });
+    await h.tryChecks();
+    expect(meanwhile).toMatchObject([{ on: false, tried: null }]);
+    expect(h.line()).toMatchObject({ on: true, problem: "", tried: { ok: true, results: [{ ok: true }, { ok: true }, { ok: true }] } });
+    expect(h.line().packages).not.toBe("before");
+  });
+  it("is off and counts as not tried when the try is cut off", async () => {
+    const h = lineThatIsOn(async () => { throw new Error("cut off"); });
+    await expect(h.tryChecks()).rejects.toThrow("cut off");
+    expect(h.line()).toMatchObject({ on: false, tried: null });
+  });
+  it("is off when a check fails, and when the person switched it off meanwhile", async () => {
+    const failing = lineThatIsOn(async () => ({ ...passes, ok: false }));
+    await failing.tryChecks();
+    expect(failing.line()).toMatchObject({ on: false, problem: "The checks did not pass.", tried: { ok: false }, packages: "before" });
+    const h = lineThatIsOn(async () => { await h.switchOff(); return passes; });
+    await h.tryChecks();
+    expect(h.line()).toMatchObject({ on: false, tried: { ok: true } });
+  });
+  it("runs no check when not all files of the workspace can be listed", async () => {
+    let checks = 0;
+    const h = lineThatIsOn(async () => { checks++; return passes; }, true);
+    await expect(h.tryChecks()).rejects.toThrow("This workspace has too many files to look through.");
+    expect(checks).toBe(0);
+    expect(h.line()).toMatchObject({ on: true, tried: { at: "then" } });
+  });
+  it("is waited for when the server stops, after its check was ended", async () => {
+    let isOver = false;
+    const h = lineThatIsOn((_space, _id, _check, signal) => new Promise((_, reject) => { signal.addEventListener("abort", () => { setTimeout(() => { isOver = true; reject(new Error("stopped")); }, 20); }); }));
+    const trying = h.tryChecks().catch((error: Error) => error.message);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    await h.close();
+    expect(isOver).toBe(true);
+    expect(await trying).toBe("stopped");
+  });
+});
+describe("the settings of a line", () => {
+  it.each([
+    ["{file} in the command for all tests", { tests: { ...settings.tests, all: "x {file} {report}" } }, "The command for all tests cannot have {file}, which stands for a single test file."],
+    ["patterns with too many choices", { locked: Array.from({ length: 6 }, (_, index) => `${index}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}`) }, "The patterns stand for 385 different ones when each choice in braces is counted, and the most is 300. Use fewer choices."],
+  ])("cannot have %s", async (_, change, why) => {
+    await expect(lineThatIsOn(async () => passes).save(change)).rejects.toThrow(why);
+  });
+  it("can have a hundred patterns of each kind", async () => {
+    const many = Array.from({ length: 100 }, (_, index) => `src/${index}/**`), h = lineThatIsOn(async () => passes);
+    await h.save({ testFiles: many, locked: many });
+    expect(h.line()).toMatchObject({ on: false, tried: null, packages: null });
   });
 });

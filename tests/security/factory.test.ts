@@ -202,4 +202,18 @@ describe("a line", () => {
     await expect(ada.confirmed("factory.switchLine", { id, on: true })).rejects.toThrow(problem);
     await expect(ada.call("factory.tryChecks", { id })).rejects.toThrow("The workspace has changes that are not committed.");
   });
+
+  it("is not tried on another branch or while a command runs, and does not pass when no test ran", async () => {
+    const { ada, go, workspaceId, id } = await startLine({ "src/sum.test.mjs": "export {};\n" }, settingsWith([]));
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "other", create: true });
+    await expect(ada.call("factory.tryChecks", { id })).rejects.toThrow("The workspace is not on its base branch main.");
+    await ada.call("workspaces.switchBranch", { id: workspaceId, branch: "main" });
+    const { tried, problem } = await ada.call("factory.tryChecks", { id });
+    expect(tried?.results.map(({ ok, exitCode, reason }) => ({ ok, exitCode, reason }))).toEqual([1, 2].map(() => ({ ok: false, exitCode: 0, reason: "No test ran." })));
+    expect(problem).toBe("The checks did not pass.");
+
+    const { id: conversationId } = await ada.call("conversations.create", { kind: "agent", mode: "accept-edits", workspaceId });
+    await go(conversationId, (request) => (stepsOf(request) ? { text: "Done." } : { calls: [{ name: "run", args: { command: "sleep 50", background: true } }] }));
+    await expect(ada.call("factory.tryChecks", { id })).rejects.toThrow("A command is still running in the background in this workspace.");
+  });
 });

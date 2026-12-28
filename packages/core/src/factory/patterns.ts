@@ -1,5 +1,6 @@
+import { setImmediate } from "node:timers/promises";
 import type { LineSettings } from "@newharness/protocol";
-import { mayWrite } from "../helpers/scope.ts";
+import { countOf, mayWrite } from "../helpers/scope.ts";
 
 const anywhere = (names: readonly string[]): string[] => names.map((name) => `**/${name}`);
 
@@ -15,6 +16,8 @@ export const alwaysLocked: readonly string[] = [
     "vitest.*", "vite.config.*", "jest.config.*", "playwright.config.*", "pytest.ini", "conftest.py", "tox.ini", "noxfile.py", "tsconfig*.json", "biome.json*", "eslint.config.*", ".eslintrc*", ".prettierrc*",
     "ruff.toml", ".ruff.toml", "mypy.ini", "Makefile", "GNUmakefile", ".mocharc*", "babel.config.*", ".babelrc*", ".swcrc", "jsconfig.json", "deno.json*", "bunfig.toml", ".flake8", ".pylintrc", "pyrightconfig.json",
     "sitecustomize.py", "usercustomize.py", "pytest.py", "turbo.json", "nx.json", ".env*", ".npmrc", "__snapshots__/**",
+    // pytest reads the files before `pytest.ini`, also when they are empty. The folder would be run in its place.
+    "pytest.toml", ".pytest.toml", ".pytest.ini", "pytest/**",
     // Whole folders, because a helper or a fixture there can switch a test off.
     "tests/**", "test/**", "__tests__/**", "fixtures/**",
     "AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes",
@@ -29,6 +32,29 @@ export function matches(patterns: readonly string[], path: string): boolean {
   const small = lowered.get(patterns) ?? patterns.map((pattern) => pattern.toLowerCase());
   lowered.set(patterns, small);
   return mayWrite(small, path.toLowerCase());
+}
+
+/** Asked for the last part of a path first, which leaves few. */
+export const isPackageFile = (path: string): boolean => matches(packageFiles, path.slice(path.lastIndexOf("/") + 1)) && matches(packageFiles, path);
+
+const mostPatterns = 300;
+/** Why these patterns of a line would take too long to compare, or undefined. */
+export function countProblem({ testFiles, locked }: LineSettings): string | undefined {
+  const count = countOf([...testFiles, ...locked]);
+  return count > mostPatterns ? `The patterns stand for ${count} different ones when each choice in braces is counted, and the most is ${mostPatterns}. Use fewer choices.` : undefined;
+}
+
+/** So long the server does nothing else while a list is looked through. */
+const longestStretchMs = 10;
+/** Those of a long list that `isWanted` says yes to, at most `most`. Other work of the server runs in between. */
+export async function matching(list: Iterable<string>, isWanted: (text: string) => boolean, most = Infinity): Promise<string[]> {
+  const found: string[] = [];
+  let since = performance.now();
+  for (const text of list) {
+    if (isWanted(text) && found.push(text) >= most) break;
+    if (performance.now() - since > longestStretchMs) { await setImmediate(); since = performance.now(); }
+  }
+  return found;
 }
 
 export const isTest = ({ testFiles }: LineSettings, path: string): boolean => matches(testFiles, path);

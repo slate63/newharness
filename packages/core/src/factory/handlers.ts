@@ -5,6 +5,7 @@ import { savedAuthor } from "../pulls/commit.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type Judge, marksProblem } from "./judge.ts";
+import { countProblem } from "./patterns.ts";
 import { filesOf, propose } from "./propose.ts";
 import { isBuilding } from "./states.ts";
 import { type FactoryStore, sentLine, sentOrder, type StoredLine } from "./store.ts";
@@ -21,11 +22,13 @@ function placeOf({ workspaceManager: manager }: Services, space: UserSpace, id: 
   return base === null ? { problem: "The workspace is on no branch. Choose or make a branch first." } : { base };
 }
 /** Why these settings cannot work, or undefined. */
-function settingsProblem({ tests: { all, one }, testFiles, locked }: LineSettings): string | undefined {
+function settingsProblem(settings: LineSettings): string | undefined {
+  const { tests: { all, one }, testFiles, locked } = settings;
   if (!all.includes("{report}")) return "The command for all tests needs {report}, where it writes its JUnit report.";
+  if (all.includes("{file}")) return "The command for all tests cannot have {file}, which stands for a single test file.";
   if (!one.includes("{report}") || !one.includes("{file}")) return "The command for one test file needs {file}, and {report}, where it writes its JUnit report.";
   const wrong = [...testFiles, ...locked].find((pattern) => filesProblem([pattern]));
-  return wrong === undefined ? marksProblem(all) ?? marksProblem(one) : `"${wrong.slice(0, 200)}" cannot be used as a pattern. Give paths or patterns inside the workspace, such as src/**/*.test.ts, without "..".`;
+  return wrong === undefined ? countProblem(settings) ?? marksProblem(all) ?? marksProblem(one) : `"${wrong.slice(0, 200)}" cannot be used as a pattern. Give paths or patterns inside the workspace, such as src/**/*.test.ts, without "..".`;
 }
 /** Why a line cannot be switched on, or undefined. */
 function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, problem }: StoredLine): string | undefined {
@@ -35,8 +38,10 @@ function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, pro
   return savedAuthor(space) ? undefined : "Enter your name and address for commits first.";
 }
 
-/** `closing` ends what still runs when the server stops. */
-export const factoryHandlers = (kept: FactoryStore, judge: Judge, closing: AbortSignal): Handlers => ({
+/** Does work that can take long. It is ended and waited for when the server stops. */
+export type Lasting = <T>(work: (signal: AbortSignal) => Promise<T>) => Promise<T>;
+
+export const factoryHandlers = (kept: FactoryStore, judge: Judge, lasting: Lasting): Handlers => ({
   "factory.lines": { run: (_p, { space }) => kept.lines(space).map(sentLine) },
   "factory.deleteLine": {
     run: ({ id }, { space }) => {
@@ -79,7 +84,7 @@ export const factoryHandlers = (kept: FactoryStore, judge: Judge, closing: Abort
       return sentLine(line);
     },
   },
-  "factory.tryChecks": { run: async ({ id }, { space }, s) => sentLine(await tryLine(s, kept, judge, space, id, closing)) },
+  "factory.tryChecks": { run: async ({ id }, { space }, s) => sentLine(await lasting((signal) => tryLine(s, kept, judge, space, id, signal))) },
   "factory.switchLine": {
     sensitive: ({ on }) => on,
     run: ({ id, on }, { user, space }, s) => {

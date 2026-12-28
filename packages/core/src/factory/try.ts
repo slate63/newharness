@@ -6,7 +6,7 @@ import { inUse } from "../server/session-place.ts";
 import { now } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
 import type { Judge } from "./judge.ts";
-import { isTest } from "./patterns.ts";
+import { isTest, matching } from "./patterns.ts";
 import { filesOf, packagesHash } from "./propose.ts";
 import type { TestReport } from "./report.ts";
 import type { FactoryStore, StoredLine } from "./store.ts";
@@ -35,9 +35,11 @@ export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, spa
       tell();
       if (manager.branch(space, workspaceId) !== base) throw new UserError("conflict", `The workspace is not on its base branch ${base}.`);
       if ((await git.status()).length) throw new UserError("conflict", "The workspace has changes that are not committed.");
-      const file = (await filesOf(s, space, workspaceId)).list.find((path) => isTest(settings, path));
+      const [file] = await matching((await filesOf(s, space, workspaceId)).list, (path) => isTest(settings, path), 1);
       if (file === undefined) throw new UserError("conflict", "No file of the workspace matches the patterns for test files.");
 
+      // A try that is cut off counts for nothing, and orders begin only on a line whose checks passed.
+      const before = kept.line(space, id), begun = kept.saveLine(space, { ...before, on: false, problem: "", tried: null });
       const results: CheckResult[] = [];
       for (const check of settings.checks) results.push(await judge.check(space, workspaceId, check, signal));
       results.push(judged(await judge.test(space, workspaceId, settings.tests, null, signal)));
@@ -48,8 +50,8 @@ export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, spa
       const problem = left.length ? `The checks leave files behind that git does not ignore: ${named(left)}.` : passed ? "" : "The checks did not pass.";
       const packages = problem ? null : await packagesHash(s, space, workspaceId);
       // Read again, because it can have been switched off or deleted meanwhile. Its settings are the same: none are saved while the workspace is busy.
-      const line = kept.line(space, id);
-      return kept.saveLine(space, { ...line, on: line.on && !problem, problem, tried: { at: now(), ok: !problem, results }, packages: packages ?? line.packages });
+      const line = kept.line(space, id), isOn = before.on && line.version === begun.version && !problem;
+      return kept.saveLine(space, { ...line, on: isOn, problem, tried: { at: now(), ok: !problem, results }, packages: packages ?? line.packages });
     });
   } finally {
     manager.measureAfterWork(space, workspaceId);

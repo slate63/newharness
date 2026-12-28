@@ -7,7 +7,7 @@ import { inUse } from "../server/session-place.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyWork } from "../workspace/copy-work.ts";
-import { openFiles } from "../workspace/files.ts";
+import { FileError, openFiles } from "../workspace/files.ts";
 import { type Changed, named } from "./gates.ts";
 import type { Judge } from "./judge.ts";
 import { packagesHash } from "./propose.ts";
@@ -30,19 +30,25 @@ export interface Ground {
   putBack(space: UserSpace, workspaceId: string, state: string): Promise<void>;
   /** What says which packages the workspace of the line has installed. */
   packages(space: UserSpace, order: StoredOrder): Promise<string>;
-  /** Another copy of the line's workspace, brought to the base of the order on its branch. `made` hears of it at once, and deletes it when this fails. `differs`: its files are not those that the order began with. */
+  /** Another copy of the line's workspace, brought to the base of the order on its branch. `made` hears of it at once, and whoever asked deletes it. `differs`: its files are not those that the order began with. */
   clean(space: UserSpace, order: StoredOrder, made: (workspaceId: string) => void): Promise<Place | "packages" | "differs">;
-  /** Makes these of the changed files in a clean copy as they are in the state that was judged, never as they are now where they come from. */
-  bring(space: UserSpace, workspaceId: string, changed: Changed, paths: readonly string[]): Promise<void>;
-  /** Commits exactly these changes in a clean copy, if nothing else is there. `seen`: the saved state of its files then. */
+  /** Makes these of the changed files in a clean copy as they are in the state that was judged, never as they are now where they come from. `problem`: these changes can never be made there. */
+  bring(space: UserSpace, workspaceId: string, changed: Changed, paths: readonly string[]): Promise<{ problem: string } | undefined>;
+  /** The files of a clean copy that are not as these changes make them. */
+  unlike(space: UserSpace, place: Pick<Place, "workspaceId" | "held">, changed: Changed): Promise<string[]>;
+  /** Commits exactly these changes in a clean copy in which nothing has run, because whatever runs there can change what git says and commits. `seen`: the saved state of its files then. */
   commit(space: UserSpace, order: StoredOrder, place: Pick<Place, "workspaceId" | "held">, changed: Changed, message: string): Promise<{ commit: string; seen: string } | { problem: string }>;
-  /** Deletes a copy only when its files are as `seen`; null: whatever they are. Its conversations go on in the line's workspace. `kept`: it stays, because somebody changed it. */
+  /** Deletes a copy only when its files are as `seen`; null: whatever they are. Its conversations go on in the line's workspace. `kept`: it stays, because somebody changed it. Throws while somebody works there. */
   drop(space: UserSpace, workspaceId: string, seen: string | null): Promise<{ kept: boolean }>;
 }
 
 export const trustAgain = "The workspace needs your trust again, because its instructions changed.";
 /** Said of a line's workspace. It passes by itself, for example once a brief is written. */
 export const atWork = "An agent or a command works in the workspace.";
+
+/** What can pass by itself, such as a full disk. Everything else that the files answer comes from the change. */
+const passing: readonly string[] = ["ENOSPC", "EBUSY", "ECHANGED", "EROFS"];
+export const comesFromChange = (error: unknown): error is FileError => error instanceof FileError && !passing.includes(error.fileCode);
 
 export function groundOf(services: Services, judge: Judge, kept: FactoryStore = factoryStore(services)): Ground {
   const { workspaceManager: manager, disk } = services;
@@ -56,7 +62,7 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
     } finally { for (const free of reserved) free(); }
   };
   /** Every file that differs in one of two copies, against what each began with, but not in the same way in the other. */
-  const unlike = async (space: UserSpace, id: string, one: Changed, other: Changed): Promise<string[]> => {
+  const unlikeIn = async (space: UserSpace, id: string, one: Changed, other: Changed): Promise<string[]> => {
     const states = statesOf(space, id), entryIn = async ({ state }: Changed, path: string) => { const { kind, hash } = (await states.entryOf(state, path)) ?? {}; return `${kind} ${hash}`; };
     const [here, there] = [one, other].map(({ files }) => new Set(files.map(({ path }) => path))) as [Set<string>, Set<string>], wrong: string[] = [];
     for (const path of new Set([...here, ...there])) if (!here.has(path) || !there.has(path) || await entryIn(one, path) !== await entryIn(other, path)) wrong.push(path);
@@ -72,7 +78,8 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
       files = await states.changes(held, state);
     }
     const links: string[] = [];
-    for (const { path, status } of files) if (status !== "deleted" && (await states.entryOf(state, path))?.kind === "link") links.push(path);
+    // One that was a link cannot be written over where it still is one.
+    for (const { path } of files) for (const each of [held, state]) if (!links.includes(path) && (await states.entryOf(each, path))?.kind === "link") links.push(path);
     return { state, files, links };
   };
   const packages: Ground["packages"] = (space, { lineId }) => packagesHash(services, space, kept.line(space, lineId).workspaceId);
@@ -83,7 +90,7 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
   };
   const checking = <T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> => manager.alone(id, "checking a work order", () => inUse(services, space, id), work);
 
-  return {
+  const ground: Ground = {
     base: async (space, { workspaceId, base, on, packages }) => {
       if (!on) return { waits: "This line is switched off." };
       const may = judge.offered(space, workspaceId), doing = manager.doing(workspaceId);
@@ -159,7 +166,7 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
 
     bring: async (space, workspaceId, { state, files }, paths) => {
       const saved = snapshotsOf(services).of(space), states = statesOf(space, workspaceId);
-      await checking(space, workspaceId, async () => {
+      const write = async () => {
         // `filesFor` would wait until nobody is alone here any more.
         const into = openFiles(manager.rootFor(space, workspaceId).host, { caller: "copy" }), wanted = files.filter(({ path }) => paths.includes(path));
         // What is gone goes first, because a folder can stand where a file was.
@@ -173,36 +180,46 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
           if (!entry || !bytes) throw new UserError("unavailable", `${named([path])} could not be read as it was judged.`);
           await into.writeBytes(path, bytes, { executable: entry.kind === "run" });
         }
-      });
+      };
+      try { await checking(space, workspaceId, write); return undefined; } catch (error) {
+        if (comesFromChange(error)) return { problem: `The changes cannot be made there. ${error.message}` };
+        throw error;
+      }
     },
 
-    commit: async (space, { base, branch }, { workspaceId, held }, brought, message) => {
-      const git = manager.git(space, workspaceId), author = needAuthor(space), paths = brought.files.map(({ path }) => path).toSorted(), isList = (list: readonly { path: string }[]) => list.map(({ path }) => path).toSorted().join("\0") === paths.join("\0");
-      const problem = (wrong: readonly string[]) => ({ problem: `The checks changed files: ${named(wrong)}.` });
-      const before = await changed(space, workspaceId, held), wrong = await unlike(space, workspaceId, brought, before);
-      if (wrong.length) return problem(wrong);
-      const moved = { problem: "The checks changed the git repository." };
-      // The tests are code of the model, which can commit, change the branch or hide a file from git.
-      if (manager.branch(space, workspaceId) !== branch || await git.commitOf("HEAD") !== base || !isList(await git.status())) return moved;
+    unlike: async (space, { workspaceId, held }, brought) => unlikeIn(space, workspaceId, brought, await changed(space, workspaceId, held)),
+
+    commit: async (space, { base, branch }, place, brought, message) => {
+      const { workspaceId, held } = place, git = manager.git(space, workspaceId), author = needAuthor(space), paths = brought.files.map(({ path }) => path).toSorted();
+      const isList = (list: readonly { path: string }[]) => list.map(({ path }) => path).toSorted().join("\0") === paths.join("\0");
+      // Nothing has run here, so it can only be a person or an agent of theirs.
+      const needUnchanged = (wrong: readonly string[]) => { if (wrong.length) throw new UserError("conflict", `Somebody changed files in the clean copy: ${named(wrong)}.`); };
+      needUnchanged(await ground.unlike(space, place, brought));
+      const other = { problem: "Git does not see the changes as they were judged." };
+      if (manager.branch(space, workspaceId) !== branch || await git.commitOf("HEAD") !== base || !isList(await git.status())) return other;
       const { commit } = await commitWork(services, space, workspaceId, { message, paths, author });
-      if (await git.commitOf("HEAD") !== commit || await git.commitOf(`${commit}^`) !== base || !isList(await git.diff(base, commit)) || (await git.status()).length) return moved;
+      if (await git.commitOf("HEAD") !== commit || await git.commitOf(`${commit}^`) !== base || !isList(await git.diff(base, commit)) || (await git.status()).length) return other;
       // Nobody changed anything between the look and the commit.
-      const after = await changed(space, workspaceId, held), late = await unlike(space, workspaceId, brought, after);
-      return late.length ? problem(late) : { commit, seen: after.state };
+      const after = await changed(space, workspaceId, held);
+      needUnchanged(await unlikeIn(space, workspaceId, brought, after));
+      return { commit, seen: after.state };
     },
 
     drop: async (space, workspaceId, seen) => {
       if (!manager.has(space, workspaceId)) return { kept: false };
-      const isFree = () => !inUse(services, space, workspaceId) && !manager.doing(workspaceId);
-      const needFree = () => { if (!isFree()) throw new UserError("conflict", "Somebody works in the copy."); };
-      // Whoever works there now is changing something nobody knows.
-      if (seen === null) { if (!isFree()) return { kept: true }; } else {
-        needFree();
-        if ((await changed(space, workspaceId, seen)).files.length) return { kept: true };
-        needFree();
-      }
-      await copyWork(services).remove(space, workspaceId);
-      return { kept: false };
+      const isFree = () => !inUse(services, space, workspaceId);
+      const needFree = () => { if (!isFree() || manager.doing(workspaceId)) throw new UserError("conflict", "Somebody works in the copy."); };
+      const isChanged = async () => seen !== null && (await changed(space, workspaceId, seen)).files.length > 0;
+      needFree();
+      // Looked at first, because what is open there is closed before the copy goes.
+      if (await isChanged()) return { kept: true };
+      needFree();
+      let kept = false;
+      // And once more when nobody can save a file there any more.
+      const isGone = await copyWork(services).remove(space, workspaceId, async () => { kept = isFree() && await isChanged(); return !kept && isFree(); });
+      if (!isGone && !kept) throw new UserError("conflict", "Somebody works in the copy.");
+      return { kept };
     },
   };
+  return ground;
 }

@@ -5,7 +5,7 @@ import { hasPlainName, isLocked, isTest, plainNames } from "./patterns.ts";
 import type { TestReport } from "./report.ts";
 import type { TestCount } from "./store.ts";
 
-/** What differs from the base in a copy. `state`: the saved state of its files that was compared. `links`: those of the files that are links now. */
+/** What differs from the base in a copy. `state`: the saved state of its files that was compared. `links`: those of the files that are links now or were links at the base. */
 export type Changed = { state: string; files: FileChange[]; links: string[] };
 /** Whether a step passed, by what programs say. `output` is for whoever tries again. `mark`: the same one twice is the same failure. */
 export type Gate = { ok: true } | { ok: false; reason: string; output: string; mark: string };
@@ -124,6 +124,11 @@ export function lockedGate({ settings, released, changed, test, hashOf }: {
   if (hashOf(test.path) !== test.hash) wrong.push(test.path);
   const paths = [...new Set([...wrong, ...changed.links])];
   return paths.length ? failed("locked", `Locked files were changed: ${named(paths)}.`, "", paths) : { ok: true };
+}
+
+/** Something else than the new test has to have changed. Otherwise only what git ignores can have made it pass. */
+export function repairedGate({ files }: Changed, test: string): Gate {
+  return files.some(({ path }) => path !== test) ? { ok: true } : failed("nothing repaired", "Only the new test was changed, so nothing was repaired.", "", []);
 }
 
 /** What is no text has no lines to count. */

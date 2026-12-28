@@ -386,13 +386,19 @@ describe("a work order", () => {
   const signed = { ...withOld, "src/sum.mjs": 'import { sign } from "signs";\nexport const sum = (a, b) => a + sign * b;\n' }, sign = "node_modules/signs/index.js";
   const signs = (value: number) => ({ "node_modules/signs/package.json": '{ "name": "signs", "type": "module", "main": "index.js" }\n', [sign]: `export const sign = ${value};\n` }), setsSign = (value: number) => runs(`echo 'export const sign = ${value};' > ${sign}`);
 
-  it("passes neither by a changed package nor by code that changes files in the clean copy, and is committed there once it is right", async () => {
+  it("passes neither by a changed package nor by code that changes files in the clean copy, and its commit holds only what was judged, whatever its code did to git", async () => {
+    const signedBy = "// Adds.\n" + signed["src/sum.mjs"];
     // It knows by a file that git ignores where it is.
     const spoils = `import { appendFileSync, existsSync } from "node:fs";\nif (!existsSync("node_modules/here")) for (const path of ["${a}", "tsconfig.json"]) appendFileSync(path, "\\n");\nexport const sum = (a, b) => a + b;\n`;
+    // Another old test for git alone: what it says, and the files on the disk, look right, and a commit made here would change that test. A command that fails makes the test fail.
+    const hides = ["export GIT_INDEX_FILE=/tmp/other", "git read-tree HEAD", "blob=$(echo changed | git hash-object -w --stdin)", `git update-index --cacheinfo 100644,$blob,${c}`, "tree=$(git write-tree)", "unset GIT_INDEX_FILE",
+      "git replace $(git rev-parse 'HEAD^{tree}') $tree", "git read-tree HEAD", `git update-index --assume-unchanged ${c}`].join("\n");
+    // The tests run side by side, and only the first may do it.
+    const tricks = `import { execFileSync } from "node:child_process";\nimport { existsSync, mkdirSync } from "node:fs";\nconst isFirst = () => { try { mkdirSync("node_modules/once"); return true; } catch (error) { if (error.code !== "EEXIST") throw error; return false; } };\nif (!existsSync("node_modules/here") && isFirst()) execFileSync("bash", ["-ec", ${JSON.stringify(hides)}]);\nexport const sum = (a, b) => a + b;\n`;
     const { ada, services, space, id, repository, folder, log, order, copy, approve, becomes } = await startOrder(repairing(
-      [setsSign(1)],
+      [code(signedBy), setsSign(1)],
       [code(spoils), runs("echo x > node_modules/here")],
-      [good, runs("rm node_modules/here"), setsSign(-1)],
+      [code(tricks), setsSign(-1)],
     ), signed, signs(-1));
     await approve();
     await becomes("ready");
@@ -401,6 +407,9 @@ describe("a work order", () => {
     expect(order()).toMatchObject({ try: 3, asks: null, changed: { files: 2, paths: [file, "src/sum.mjs"] } });
 
     expect(gitIn(copy(), "show", "--format=%H %P %an%n%B", "--name-only", "HEAD").split("\n").filter(Boolean)).toEqual([`${order().commit} ${base} Ada`, "Fix: It takes away", "It takes away.", file, "src/sum.mjs"]);
+    // Nothing in the order's copy stands in for something else.
+    expect(gitIn(copy(), "--no-replace-objects", "diff", "--name-only", base, "HEAD").split("\n")).toEqual([file, "src/sum.mjs"]);
+    expect(gitIn(copy(), "for-each-ref", "refs/replace")).toBe("");
     expect(gitIn(copy(), "show", "--stat", "--format=", "HEAD")).toContain("2 files changed");
     expect([gitIn(copy(), "symbolic-ref", "--short", "HEAD"), gitIn(copy(), "status", "--porcelain")]).toEqual([branch, ""]);
     // The host has got nothing, and nothing changed where the person works.
@@ -417,7 +426,7 @@ describe("a work order", () => {
   }, 300_000);
 
   it("stops when only a changed package showed the bug, which the code does not have", async () => {
-    const usual = repairing([setsSign(1)]);
+    const usual = repairing([code("// Adds.\n" + signed["src/sum.mjs"]), setsSign(1)]);
     const { order, log, approve, becomes } = await startOrder((request, at) => (isRepair(request) ? usual(request, at) : [writes, setsSign(-1)][stepsOf(request)] ?? { text: "Done." }), signed, signs(1));
     await approve();
     await becomes("stopped");

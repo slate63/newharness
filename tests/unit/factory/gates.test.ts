@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { factoryOf } from "../../../packages/core/src/factory/feature.ts";
-import { aloneGate, andOf, baselineGate, type Changed, cleanGate, leftGate, lockedGate, neededFile, type Ran, repairGate, reproduceGate, sizeGate, uncompared } from "../../../packages/core/src/factory/gates.ts";
+import { comesFromChange } from "../../../packages/core/src/factory/ground.ts";
+import { aloneGate, andOf, baselineGate, type Changed, cleanGate, leftGate, lockedGate, neededFile, type Ran, repairedGate, repairGate, reproduceGate, sizeGate, uncompared } from "../../../packages/core/src/factory/gates.ts";
 import { type Judge, marksProblem, scriptOf } from "../../../packages/core/src/factory/judge.ts";
 import { countTests } from "../../../packages/core/src/factory/report-worker.ts";
 import { readReport } from "../../../packages/core/src/factory/report.ts";
 import type { StoredLine, TestCount } from "../../../packages/core/src/factory/store.ts";
 import { words } from "../../../packages/core/src/factory/words.ts";
+import { UserError } from "../../../packages/core/src/errors.ts";
+import { FileError } from "../../../packages/core/src/workspace/files.ts";
 import type { Caller, Services } from "../../../packages/core/src/server/services.ts";
 import type { CheckResult, LineSettings } from "../../../packages/protocol/src/index.ts";
 
@@ -507,6 +510,16 @@ describe("a repair", () => {
     expect(of(file("a.ts", { added: 200, removed: 100 }))).toEqual({ ok: true });
     expect(of(file("a.ts", { added: 200, removed: 101 }))).toMatchObject({ ok: false });
     expect(of(file("a.ts", { added: 300, removed: 0 }), file("b.png", { binary: true, added: 0, removed: 0 }))).toEqual({ ok: true });
+  });
+
+  it("needs a change to more than its new test", () => {
+    expect(repairedGate(changedTo(file("src/a.ts")), test.path)).toEqual({ ok: true });
+    for (const changed of [changedTo(), { state: "s", files: [], links: [] }]) expect(repairedGate(changed, test.path)).toMatchObject({ ok: false, reason: "Only the new test was changed, so nothing was repaired.", mark: "nothing repaired" });
+  });
+
+  it("fails for what can never be written in a clean copy, and not for what passes by itself", () => {
+    for (const code of ["EISDIR", "ENOTDIR", "ENOTEMPTY", "EEXIST", "EINVAL", "EACCES"] as const) expect(comesFromChange(new FileError(code, "No."))).toBe(true);
+    for (const error of [new FileError("ENOSPC", "No."), new FileError("EBUSY", "No."), new FileError("ECHANGED", "No."), new FileError("EROFS", "No."), new UserError("unavailable", "No."), new Error("No.")]) expect(comesFromChange(error)).toBe(false);
   });
 
   const count = (name: string, passes: number): TestCount => ({ key: keyOf(name), passed: passes, failed: 0, skipped: 0 });

@@ -889,13 +889,17 @@ export class WorkspaceManager {
     });
     this.#changes.forget(copy);
   }
-  /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
-  async delete(space: UserSpace, id: string): Promise<void> {
+  /**
+   * Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is.
+   * `mayGo` is asked once nobody can save a file here any more. When it says no everything stays, and this gives false.
+   */
+  async delete(space: UserSpace, id: string, mayGo?: () => Promise<boolean>): Promise<boolean> {
     const kind = this.kind(space, id);
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
     // Nothing may begin here while the listeners are waited for.
     this.#busy.set(id, "deleting");
     try {
+      if (mayGo && !await this.#holding(id, mayGo)) return false;
       for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
     } finally { this.#busy.delete(id); }
     // A copy that is left stands for itself from now on, so what the original's lost trust kept from it is written down in the copy first.
@@ -912,6 +916,16 @@ export class WorkspaceManager {
     const folder = resolve(own, id);
     if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });
     this.#s.changed(space.id);
+    return true;
+  }
+  /** Holds up the changes of a model too, and first waits for those that were let through just before. */
+  async #holding<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const done = Promise.withResolvers<void>(), changed = this.#changed.get(id);
+    this.#moving.set(id, done.promise);
+    try {
+      if (changed) await quiet(changed);
+      return await work();
+    } finally { this.#moving.delete(id); done.resolve(); }
   }
   async removeAll(userId: string): Promise<void> {
     await this.stopUploads(userId);

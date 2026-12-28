@@ -4,7 +4,7 @@ import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
-import { mayFollow } from "./states.ts";
+import { isBuilding, mayFollow, steps } from "./states.ts";
 
 /** How often one test ran and how. `key`: its file, class and name, joined by a newline. */
 export type TestCount = { key: string; passed: number; failed: number; skipped: number };
@@ -32,6 +32,8 @@ export type StoredOrder = WorkOrder & {
 type LineBody = Omit<StoredLine, "id" | "version" | "workspaceId">;
 /** What stands in columns of its own is not in the body. */
 type OrderBody = Omit<StoredOrder, "id" | "number" | "version" | "lineId" | "state" | "workspaceId" | "createdAt" | "changedAt">;
+/** What may change once an order is there. The store itself sets the rest. */
+export type OrderChange = Partial<Omit<StoredOrder, "id" | "number" | "version" | "lineId" | "createdAt" | "changedAt">>;
 type LogBody = Pick<OrderLog, "reason" | "conversationId" | "commit" | "results">;
 
 const fresh: Omit<OrderBody, "title" | "report"> = {
@@ -88,6 +90,10 @@ export class FactoryStore {
     const rows = lineId === undefined ? space.db.all(`SELECT ${columns} FROM work_orders ORDER BY number`) : space.db.all(`SELECT ${columns} FROM work_orders WHERE line_id = ? ORDER BY number`, lineId);
     return rows.map((row) => this.#order(row));
   }
+  /** Those that a step is at work on, of all lines. */
+  building(space: UserSpace): StoredOrder[] {
+    return space.db.all(`SELECT ${columns} FROM work_orders WHERE state IN (${steps.map(() => "?").join(", ")})`, ...steps).map((row) => this.#order(row)).filter(isBuilding);
+  }
   /** One of this person's, or it is not there. */
   order(space: UserSpace, id: string): StoredOrder {
     const row = space.db.get(`SELECT ${columns} FROM work_orders WHERE id = ?`, id);
@@ -123,7 +129,7 @@ export class FactoryStore {
    * The only way an order changes. A `state` in the patch has to be one that may follow, so what was done already is not done twice. The log gets a line
    * for each change of state, and for any other change that comes with a `log`. What that leaves out is taken from the patch; its number, time and state are set here.
    */
-  change(space: UserSpace, id: string, patch: Partial<StoredOrder>, log?: Partial<OrderLog>): StoredOrder {
+  change(space: UserSpace, id: string, patch: OrderChange, log?: Partial<OrderLog>): StoredOrder {
     space.db.transaction(() => {
       const before = this.order(space, id), at = now();
       if (patch.state !== undefined && !mayFollow(before.state, patch.state)) throw new UserError("conflict", "This work order is in another state now. Look again.");

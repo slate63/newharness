@@ -2,6 +2,7 @@ import type { Brief, LineSettings } from "@newharness/protocol";
 import { asSource, quoteOutside } from "../conversation/source.ts";
 import { firstOf, lastOf, readable } from "../online/characters.ts";
 import { headings } from "./brief.ts";
+import { namesFor } from "./patterns.ts";
 import type { StoredOrder } from "./store.ts";
 
 /** An order with the settings that hold for it. */
@@ -53,7 +54,7 @@ What is not to be changed.`,
     briefText(brief),
     `Write exactly one new test file and change nothing else.
 - Its path has to match one of these patterns: ${told(testFiles.join(", "))}
-- In every part of its path it has only letters, digits, "-", "_" and ".".
+- ${namesFor(tests.one)}
 - It has to load, and at least one test in it has to fail now, each time, because of the bug.
 - The same test has to pass once the code does what the brief says is right.
 - When it runs, it changes no file of the workspace and leaves none behind.

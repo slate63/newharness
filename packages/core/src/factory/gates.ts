@@ -2,7 +2,7 @@ import type { CheckResult, FileChange, LineSettings } from "@newharness/protocol
 import { firstOf, readable } from "../online/characters.ts";
 import { sha256 } from "../storage/ids.ts";
 import { refusalFor } from "../workspace/files.ts";
-import { hasPlainName, isLocked, isTest, plainNames } from "./patterns.ts";
+import { isLocked, isTest, nameProblem } from "./patterns.ts";
 import type { TestReport } from "./report.ts";
 import type { TestCount } from "./store.ts";
 
@@ -58,7 +58,8 @@ export function newTestIn(settings: LineSettings, { files, links }: Changed): { 
   if (!file || others.length || file.status !== "added" || !isTest(settings, file.path) || links.includes(file.path)) {
     return failed("new test", `Only one new test file may be added. Changed: ${named(paths) || "nothing"}.`, "", paths);
   }
-  return hasPlainName(file.path) ? { ok: true, test: file.path } : failed("new test", plainNames, "", paths);
+  const problem = nameProblem(settings, file.path);
+  return problem === undefined ? { ok: true, test: file.path } : failed("new test", problem, "", paths);
 }
 
 const failing = ({ tests }: TestReport): Set<string> => new Set(tests.filter((test) => test.failed > 0).map(({ key }) => key));

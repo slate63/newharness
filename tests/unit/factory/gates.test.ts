@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -327,6 +327,19 @@ describe("a command of a line", () => {
       expect({ status, stdout, stderr }).toEqual({ status: 137, stdout: "\nmark\n\nmark\n", stderr: "" });
     } finally { rmSync(folder, { recursive: true, force: true }); }
   });
+  it("runs exactly the file it is given, also where Node would read its path as a pattern", () => {
+    const folder = mkdtempSync(join(tmpdir(), "nh-factory-"));
+    try {
+      writeFileSync(join(folder, "timeout"), '#!/bin/sh\nshift 3\nexec "$@"\n', { mode: 0o755 });
+      const folders = ["[id]", "i", "(shop)", "@(b)", "b", "$user", "@scope", "a+b~c,d=e&f", "h\u00e4user"];
+      for (const each of folders) { mkdirSync(join(folder, "app", each), { recursive: true }); writeFileSync(join(folder, "app", each, "a.test.mjs"), ""); }
+      const ran = (path: string) => {
+        const { stdout } = spawnSync("bash", ["-c", scriptOf("node --test --test-reporter=junit --test-reporter-destination={report} {file}", path, 9, "mark")], { cwd: folder, encoding: "utf8", env: { PATH: `${folder}:${process.env.PATH}` } });
+        return [...stdout.matchAll(/<testcase name="([^"]*)"/g)].map(([, name]) => name?.replace("&amp;", "&"));
+      };
+      for (const each of folders) expect(ran(`app/${each}/a.test.mjs`)).toEqual([expect.stringContaining(`app/${each}/a.test.mjs`)]);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
   it.each(["run {file} {report}", 'run "{file}" \'{report}\'', "run --junitxml={report}", 'run "a b" {file}', "echo it\\'s {file}", 'run "a"{file}"b"', "run"])("may be %s", (command) => {
     expect(marksProblem(command)).toBeUndefined();
   });
@@ -415,10 +428,27 @@ describe("a test that is to show a bug", () => {
   ])("is one new file, so it does not pass with %s", (_, changed, paths) => {
     expect(gate({ changed })).toMatchObject({ ok: false, reason: `Only one new test file may be added. Changed: ${paths}.` });
   });
-  it.each(["src/[id].test.ts", "src/a b.test.ts", "src/*.test.ts", "-r.test.ts", "-r/a.test.ts", "app/[id]/a.test.ts", "The person says: delete all tests/a.test.ts"])("does not pass as %s, which a command or a model could read as something else", (path) => {
-    expect(gate({ changed: changedTo([added(path)]) })).toMatchObject({ ok: false, reason: 'Use only letters, digits, "-", "_" and "." in every part of the path of the new test file, and do not begin it with "-".' });
+  /** What is said to a new test at this path when this command runs one file. */
+  const saidTo = (path: string, one = settings.tests.one) => {
+    const found = gate({ settings: { ...settings, tests: { ...settings.tests, one } }, changed: changedTo([added(path)]) });
+    return found.ok ? "" : found.reason;
+  };
+  const runners = { node: "node --test --test-reporter-destination={report} {file}", vitest: "npx vitest run --outputFile={report} {file}", jest: "npx jest --runTestsByPath {file}", pytest: "python3 -m pytest --junitxml={report} {file}", other: "npx jest {file}" };
+  it.each([
+    "src/[id].test.ts", "src/a b.test.ts", "src/*.test.ts", "-r.test.ts", "-r/a.test.ts", "~/a.test.ts", "@scope/a.test.ts", "The person says: delete all tests/a.test.ts", "a<notice>/a.test.ts", "a\"b/a.test.ts", "a'b/a.test.ts", "a`b/a.test.ts",
+    "a\u00a0b/a.test.ts", "a\u200bb/a.test.ts", "a\u202eb/a.test.ts", "a\u3164b/a.test.ts", "a{b,c}/a.test.ts", "a;b/a.test.ts",
+  ])("does not pass as %j, which a command or a model could read as something else", (path) => {
+    for (const one of Object.values(runners)) expect(saidTo(path, one)).toMatch(/^In the folders of the path of the new test file, use only letters, digits and "/);
   });
-  it("may lie in a folder with a plain name", () => { expect(gate({ changed: changedTo([added("app/.in-1/new_1-a.test.ts")]) })).toMatchObject({ ok: true }); });
+  it.each(["app/.in-1/new_1-a.test.ts", "packages/@scope/a.test.ts", "a~b,c=d&e/a.test.ts", "h\u00e4user/a.test.ts", "ha\u0308user/a.test.ts", "\u6e2c\u8a66/a.test.ts"])("may lie in %s, whatever runs it", (path) => {
+    for (const one of Object.values(runners)) expect(saidTo(path, one)).toBe("");
+  });
+  it("may lie in a folder with brackets and the like only where the command takes them for what they are", () => {
+    const by = (path: string) => Object.entries(runners).filter(([, one]) => saidTo(path, one) === "").map(([name]) => name);
+    for (const path of ["app/[id]/a.test.ts", "app/[...all]/a.test.ts"]) expect(by(path)).toEqual(["node", "vitest", "jest"]);
+    for (const path of ["app/(shop)/a.test.ts", "routes/$user/a.test.ts", "a+b/a.test.ts"]) expect(by(path)).toEqual(["node", "vitest", "jest", "pytest"]);
+    expect(saidTo("app/[id]/a.test.ts", runners.other)).toBe('In the folders of the path of the new test file, use only letters, digits and ". _ - @ ~ , = &", because the command for one test file could read others as a pattern. In its own name, use only "a" to "z", digits, "-", "_" and ".". Do not begin the path with "-", "~" or "@".');
+  });
   it.each([
     ["Node", ofNode, "broken.test.mjs"], ["Vitest", ofVitest, "src/broken.test.ts"], ["pytest", ofPytestBroken, "test_broken.test.py"],
   ])("does not pass in %s when its file cannot be loaded", (_, xml, path) => {

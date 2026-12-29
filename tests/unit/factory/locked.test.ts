@@ -68,7 +68,8 @@ describe("a call that changes a file of a work order", () => {
   ])("may not change %s meanwhile", (_, name, args) => { expect(said("reproduce", name, args)).toBe(onlyTest); });
 
   it("may not give the new test a name that a command could read as something else", () => {
-    for (const path of ["src/[id].test.ts", "-r.test.ts", "[id]/a.test.ts"]) expect(said("reproduce", "write", { path, content: "x" })).toBe('Use only letters, digits, "-", "_" and "." in every part of the path of the new test file, and do not begin it with "-".');
+    for (const path of ["src/[id].test.ts", "-r.test.ts", "[id]/a.test.ts"]) expect(said("reproduce", "write", { path, content: "x" })).toContain('use only letters, digits and ". _ - @ ~ , = &"');
+    expect(said("reproduce", "write", { path: "packages/@scope/a.test.ts", content: "x" })).toBeUndefined();
   });
   it("may change the code while it is repaired, and what the person released", () => {
     expect(said("repair", "edit", { path: "src/a.ts" })).toBeUndefined();

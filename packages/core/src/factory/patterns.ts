@@ -59,12 +59,34 @@ export async function matching(list: Iterable<string>, isWanted: (text: string) 
   return found;
 }
 
+const plainMarks = ". _ - @ ~ , = &";
+type Reads = { marks: string; hasPatterns: boolean };
+/** How the command for one test file reads its path. Of a command that nobody knows, only the marks that mean nothing in any pattern are safe. */
+function readsOf(one: string): Reads {
+  // It cuts the path at the first `[`, and some versions then run the whole folder above.
+  if (/\bpytest\b/.test(one)) return { marks: `${plainMarks} ( ) $ +`, hasPatterns: false };
+  const hasPatterns = /\b(?:node|tsx)\b/.test(one) && /\s--test(?!\S)/.test(one);
+  // Without that option Jest reads a regular expression. Vitest looks for the text as it is.
+  return { marks: hasPatterns || /\bvitest\b|\s--runTestsByPath(?!\S)/.test(one) ? `${plainMarks} [ ] ( ) $ +` : plainMarks, hasPatterns };
+}
+/** The path as this command has to be given it to run exactly this file. Node reads it as a pattern, in which a backslash does not help before every mark. */
+export const pathFor = (one: string, path: string): string => (readsOf(one).hasPatterns ? path.replace(/[[(]/g, "[$&]") : path);
+
+/** The rule for the path of a new test, in words. */
+export const namesFor = (one: string): string => {
+  const { marks } = readsOf(one), why = marks.includes("[") ? "" : ", because the command for one test file could read others as a pattern";
+  return `In the folders of the path of the new test file, use only letters, digits and "${marks}"${why}. In its own name, use only "a" to "z", digits, "-", "_" and ".". Do not begin the path with "-", "~" or "@".`;
+};
 /**
- * Node reads other marks in the path of a test file, such as brackets, as a pattern, and one that begins with a dash would be an option of the command.
- * The path is told in later prompts too, where the name of a folder could be a sentence.
+ * Why a new test cannot lie at this path, or undefined. The command has to run exactly this file, and later prompts tell the path too, where the name
+ * of a folder could be a sentence or a mark of ours. In front, a dash would be an option, `@` a file of arguments, and `~` the workspace.
  */
-export const hasPlainName = (path: string): boolean => /^(?!-)[\w.-]+(?:\/[\w.-]+)*$/.test(path);
-export const plainNames = 'Use only letters, digits, "-", "_" and "." in every part of the path of the new test file, and do not begin it with "-".';
+export function nameProblem({ tests: { one } }: Pick<LineSettings, "tests">, path: string): string | undefined {
+  const { marks } = readsOf(one), folders = path.split("/"), name = folders.pop() ?? "";
+  // Letters with their accents. Some that count as letters cannot be seen.
+  const isPlain = (folder: string) => folder !== "" && !/\p{Default_Ignorable_Code_Point}/u.test(folder) && [...folder].every((each) => /[\p{L}\p{M}\d]/u.test(each) || (each !== " " && marks.includes(each)));
+  return !/^[-~@]/.test(path) && /^[\w.-]+$/.test(name) && folders.every(isPlain) ? undefined : namesFor(one);
+}
 
 export const isTest = ({ testFiles }: LineSettings, path: string): boolean => matches(testFiles, path);
 /** Whether an order must leave this file as it is. `released`: the paths that the person let it change. */

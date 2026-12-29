@@ -6,6 +6,7 @@ import type { Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { enginesOf } from "../workspace/engines/engines.ts";
 import { inWorkspace } from "../workspace/in-workspace.ts";
+import { pathFor } from "./patterns.ts";
 import { largestReport, readReport, type TestReport } from "./report.ts";
 
 /** Runs checks and tests in a workspace, without any host. Both throw when they cannot run now, and when `signal` ends them: that says nothing about the code. */
@@ -29,7 +30,7 @@ export function scriptOf(command: string, file: string, seconds: number, mark: s
   return [
     // The shell would name the whole command when it has to be ended hard. What the command itself says goes to its own file.
     "exec 2>/dev/null",
-    `d=$(mktemp -d); timeout -k 5 ${seconds} bash -c ${quote(filled)} check ${quote(file)} "$d/report.xml" > "$d/out" 2>&1; code=$?`,
+    `d=$(mktemp -d); timeout -k 5 ${seconds} bash -c ${quote(filled)} check ${quote(pathFor(command, file))} "$d/report.xml" > "$d/out" 2>&1; code=$?`,
     `tail -c ${mostOutput} "$d/out"; printf '\\n%s\\n' ${mark}; head -c ${largestReport + 1} "$d/report.xml"; printf '\\n%s\\n' ${mark}; rm -rf "$d"; exit $code`,
   ].join("\n");
 }

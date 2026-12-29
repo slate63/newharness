@@ -2,7 +2,7 @@ import type { WorkOrder } from "@newharness/protocol";
 import { useState } from "react";
 import { call } from "../state/calls.ts";
 import { putOrder } from "../state/factory.ts";
-import { useIsThere } from "../state/workspaces.ts";
+import { useIsGone } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button } from "../ui/button.tsx";
@@ -14,7 +14,7 @@ const words = strings.factory;
 const atWork: readonly WorkOrder["state"][] = ["reproduce", "repair"];
 
 export function TurnDownDialog({ order: { id, number, state, asks, workspaceId }, onClose }: { order: WorkOrder; onClose: () => void }) {
-  const hasCopy = useIsThere(workspaceId);
+  const isGone = useIsGone(workspaceId);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, attemptHere] = useAttemptHere();
@@ -31,7 +31,7 @@ export function TurnDownDialog({ order: { id, number, state, asks, workspaceId }
     <Dialog title={words.turnDownTitle(number)} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); if (blocked === null) void turnDown(); }}>
         <TextArea label={words.reason} help={words.reasonHelp} rows={3} maxLength={1000} value={reason} onChange={setReason} data-autofocus />
-        {hasCopy && <p>{asks === null && atWork.includes(state) ? words.unfinished : words.copyGoes}</p>}
+        {!isGone && <p>{asks === null && atWork.includes(state) ? words.unfinished : words.copyGoes}</p>}
         {problem}
         <div className="dialog-actions">
           <Button onClick={onClose}>{strings.cancel}</Button>

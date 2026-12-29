@@ -19,6 +19,7 @@ const work = () => {
     case "take": return states.take(ask.git, ask.also);
     case "changes": return states.changes(ask.from, ask.to);
     case "ignored": return states.ignored(ask.most);
+    case "names": return states.names(ask.most);
     case "restore": return states.restore(ask.snapshot);
     case "restoreFile": return states.restoreFile(ask.snapshot, ask.path);
   }

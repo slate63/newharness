@@ -7,6 +7,8 @@ export { describer } from "./differences.ts";
 export { DamagedContent } from "./objects.ts";
 export { contentsIn, differences, isSameEntry, missingOf, type TreeEntry } from "./trees.ts";
 
+/** `closed`: folders that the server has no right to read, and rules that it cannot read. Nobody knows what is there. */
+export type Names = { files: string[]; ignored: string[]; closed: string[] };
 export type Taken = { snapshot: string; files: number; bytes: number; leftOut: number } | { missed: "too-large" | "failed"; reason: string };
 /** The states of one workspace. */
 export interface WorkspaceSnapshots {
@@ -27,6 +29,11 @@ export interface WorkspaceSnapshots {
   hasLike(snapshot: string, path: string): Promise<boolean>;
   /** The files and folders that the ignore rules leave out now, each folder once and with a slash at its end. At most `most`. */
   ignored(most: number): Promise<string[]>;
+  /**
+   * The names of all files now, without links, and of what the ignore rules leave out, as `ignored` gives it. Only the rules of git count, so a name that
+   * a search passes over because of its own lists, such as `.ignore`, is here. At most so many of each. Both are sorted.
+   */
+  names(most: { files: number; ignored: number }, signal?: AbortSignal): Promise<Names>;
   /**
    * Puts every file back that is in the snapshot, and removes those that are newer. What the snapshot left out stays. `failed` names what could
    * not be put back or removed; the rest is as it was. Doing it again finishes one that was cut short.

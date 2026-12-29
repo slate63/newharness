@@ -8,7 +8,7 @@ import { FileError, openFiles, refusalFor, removeOldTemporaries, type WorkspaceF
 import { describer, type Leaf, type Side } from "./differences.ts";
 import { IgnoreRules } from "./ignored.ts";
 import { DamagedContent, type FolderEntry, Objects, readFolder, writeFolder } from "./objects.ts";
-import type { Taken } from "./snapshots.ts";
+import type { Names, Taken } from "./snapshots.ts";
 
 /** Of which workspace: the folder of the store, the workspace's id, and the folder with its files. */
 export type Place = { store: string; workspaceId: string; folder: string };
@@ -183,6 +183,11 @@ export class States {
 
   /** What git would not see here. */
   async ignored(most: number): Promise<string[]> { return (await this.#look({ mostIgnored: most })).ignored.sort(); }
+  async names(most: { files: number; ignored: number }): Promise<Names> {
+    const { found, ignored, closed } = await this.#look({ mostIgnored: most.ignored }), files: string[] = [];
+    for (const { path, kind } of found.values()) if (kind === "file" || kind === "run") files.push(path);
+    return { files: files.sort().slice(0, most.files), ignored: ignored.sort(), closed: closed.sort() };
+  }
 
   async #look({ git = false, taking = false, mostIgnored = 0 } = {}): Promise<Seen> {
     const seen: Seen = { found: new Map(), leftOut: 0, closed: [], gone: [], tooLarge: false, ignored: [] };

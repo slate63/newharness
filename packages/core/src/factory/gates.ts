@@ -155,10 +155,15 @@ export function repairGate({ ran, before, shown }: { ran: Ran; before: readonly 
   return tests?.ok ? { ok: true } : failed("exit", `Tests failed. ${tests?.reason ?? ""}`.trim(), tests?.output ?? "", []);
 }
 
-/** The new test, run once by itself in a clean copy without the repair. A change to what git ignores can have shown a bug that the code does not have. */
+/**
+ * The new test, run once by itself in a clean copy without the repair. A change to what git ignores can have shown a bug that the code does not have. Then
+ * the test passes there, or it goes wrong in another way, for example because it cannot be loaded.
+ */
 export function cleanGate({ results, report }: Ran, shown: readonly string[]): Gate {
   const fails = report && !report.outside.length ? failing(report) : new Set<string>();
-  return shown.length && shown.every((key) => fails.has(key)) ? { ok: true } : failed("clean test", "The new test does not fail in a clean copy, so it does not show a bug of the code.", results.at(-1)?.output ?? "", shown);
+  if (shown.length && shown.every((key) => fails.has(key))) return { ok: true };
+  const passes = results.at(-1)?.ok && report && !report.outside.length && !fails.size;
+  return failed("clean test", `The new test does not fail in a clean copy${passes ? "" : " as it did before"}, so it does not show a bug of the code.`, results.at(-1)?.output ?? "", shown);
 }
 
 /** The locked file that the model says it needs, by the last line of its answer. Nobody has checked the path. */

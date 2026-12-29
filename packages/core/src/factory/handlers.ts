@@ -3,10 +3,9 @@ import { UserError } from "../errors.ts";
 import { filesProblem } from "../helpers/scope.ts";
 import { savedAuthor } from "../pulls/commit.ts";
 import type { Handlers, Services } from "../server/services.ts";
-import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type Judge, marksProblem } from "./judge.ts";
-import { keysIn, mostIgnored } from "./keys.ts";
+import { keysIn } from "./keys.ts";
 import type { Factory } from "./line.ts";
 import { countProblem } from "./patterns.ts";
 import { filesOf, propose } from "./propose.ts";
@@ -83,8 +82,7 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       const problem = "problem" in place ? place.problem : may.ok ? undefined : may.reason;
       if (problem !== undefined) return { possible: false, settings: null, problem, keys: [], unseen: [], whole: false };
       const files = await filesOf(s, space, workspaceId), there = s.workspaceManager.files(space, workspaceId);
-      const ignored = await snapshotsOf(s).of(space).of(workspaceId, s.workspaceManager.folder(space, workspaceId)).ignored(mostIgnored + 1);
-      return { possible: true, ...await propose(files), ...await keysIn({ tracked: files.list, ignored, list: (path) => there.list(`/workspace/${path}`) }) };
+      return { possible: true, ...await propose(files), ...await keysIn({ tracked: files.list, ignored: files.ignored, list: (path) => there.list(`/workspace/${path}`) }) };
     },
   },
   "factory.saveLine": {

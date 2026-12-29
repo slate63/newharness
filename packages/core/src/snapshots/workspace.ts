@@ -8,7 +8,7 @@ import { checkHash, DamagedContent, type FolderEntry, type Objects, readFolder }
 import type { WorkspaceSnapshots } from "./snapshots.ts";
 import { damagedAt, goneState, type Place, type States } from "./states.ts";
 
-export type StateAsk = { do: "take"; git: boolean; also?: readonly string[] } | { do: "changes"; from: string; to?: string } | { do: "ignored"; most: number } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
+export type StateAsk = { do: "take"; git: boolean; also?: readonly string[] } | { do: "changes"; from: string; to?: string } | { do: "ignored"; most: number } | { do: "names"; most: { files: number; ignored: number } } | { do: "restore"; snapshot: string } | { do: "restoreFile"; snapshot: string; path: string };
 /** What the thread sends. It waits for an answer after `room`. */
 export type StateMessage = { alive: true } | { room: number } | { done: unknown } | { wrong: { code: ErrorCode; message: string } };
 type Answers = { [Do in StateAsk["do"]]: Awaited<ReturnType<States[Do]>> };
@@ -88,6 +88,7 @@ export function snapshotsIn(place: Place, objects: Objects, inUse: <T>(work: () 
     entryOf: (snapshot, path) => inUse(async () => { const entry = await anyAt(snapshot, path); return entry && { kind: entry.kind, hash: entry.hash, size: entry.size }; }),
     hasLike: (snapshot, path) => inUse(() => isLikeIn(checkHash(snapshot), path.split("/"), path, true)),
     ignored: async (most) => run({ do: "ignored", most }),
+    names: async (most, signal) => run({ do: "names", most }, signal && { signal }),
     restore: async (snapshot) => run({ do: "restore", snapshot: checkHash(snapshot) }),
     restoreFile: async (snapshot, path) => run({ do: "restoreFile", snapshot: checkHash(snapshot), path }),
     forget: () => inUse(async () => rmSync(join(place.store, "index", place.workspaceId), { force: true })),

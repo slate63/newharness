@@ -12,6 +12,7 @@ import { readReport } from "../../../packages/core/src/factory/report.ts";
 import type { StoredLine, TestCount } from "../../../packages/core/src/factory/store.ts";
 import { words } from "../../../packages/core/src/factory/words.ts";
 import { UserError } from "../../../packages/core/src/errors.ts";
+import { snapshotsOf } from "../../../packages/core/src/snapshots/service.ts";
 import { FileError } from "../../../packages/core/src/workspace/files.ts";
 import type { Caller, Services } from "../../../packages/core/src/server/services.ts";
 import type { CheckResult, LineSettings } from "../../../packages/protocol/src/index.ts";
@@ -347,13 +348,14 @@ function lineThatIsOn(check: Judge["check"], more = false) {
     get: (sql: string) => (sql.startsWith("SELECT 1") ? undefined : { ...row }), all: () => [{ ...row }],
     run: (_sql: string, ...[, , , body]: string[]) => { row.version++; row.body = body as string; return 1; },
   };
-  const files = { search: async () => ({ hits: ["package.json", "src/a.test.ts"], more }), hash: async () => "hash" };
+  const files = { hash: async () => "hash" }, names = async ({ files: most }: { files: number }) => ({ files: more ? Array.from({ length: most }, (_, index) => `${index}`) : ["package.json", "src/a.test.ts"], ignored: [], closed: [] });
   let doing: string | undefined;
   const workspaceManager = {
-    refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => doing, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
+    refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => doing, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, folder: () => "", measureAfterWork: () => {},
     alone: async (_id: string, what: string, _inUse: () => unknown, work: () => Promise<unknown>) => { doing = what; try { return await work(); } finally { doing = undefined; } },
   };
   const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {}, user: () => undefined }, jobs: { owners: new Map() }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
+  Object.assign(snapshotsOf(services), { of: () => ({ of: () => ({ names }) }) });
   const judge: Judge = { offered: () => ({ ok: true }), check, test: async () => ({ result: passes, report: { tests: [{ key: "a\nb\nc", passed: 1, failed: 0, skipped: 0 }], outside: [], failures: [] } }) };
   const { handlers, close } = factoryOf({ judge }).create(services);
   return {
@@ -549,10 +551,12 @@ describe("a repair", () => {
   });
 
   it("counts in a clean copy only when its test fails there by itself", () => {
-    const why = "The new test does not fail in a clean copy, so it does not show a bug of the code.", two = [keyOf("new"), keyOf("also")];
+    const passes = "The new test does not fail in a clean copy, so it does not show a bug of the code.", other = "The new test does not fail in a clean copy as it did before, so it does not show a bug of the code.", two = [keyOf("new"), keyOf("also")];
     expect(cleanGate(ranWith(reportOf(failed("new"))), shown)).toEqual({ ok: true });
-    expect(cleanGate(ranWith(reportOf(failed("new") + passed("also"))), two)).toMatchObject({ ok: false, reason: why });
-    for (const ran of [fine(passed("new")), ranWith(ofNode), ranWith(null)]) expect(cleanGate(ran, shown)).toMatchObject({ ok: false, reason: why });
+    expect(cleanGate(ranWith(reportOf(failed("new") + passed("also"))), two)).toMatchObject({ ok: false, reason: other });
+    expect(cleanGate(fine(passed("new")), shown)).toMatchObject({ ok: false, reason: passes });
+    // It cannot be loaded, another one fails, there is no report, or only the exit code tells.
+    for (const ran of [ranWith(ofNode), ranWith(reportOf(failed("c"))), ranWith(null), ranWith(reportOf(passed("new")))]) expect(cleanGate(ran, shown)).toMatchObject({ ok: false, reason: other });
   });
 
   it.each([

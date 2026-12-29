@@ -157,14 +157,16 @@ describe("a line", () => {
 
   it("is switched on, with the password, once the proposed checks passed on the unchanged code", async () => {
     const manifest = JSON.stringify({ type: "module", scripts: { test: "node --test", lint: "node scripts/lint.mjs" } });
-    const { ada, services, space, workspaceId, folder, find, trust } = await startCloned({ ...sum, "src/sum.test.mjs": testOf(2), "package.json": manifest, "scripts/lint.mjs": 'console.log("nothing wrong");\n', ".gitignore": "src/.env\ncerts/\n" });
+    const { ada, services, space, workspaceId, folder, find, trust } = await startCloned({ ...sum, "src/sum.test.mjs": testOf(2), "package.json": manifest, "scripts/lint.mjs": 'console.log("nothing wrong");\n', ".gitignore": "src/.env\ncerts/\n",
+      // Only a search obeys this one. Git, and so a line, does not.
+      ".ignore": "package.json\n*.test.mjs\n*.pem\n", "deploy.pem": "x\n" });
     await trust();
     // Git ignores it, and a copy has it all the same.
     writeFileSync(join(folder, "src/.env"), "TOKEN=x\n");
     mkdirSync(join(folder, "certs/old"), { recursive: true });
     writeFileSync(join(folder, "certs/old/prod.pem"), "x\n");
     const { settings, ...found } = await ada.call("factory.propose", { workspaceId });
-    expect({ settings, ...found }).toMatchObject({ possible: true, problem: "", keys: ["certs/old/prod.pem", "src/.env"], unseen: [], whole: true, settings: { checks: [{ name: "lint", command: "npm run lint" }], tests: { all: node, one: `${node} {file}` }, locked: ["scripts/lint.mjs"] } });
+    expect({ settings, ...found }).toMatchObject({ possible: true, problem: "", keys: ["certs/old/prod.pem", "deploy.pem", "src/.env"], unseen: [], whole: true, settings: { checks: [{ name: "lint", command: "npm run lint" }], tests: { all: node, one: `${node} {file}` }, locked: ["scripts/lint.mjs"] } });
     const save = { workspaceId, name: "Sums", settings: { ...settings as LineSettings, checks: [...(settings as LineSettings).checks, { name: "slow", command: "sleep 3", minutes: 1 }] } };
     const { id } = await ada.confirmed("factory.saveLine", save);
 

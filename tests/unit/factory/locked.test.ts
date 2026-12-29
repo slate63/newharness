@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { keysIn } from "../../../packages/core/src/factory/keys.ts";
 import { refusalAt } from "../../../packages/core/src/factory/lock-hook.ts";
@@ -5,6 +8,7 @@ import { alwaysLocked, isLocked, isTest, matching, packageFiles } from "../../..
 import { propose } from "../../../packages/core/src/factory/propose.ts";
 import type { StoredOrder } from "../../../packages/core/src/factory/store.ts";
 import { filesProblem } from "../../../packages/core/src/helpers/scope.ts";
+import { Snapshots } from "../../../packages/core/src/snapshots/snapshots.ts";
 import { LineSettings, OrderState } from "../../../packages/protocol/src/index.ts";
 
 const settings: LineSettings = {
@@ -146,6 +150,19 @@ describe("the proposed settings", () => {
     read.length = 0;
     await proposeWith("a ".repeat(500_000));
     expect(read).toHaveLength(2);
+  });
+});
+
+describe("the names of the files of a workspace", () => {
+  it("are told by the rules of git alone, and not by lists that only a search obeys", async () => {
+    const top = mkdtempSync(join(tmpdir(), "nh-names-")), folder = join(top, "files");
+    const files = { ".gitignore": ".env\ncerts/\n", ".ignore": "package.json\nprod.pem\n", ".rgignore": "*.test.mjs\nsrc/deep/\n", "package.json": "{}", "prod.pem": "x", "src/a.test.mjs": "", "src/deep/b.key": "x", ".env": "x", "certs/c.pem": "x" };
+    try {
+      for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); }
+      const names = (most: number) => new Snapshots(join(top, "store")).of("w", folder).names({ files: most, ignored: most });
+      expect(await names(100)).toEqual({ files: [".gitignore", ".ignore", ".rgignore", "package.json", "prod.pem", "src/a.test.mjs", "src/deep/b.key"], ignored: [".env", "certs/"], closed: [] });
+      expect((await names(1)).files).toEqual([".gitignore"]);
+    } finally { rmSync(top, { recursive: true, force: true }); }
   });
 });
 

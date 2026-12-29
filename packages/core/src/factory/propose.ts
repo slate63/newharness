@@ -2,11 +2,14 @@ import type { LineSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { filesProblem } from "../helpers/scope.ts";
 import type { Services } from "../server/services.ts";
+import { snapshotsOf } from "../snapshots/service.ts";
+import type { Names } from "../snapshots/snapshots.ts";
 import { sha256 } from "../storage/ids.ts";
 import type { UserSpace } from "../users/space.ts";
+import { mostIgnored } from "./keys.ts";
 import { isLocked, isPackageFile, matches, matching } from "./patterns.ts";
 
-/** The files of a workspace that git does not ignore. `read` gives null for one that is not there or that cannot be read as a small text. */
+/** The files of a workspace that git does not ignore, sorted. `read` gives null for one that is not there or that cannot be read as a small text. */
 type Files = { list: string[]; read(path: string): Promise<string | null> };
 /** `configs` match the files that configure the runner. `part` cuts out what counts of one. */
 type Runner = { all: string; testFiles: string[]; configs: string[]; part?: (text: string) => string };
@@ -29,30 +32,33 @@ const minutes = 10;
 const mostLocked = 100;
 
 const longestListMs = 20_000;
-/** Below the 4 MB after which a list of names is cut off without a word. */
-const mostNames = 4_000_000;
+const mostFiles = 100_000;
 const largestFile = 256 * 1024;
 /** So many configuration files are read, and no other one after so many characters. */
 const mostConfigs = 5;
 const mostConfigText = 256 * 1024;
 
 const at = (path: string): string => `/workspace/${path}`;
-/** Sorted. Fails when there are too many to list them all. */
-async function listed(services: Services, space: UserSpace, workspaceId: string): Promise<string[]> {
-  const signal = AbortSignal.timeout(longestListMs);
-  const { hits, more, note } = await services.workspaceManager.files(space, workspaceId).search("names", "", undefined, 100_000, signal);
-  if (more || note || signal.aborted || Buffer.byteLength(hits.join("\n")) >= mostNames) throw new UserError("unavailable", "This workspace has too many files to look through.");
-  return hits;
+/** By the rules of git alone. Fails when they are too many to list them all, or when nobody can say what is in a folder. */
+async function namesIn(services: Services, space: UserSpace, workspaceId: string): Promise<Names> {
+  const signal = AbortSignal.timeout(longestListMs), tooMany = () => new UserError("unavailable", "This workspace has too many files to look through.");
+  const names = await snapshotsOf(services).of(space).of(workspaceId, services.workspaceManager.folder(space, workspaceId)).names({ files: mostFiles + 1, ignored: mostIgnored + 1 }, signal)
+    .catch((error: unknown) => { throw signal.aborted ? tooMany() : error; });
+  if (names.files.length > mostFiles) throw tooMany();
+  // No copy can be made of it either.
+  if (names.closed[0] !== undefined) throw new UserError("unavailable", `${names.closed[0] || "The workspace"} cannot be read.`);
+  return names;
 }
-export async function filesOf(services: Services, space: UserSpace, workspaceId: string): Promise<Files> {
-  const files = services.workspaceManager.files(space, workspaceId), list = await listed(services, space, workspaceId);
-  return { list, read: async (path) => {
+/** `ignored`: what git ignores, each folder with a slash at its end, and one more than are looked at when there are more. */
+export async function filesOf(services: Services, space: UserSpace, workspaceId: string): Promise<Files & { ignored: string[] }> {
+  const files = services.workspaceManager.files(space, workspaceId), { files: list, ignored } = await namesIn(services, space, workspaceId);
+  return { list, ignored, read: async (path) => {
     try { return (await files.readBytes(at(path), largestFile)).toString("utf8"); } catch (error) { if (error instanceof UserError) return null; throw error; }
   } };
 }
 /** Over the path and the content of each package file, to see whether others have to be installed. */
 export async function packagesHash(services: Services, space: UserSpace, workspaceId: string): Promise<string> {
-  const files = services.workspaceManager.files(space, workspaceId), list = await listed(services, space, workspaceId);
+  const files = services.workspaceManager.files(space, workspaceId), { files: list } = await namesIn(services, space, workspaceId);
   const found: [string, string | null][] = [];
   for (const path of (await matching(list, isPackageFile)).toSorted()) found.push([path, await files.hash(at(path))]);
   return sha256(JSON.stringify(found));

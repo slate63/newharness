@@ -1221,7 +1221,7 @@ describe("an approved work order", () => {
     own.tests = async (isThere, isAlone, signal, folder) => (isAlone && order(id).cleanId !== null && folder === manager.folder(space, order(id).cleanId ?? "") ? ran([its], [old]) : mended(isThere, isAlone, signal, folder));
     await approve(id);
     await becomes(id, "stopped");
-    expect(order(id)).toMatchObject({ commit: null, reason: "The new test does not fail in a clean copy, so it does not show a bug of the code." });
+    expect(order(id)).toMatchObject({ commit: null, reason: "The new test does not fail in a clean copy as it did before, so it does not show a bug of the code." });
     const [refused] = kept.log(space, id).at(-1)?.results ?? [];
     expect(refused).toMatchObject({ name: `Tests of ${file}`, ok: false });
     expect(refused).not.toHaveProperty("expected");

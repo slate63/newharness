@@ -9,6 +9,7 @@ export * from "./areas/comments.ts";
 export * from "./areas/copies.ts";
 export * from "./areas/desktop.ts";
 export * from "./areas/devices.ts";
+export * from "./areas/factory.ts";
 export * from "./areas/files.ts";
 export * from "./areas/folders.ts";
 export * from "./areas/helpers.ts";

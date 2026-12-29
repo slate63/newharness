@@ -7,17 +7,24 @@ import { priority } from "../models/queue.ts";
 import { DatabaseError, type Row } from "../storage/database.ts";
 import { newId, now } from "../storage/ids.ts";
 import { asked, jobEnded } from "../notices/texts.ts";
+import { storable } from "../online/characters.ts";
 import { isAsking } from "../tools/tool.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 
 type Stored = Omit<Job, "id" | "conversationId" | "state" | "position" | "createdAt" | "mode" | "workspaceId"> & { /** Null for a chat. */ workspaceId: string | null; /** Written by earlier versions, and no longer read. Never sent. */ modelKey?: string; /** How long it has worked since a person started or resumed it. Never sent. */ spentMs: number; /** Never sent. */ startedBy?: StartedBy; /** The computer it waits for, and since when. Kept over a restart. Never sent. */ away?: { name: string; since: number } | null };
 /** What came from outside and began a job: the kind of start that brought it, and whether it is the person's own, such as a mail. */
 export type StartedBy = { kind: string; private: boolean };
+/** The feature that a job belongs to, and what of that feature it works on: `step` of the thing `id`. */
+export type JobOwner = { feature: string; id: string; step: string };
+/** Undefined for a job that belongs to no feature. */
+const ownerIn = ({ owner_feature: feature, owner_id: id, owner_step: step }: Row): JobOwner | undefined => (typeof feature === "string" ? { feature, id: String(id), step: String(step) } : undefined);
 /** The time of a job that is at work. `since` is missing once the work has stopped and what it used is still to be written. */
 type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | undefined; writtenAt: number; timer: NodeJS.Timeout | undefined };
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "waiting_device", "paused"];
-const underWay: JobState[] = ["running", "waiting_approval", "waiting_answer", "waiting_device"];
+export const underWay: readonly JobState[] = ["running", "waiting_approval", "waiting_answer", "waiting_device"];
 const minute = 60_000;
+/** How the problem of a job begins that was ended by its own time limit. */
+export const overTime = "Stopped at its time limit";
 /** So long a job waits for a computer before it is paused. */
 const longestAway = { days: 7, ms: 7 * 24 * 60 * minute };
 
@@ -46,6 +53,8 @@ export type NewJob = { kind: "agent" | "chat"; prompt: string; title?: string | 
   ownCopy?: boolean | undefined;
   /** Something from outside began it, and goes along with its task as a file. */
   startedBy?: StartedBy | undefined;
+  /** A feature that goes on from how it ends. No person is asked anything while it works, and it can be cancelled but not paused or resumed: the feature starts another. */
+  owner?: JobOwner;
 };
 
 /** What starts jobs by itself. The clock of the jobs asks it what is due, and it hears how a job ended that it started. */
@@ -80,6 +89,11 @@ export class Jobs {
   alsoRunning: (userId: string) => number = () => 0;
   /** Given by the feature for starts. */
   starter: Starter | undefined;
+  /**
+   * The features that jobs can belong to, by name. Each hears how a job of its own ended, from inside the queue, unless the server or its database went
+   * away just then. It can hear of one end twice, such as when a person cancels a job that is being stopped at its time limit.
+   */
+  readonly owners = new Map<string, { ended: (space: UserSpace, job: Job, owner: JobOwner, state: "finished" | "failed" | "paused" | "cancelled") => void }>();
   #interval: NodeJS.Timeout | undefined;
   #closed = false;
   #started = false;
@@ -129,6 +143,21 @@ export class Jobs {
     return space.db.all("SELECT state, body FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device')").filter((row) => (JSON.parse(String(row.body)) as Stored).scheduleId === startId).map((row) => row.state as JobState);
   }
   forConversation(space: UserSpace, conversationId: string): Job | undefined { const row = space.db.get("SELECT * FROM jobs WHERE conversation_id = ?", conversationId); return row && this.#job(space, row); }
+  /** Whom the job of this conversation belongs to. A helper's own conversation has no job. */
+  ownerOf(space: UserSpace, conversationId: string): JobOwner | undefined {
+    const row = space.db.get("SELECT owner_feature, owner_id, owner_step FROM jobs WHERE conversation_id = ?", conversationId);
+    return row && ownerIn(row);
+  }
+  /** The jobs for one thing of a feature, the oldest first, also those that have ended. `spentMs`: the time each has worked, as it was last written down. */
+  ownedBy(space: UserSpace, feature: string, id: string): { job: Job; owner: JobOwner; spentMs: number }[] {
+    return space.db.all("SELECT * FROM jobs WHERE owner_feature = ? AND owner_id = ? ORDER BY created_at, id", feature, id)
+      .map((row) => { const { spentMs = 0 } = JSON.parse(String(row.body)) as Stored; return { job: this.#job(space, row), owner: ownerIn(row) as JobOwner, spentMs }; });
+  }
+  /** Whom the jobs of a feature belong to that have not ended. A paused one counts too. */
+  openOf(space: UserSpace, feature: string): JobOwner[] {
+    return space.db.all("SELECT owner_feature, owner_id, owner_step FROM jobs WHERE state IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device', 'paused') AND owner_feature = ?", feature)
+      .map((row) => ownerIn(row) as JobOwner);
+  }
   events(space: UserSpace, id: string, afterSeq: number): JobEvent[] {
     this.get(space, id);
     return space.db.all("SELECT * FROM job_events WHERE job_id = ? AND seq > ? ORDER BY seq", id, afterSeq).map((row) => ({ jobId: id, seq: Number(row.seq), at: String(row.at), kind: row.kind as JobEvent["kind"], body: JSON.parse(String(row.body)) as unknown }));
@@ -144,11 +173,13 @@ export class Jobs {
     return event;
   }
   #change(space: UserSpace, id: string, state: JobState | undefined, change: Partial<Stored> = {}): Job {
-    const row = space.db.get("SELECT state, body FROM jobs WHERE id = ?", id);
+    const row = space.db.get("SELECT state, body, owner_feature FROM jobs WHERE id = ?", id);
     if (!row) throw notFound("job");
     const stored = JSON.parse(String(row.body)) as Stored;
     // A job from before its time was kept begins at nothing.
-    const body: Stored = { ...stored, spentMs: this.#spent(id) ?? stored.spentMs ?? 0, ...change };
+    const next: Stored = { ...stored, spentMs: this.#spent(id) ?? stored.spentMs ?? 0, ...change };
+    // What it says goes into the texts of its feature.
+    const body = row.owner_feature === null ? next : storable(next);
     const event = space.db.transaction(() => {
       space.db.run("UPDATE jobs SET state = ?, body = ? WHERE id = ?", state ?? String(row.state), JSON.stringify(body), id);
       return state && state !== row.state ? this.#store(space, id, "state", { state, ...(change.problem ? { problem: change.problem } : {}) }) : undefined;
@@ -186,7 +217,9 @@ export class Jobs {
     // Somebody is pausing or cancelling it already.
     if (this.#stopping.has(job.id)) return;
     this.#quietly(space, job.id, async () => {
-      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes. Resume it to go on.` }), "failed");
+      // Nobody can resume one that belongs to a feature.
+      const next = this.ownerOf(space, job.conversationId) ? "" : " Resume it to go on.";
+      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `${overTime} of ${job.limits.minutes} minutes.${next}` }), "failed");
     });
   }
   /** Ends what is over its limit, also when the machine slept past the timer, and writes the time down once a minute. */
@@ -276,8 +309,8 @@ export class Jobs {
 
   // Control
 
-  create(space: UserSpace, input: NewJob): Job {
-    const { kind, workspaceId } = input;
+  create(space: UserSpace, given: NewJob): Job {
+    const input = given.owner ? storable(given) : given, { kind, workspaceId, owner } = input;
     if ((kind === "chat") !== (workspaceId === null)) throw new UserError("invalid", "Agent work needs a workspace, and a chat has none.");
     if (workspaceId !== null && !this.#s.workspaceExists(space, workspaceId)) throw notFound("workspace");
     const defaults = this.#s.settings().limits;
@@ -288,7 +321,10 @@ export class Jobs {
     const id = newId();
     const stored: Stored = { title, prompt: input.prompt, workspaceId, ...(kind === "chat" ? { kind } : {}), limits, scheduleId: input.scheduleId ?? null, startedAt: null, endedAt: null, summary: "", problem: "", spentMs: 0, ...(input.web === undefined ? {} : { web: input.web }), ...(input.startedBy ? { startedBy: input.startedBy } : {}) };
     const place = Number(space.db.get("SELECT coalesce(max(place), 0) + 1 AS next FROM jobs")?.next);
-    space.db.run("INSERT INTO jobs VALUES (?, ?, 'queued', ?, ?, ?)", id, conversation.id, place, now(), JSON.stringify(stored));
+    space.db.run(
+      "INSERT INTO jobs (id, conversation_id, state, place, created_at, body, owner_feature, owner_id, owner_step) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
+      id, conversation.id, place, now(), JSON.stringify(stored), owner?.feature ?? null, owner?.id ?? null, owner?.step ?? null,
+    );
     this.#record(space, id, "state", { state: "queued" });
     this.#s.push(space.id, { type: "job.changed", job: this.get(space, id) });
     // It stands in the list of chats, also while it is queued.
@@ -308,13 +344,16 @@ export class Jobs {
       }
     } finally { this.#stopping.delete(job.id); this.#next(); }
   }
+  #refuseOwned(space: UserSpace, { conversationId }: Job): void { if (this.ownerOf(space, conversationId)) throw new UserError("refused", "This belongs to a work order. Go on from there."); }
   async pause(space: UserSpace, id: string): Promise<Job> {
     const job = this.get(space, id);
+    this.#refuseOwned(space, job);
     if (![...underWay, "queued"].includes(job.state)) throw new UserError("conflict", "Only a queued or running job can be paused.");
     return this.#halt(space, job, "paused");
   }
   resume(space: UserSpace, id: string): Job {
     const job = this.get(space, id);
+    this.#refuseOwned(space, job);
     if (!["paused", "failed"].includes(job.state)) throw new UserError("conflict", "Only a paused or failed job can be resumed.");
     if (space.conversations.path(job.conversationId).some((event) => event.kind === "user")) {
       // While it is being summarised its history must not move, so the note waits until the job runs.
@@ -329,7 +368,7 @@ export class Jobs {
     const job = this.get(space, id);
     if (!active.includes(job.state)) throw new UserError("conflict", "That job has already ended.");
     const cancelled = await this.#halt(space, job, "cancelled", { endedAt: now() });
-    this.starter?.ended(space, cancelled, "cancelled");
+    if (!this.#tellOwner(space, cancelled, "cancelled")) this.starter?.ended(space, cancelled, "cancelled");
     return cancelled;
   }
   move(space: UserSpace, id: string, position: number): Job[] {
@@ -462,8 +501,15 @@ export class Jobs {
     this.#next();
   }
   #tellEnd(space: UserSpace, job: Job, state: "finished" | "failed" | "paused"): void {
-    if (this.starter?.ended(space, job, state)) return;
+    if (this.#tellOwner(space, job, state) || this.starter?.ended(space, job, state)) return;
     this.#s.engine.notices.tell(space, { kind: "job", conversationId: job.conversationId, title: job.title, ...jobEnded(state, job) });
+  }
+  /** Returns whether it belongs to a feature, whose business it then is to tell the person. */
+  #tellOwner(space: UserSpace, job: Job, state: "finished" | "failed" | "paused" | "cancelled"): boolean {
+    const owner = this.ownerOf(space, job.conversationId), feature = owner && this.owners.get(owner.feature);
+    if (!feature) return false;
+    this.#quietly(space, job.id, () => feature.ended(space, job, owner, state));
+    return true;
   }
   #stopWork(id: string): void { this.#stopClock(id); this.#asked.delete(id); }
 

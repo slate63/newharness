@@ -8,6 +8,7 @@ import { commentsAccess } from "./areas/comments.ts";
 import { copiesAccess } from "./areas/copies.ts";
 import { desktopAccess } from "./areas/desktop.ts";
 import { devicesAccess } from "./areas/devices.ts";
+import { factoryAccess } from "./areas/factory.ts";
 import { filesAccess } from "./areas/files.ts";
 import { foldersAccess } from "./areas/folders.ts";
 import { helpersAccess } from "./areas/helpers.ts";
@@ -67,7 +68,7 @@ const declared = {
   ...webAccess, ...researchAccess, ...servicesAccess, ...commandsAccess, ...devicesAccess, ...itemsAccess,
   ...sharesAccess, ...addressAccess, ...voiceAccess, ...workfilesAccess, ...terminalsAccess, ...previewsAccess,
   ...commentsAccess, ...pullsAccess, ...reviewsAccess, ...helpersAccess, ...hooksAccess, ...pluginsAccess,
-  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess, ...skillSourcesAccess, ...marketAccess,
+  ...startsAccess, ...copiesAccess, ...offersAccess, ...foldersAccess, ...desktopAccess, ...skillSourcesAccess, ...marketAccess, ...factoryAccess,
 } as const;
 /** A method without an entry above is a type error here. */
 export const methodAccess: Readonly<Record<MethodName, MethodAccess>> = declared;

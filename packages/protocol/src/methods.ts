@@ -8,6 +8,7 @@ import { commentsEvents, commentsMethods } from "./areas/comments.ts";
 import { copiesEvents, copiesMethods } from "./areas/copies.ts";
 import { desktopEvents, desktopMethods } from "./areas/desktop.ts";
 import { devicesEvents, devicesMethods } from "./areas/devices.ts";
+import { factoryEvents, factoryMethods } from "./areas/factory.ts";
 import { filesEvents, filesMethods, LeaveOut } from "./areas/files.ts";
 import { foldersEvents, foldersMethods } from "./areas/folders.ts";
 import { helpersEvents, helpersMethods } from "./areas/helpers.ts";
@@ -367,7 +368,7 @@ export const methods = {
   ...webMethods, ...researchMethods, ...servicesMethods, ...commandsMethods, ...devicesMethods, ...itemsMethods,
   ...sharesMethods, ...addressMethods, ...voiceMethods, ...workfilesMethods, ...terminalsMethods, ...previewsMethods,
   ...commentsMethods, ...pullsMethods, ...reviewsMethods, ...helpersMethods, ...hooksMethods, ...pluginsMethods,
-  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods, ...skillSourcesMethods, ...marketMethods,
+  ...startsMethods, ...copiesMethods, ...offersMethods, ...foldersMethods, ...desktopMethods, ...skillSourcesMethods, ...marketMethods, ...factoryMethods,
 } as const;
 
 export type Methods = typeof methods;
@@ -424,7 +425,7 @@ export const PushedEvent = z.discriminatedUnion("type", [
   ...webEvents, ...researchEvents, ...servicesEvents, ...commandsEvents, ...devicesEvents, ...itemsEvents,
   ...sharesEvents, ...addressEvents, ...voiceEvents, ...workfilesEvents, ...terminalsEvents, ...previewsEvents,
   ...commentsEvents, ...pullsEvents, ...reviewsEvents, ...helpersEvents, ...hooksEvents, ...pluginsEvents,
-  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents, ...skillSourcesEvents, ...marketEvents,
+  ...startsEvents, ...copiesEvents, ...offersEvents, ...foldersEvents, ...desktopEvents, ...skillSourcesEvents, ...marketEvents, ...factoryEvents,
 ]);
 export type PushedEvent = z.infer<typeof PushedEvent>;
 

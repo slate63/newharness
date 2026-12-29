@@ -49,6 +49,12 @@ export class Copies {
     space.db.transaction(() => { snapshots.unpin(space, id, whyKept(id)); snapshots.pin(space, id, whyKept(id), snapshot); });
   }
 
+  /** How many more copies the original of this workspace can have. Those that are being made count as there. */
+  free(space: UserSpace, id: string): number {
+    const root = this.rootOf(space, id);
+    return Math.max(0, mostCopies - this.copiesOf(space, root).length - (this.#making.get(root) ?? 0));
+  }
+
   /** Throws when no copy can be made of this workspace, before anything is made or saved for it. `incognito`: it is for such a conversation. */
   refuse(space: UserSpace, workspaceId: string, incognito = false): void {
     const manager = this.#s.workspaceManager;
@@ -58,17 +64,18 @@ export class Copies {
     // What such a conversation made goes when it is closed, and a copy would stay.
     if (incognito) throw new UserError("invalid", "An incognito conversation cannot have a copy of a workspace.");
     const root = manager.rootOf(space, workspaceId);
-    if (manager.copiesOf(space, root).length + (this.#making.get(root) ?? 0) >= mostCopies) {
+    if (!this.free(space, root)) {
       throw new UserError("refused", `There are ${mostCopies} copies of ${manager.name(space, root)}. Bring one back or delete it first.`);
     }
     if (lstatSync(join(manager.folder(space, workspaceId), ".git"), { throwIfNoEntry: false })?.isFile()) throw new UserError("invalid", "This folder is a linked git worktree. Add the main repository instead.");
   }
 
   /**
-   * Makes a copy with everything the workspace holds, also what git ignores and installed packages. `conversationId` is the conversation it is for.
+   * Makes a copy with everything the workspace holds, also what git ignores and installed packages. `conversationId` is the conversation it is for,
+   * and `madeFor` the thing of a feature, which clears it away.
    * Agents in the original go on meanwhile. When the state of the copied files cannot be kept, there is no copy, because nothing could be brought back safely.
    */
-  async make(space: UserSpace, workspaceId: string, conversationId: string | null): Promise<Workspace> {
+  async make(space: UserSpace, workspaceId: string, conversationId: string | null, madeFor?: string): Promise<Workspace> {
     const { workspaceManager: manager, disk } = this.#s;
     this.refuse(space, workspaceId, conversationId !== null && space.conversation(conversationId).incognito);
     const root = manager.rootOf(space, workspaceId);
@@ -86,7 +93,7 @@ export class Copies {
       const notes = this.#atWork(space, workspaceId, conversationId ?? undefined) ? [halfMade] : [];
       let snapshot = "";
       const id = await manager.copy(space, workspaceId, {
-        conversationId, notes,
+        conversationId, notes, madeFor,
         filled: async (copyId, folder) => {
           const held: (() => void)[] = [];
           try {

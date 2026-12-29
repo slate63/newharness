@@ -86,6 +86,8 @@ export function mayWrite(files: WritableFiles, path: string): boolean {
   if (!names) return false;
   return files === null || pathsOf(files).some((entry) => samePath(entry, literal(names)));
 }
+/** How many patterns a list stands for when each choice in braces is counted. Each costs time at every path. */
+export const countOf = (files: readonly string[]): number => pathsOf(files).length;
 /** Whether everything in this folder may be changed. */
 export function mayWriteAll(files: WritableFiles, folder: string): boolean {
   const names = below(folder);

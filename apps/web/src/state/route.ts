@@ -3,7 +3,7 @@ import { askToLeave, whenLeft } from "./leaving.ts";
 import { createStore } from "./store.ts";
 
 export type SettingsSection = "helpers" | "hooks" | "plugins" | "general" | "phone" | "models" | "permissions" | "git-hosts" | "account" | "privacy" | "storage" | "computers" | "users" | "server" | "address" | "audit" | "api";
-export type Route = { screen: "new"; projectId?: string } | { screen: "pull"; id: string } | { screen: "preview"; id: string } | { screen: "terminal"; /** The workspace. */ id: string } | { screen: "review"; id: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "shared"; /** The share, somebody else's or one's own. */ id: string } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
+export type Route = { screen: "new"; projectId?: string } | { screen: "pull"; id: string } | { screen: "preview"; id: string } | { screen: "terminal"; /** The workspace. */ id: string } | { screen: "review"; id: string } | { screen: "conversation"; id: string; /** Opens the chat at this message. */ eventId?: string } | { screen: "skills"; id: string | null; projectId?: string } | { screen: "project"; id: string } | { screen: "connectors"; id: string | null } | { screen: "memory" } | { screen: "library"; /** The item beside the list. */ id: string | null } | { screen: "shared"; /** The share, somebody else's or one's own. */ id: string } | { screen: "agent"; workspaceId?: string; projectId?: string } | { screen: "jobs" } | { screen: "factory" } | { screen: "order"; id: string } | { screen: "workspaces"; id: string | null } | { screen: "settings"; section: SettingsSection | null } | { screen: "address-check"; token: string };
 const sections: readonly string[] = ["helpers", "hooks", "plugins", "general", "phone", "models", "permissions", "git-hosts", "account", "privacy", "storage", "computers", "users", "server", "address", "audit", "api"];
 
 /** Holds the place of a part that is left out. */
@@ -18,6 +18,7 @@ export function parseRoute(hash: string): Route {
   if (first === "project" && second) return { screen: "project", id: decodeURIComponent(second) };
   if (first === "agent") return { screen: "agent", ...(second && second !== nothing && { workspaceId: decodeURIComponent(second) }), ...(third && { projectId: decodeURIComponent(third) }) };
   if (first === "jobs") return { screen: "jobs" };
+  if (first === "factory") return second ? { screen: "order", id: decodeURIComponent(second) } : { screen: "factory" };
   if (first === "workspaces") return { screen: "workspaces", id: second ? decodeURIComponent(second) : null };
   if (first === "pull" && second) return { screen: "pull", id: decodeURIComponent(second) };
   if (first === "review" && second) return { screen: "review", id: decodeURIComponent(second) };
@@ -47,6 +48,8 @@ export function routeAddress(route: Route): string {
       case "shared": return ["shared", route.id];
       case "agent": return ["agent", route.workspaceId ?? (route.projectId === undefined ? undefined : nothing), route.projectId];
       case "jobs": return ["jobs"];
+      case "factory": return ["factory"];
+      case "order": return ["factory", route.id];
       case "workspaces": return ["workspaces", route.id];
       case "pull": return ["pull", route.id];
       case "review": return ["review", route.id];

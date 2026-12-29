@@ -166,6 +166,7 @@ Some things need a person in a browser, so that a stolen key cannot be turned in
 - share a copy, or offer a helper or a skill to others.
 - use [terminals](guide/terminals.md) or [previews](guide/previews.md).
 - set a goal for a conversation.
+- make, change, try, switch or delete a line for work orders, or decide on an order: edit or approve its brief, release a file, let it go on, turn it down or delete it. It can read lines and orders, and make an order.
 - fetch skills from an address, or keep sources of skills. It can upload a skill.
 - make the secret with which other programs start work.
 - write to files that make programs run, such as `.envrc`.

@@ -42,8 +42,8 @@ type Stored = { name: string; kind: WorkspaceInfo["kind"]; origin: string; trust
   checkedStand?: Stand | null;
   /** For a copy: the workspace it was made of, which is never a copy itself. */
   copyOf?: string;
-  /** For a copy: the conversation it was made for, when, and the branch that was made in it. */
-  copy?: { conversationId: string | null; madeAt: string; branch: string | null };
+  /** For a copy: the conversation it was made for, when, and the branch that was made in it. `madeFor`: the thing of a feature that it was made for, which is never sent. */
+  copy?: { conversationId: string | null; madeAt: string; branch: string | null; madeFor?: string };
   /** The computer that somebody chose for its commands. Null or absent: this server. */
   commandsOn?: string | null;
   /** Only for the kind `held`: what the computer with the folder said of it last. */
@@ -134,6 +134,8 @@ export class WorkspaceManager {
   };
   /** Puts what stands at a path into the person's store and notes it as removed, for whoever is about to remove it. Throws when it cannot be kept. Set by the feature `workfiles`. */
   keepBefore: (space: UserSpace, id: string, path: string, by: By) => Promise<void> = async () => { throw new Error("Nothing keeps files here."); };
+  /** Asked before anything of a workspace is ended or deleted. The first reason that one gives refuses it. */
+  readonly refuseDelete: ((space: UserSpace, id: string) => string | undefined)[] = [];
   readonly #onDelete: ((space: UserSpace, id: string) => Promise<void>)[] = [];
   constructor(services: WorkspaceServices) { this.#s = services; }
   /** Awaited one after the other in `delete`, after its refusals and before the entry and the folder go. An error is logged and stops nothing. */
@@ -318,7 +320,7 @@ export class WorkspaceManager {
     const busy = this.#busy.get(id) ?? "";
     const offered = stored.kind === "offered" ? this.#describeOffered(space, stored.origin) : undefined;
     // What counts for a copy is shown with it. How many files changed in it is not known until they were counted.
-    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, changed: this.rootOf(space, id) === id ? null : this.#changes.shown(id, () => this.changesIn(space, id), () => this.#s.changed(space.id)) } } : {};
+    const ofCopy = stored.copyOf !== undefined && stored.copy ? { trusted: this.trusted(space, id), hosts: this.#stored(space, this.rootOf(space, id)).hosts, copy: { ...stored.copy, madeFor: undefined, changed: this.rootOf(space, id) === id ? null : this.#changes.shown(id, () => this.changesIn(space, id), () => this.#s.changed(space.id)) } } : {};
     const looked = { instructionFiles: [] as string[], git: null as WorkspaceInfo["git"] };
     try {
       const files = this.files(space, id);
@@ -388,7 +390,7 @@ export class WorkspaceManager {
    * `filled` is awaited when the files stand in their folder and before there is an entry. When it fails, or the disk fills, nothing stays behind.
    * `last` is asked just before the entry is made, with nothing in between.
    */
-  async copy(space: UserSpace, from: string, { conversationId, notes, filled, last }: { conversationId: string | null; notes: readonly string[]; filled: (id: string, folder: string) => Promise<void>; last: () => void }): Promise<string> {
+  async copy(space: UserSpace, from: string, { conversationId, madeFor, notes, filled, last }: { conversationId: string | null; madeFor?: string | undefined; notes: readonly string[]; filled: (id: string, folder: string) => Promise<void>; last: () => void }): Promise<string> {
     const source = this.folder(space, from);
     const root = this.rootOf(space, from);
     const id = newId();
@@ -404,7 +406,7 @@ export class WorkspaceManager {
       const body: Stored = {
         name: `Copy of ${name}`.slice(0, 120), kind, origin, trusted: this.trusted(space, from), bytes, hosts: [], problem: "", configHash: config, notes: [...before, ...notes],
         // Never absent: only a workspace from before contents were noted is taken at its word.
-        checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null },
+        checkedStand: checkedStand ?? null, copyOf: root, copy: { conversationId, madeAt: now(), branch: null, ...(madeFor !== undefined && { madeFor }) },
         // Its commands run where those of the original do, on a copy of its own there.
         ...(commandsOn ? { commandsOn } : {}),
       };
@@ -887,13 +889,17 @@ export class WorkspaceManager {
     });
     this.#changes.forget(copy);
   }
-  /** Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is. */
-  async delete(space: UserSpace, id: string): Promise<void> {
+  /**
+   * Removes the entry, and the files only when the server made their folder itself, in this person's own place. An offered folder stays as it is.
+   * `mayGo` is asked once nobody can save a file here any more. When it says no everything stays, and this gives false.
+   */
+  async delete(space: UserSpace, id: string, mayGo?: () => Promise<boolean>): Promise<boolean> {
     const kind = this.kind(space, id);
     if (this.#busy.has(id)) throw new UserError("conflict", `This workspace is busy: ${this.#busy.get(id)}.`);
     // Nothing may begin here while the listeners are waited for.
     this.#busy.set(id, "deleting");
     try {
+      if (mayGo && !await this.#holding(id, mayGo)) return false;
       for (const listener of this.#onDelete) try { await listener(space, id); } catch (error) { this.#s.log(`Deleting workspace ${id}: ${String(error)}`); }
     } finally { this.#busy.delete(id); }
     // A copy that is left stands for itself from now on, so what the original's lost trust kept from it is written down in the copy first.
@@ -910,6 +916,16 @@ export class WorkspaceManager {
     const folder = resolve(own, id);
     if (ownKinds.includes(kind) && dirname(folder) === own) rmSync(folder, { recursive: true, force: true });
     this.#s.changed(space.id);
+    return true;
+  }
+  /** Holds up the changes of a model too, and first waits for those that were let through just before. */
+  async #holding<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const done = Promise.withResolvers<void>(), changed = this.#changed.get(id);
+    this.#moving.set(id, done.promise);
+    try {
+      if (changed) await quiet(changed);
+      return await work();
+    } finally { this.#moving.delete(id); done.resolve(); }
   }
   async removeAll(userId: string): Promise<void> {
     await this.stopUploads(userId);

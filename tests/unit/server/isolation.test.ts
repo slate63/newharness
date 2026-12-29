@@ -89,9 +89,11 @@ describe("U1: one person can reach nothing of another's by calling the protocol 
       const outcome = await bob.raw(method, params, { password: bob.password }).then((result) => `ANSWERED ${JSON.stringify(result)}`, (error: Error & { code?: string }) => error.code);
       expect(["not-found", "refused", "invalid", "conflict"], `${method}: ${outcome}`).toContain(outcome);
     }
-    for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions|exportSizes/.test(name))) {
+    for (const method of ownOnly.filter((name) => /list$|^search$|proposals|rules|connections|privacy|sessions|exportSizes|^factory\./.test(name))) {
       expect(JSON.stringify(await bob.raw(method, method === "search" ? { query: "zanzibar" } : {})), method).not.toMatch(/zanzibar/i);
     }
+    // A list that can be asked for one line of Ada's does not say that there is one.
+    await expect(bob.call("factory.orders", { lineId: made.line })).rejects.toMatchObject({ code: "not-found" });
     // Bob's own workspace does not run its commands on a computer that Ada did not open.
     const own = await bob.call("workspaces.create", { name: "Mine", kind: "scratch" });
     await expect(bob.call("workspaces.update", { id: own.id, commandsOn: made.device })).rejects.toMatchObject({ code: "not-found" });

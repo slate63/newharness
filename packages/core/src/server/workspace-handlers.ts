@@ -72,18 +72,28 @@ export function notPutBack(failed: readonly string[]): string[] {
 const mostEntries = 10_000;
 const notCovered = ["Files the workspace ignores (such as installed packages) were left as they are.", "Anything commands did outside the workspace is not undone."];
 
-/** Deletes a workspace with everything that belongs to it. Refused while an agent works there. */
-export async function deleteWorkspace(s: Services, space: UserSpace, id: string): Promise<void> {
+/** Deletes a workspace with everything that belongs to it. Refused while an agent works there, or a feature needs it. `mayGo`: asked last, with every change held up; false leaves it there. */
+export async function deleteWorkspace(s: Services, space: UserSpace, id: string, mayGo?: () => Promise<boolean>): Promise<boolean> {
+  const needFree = () => {
+    for (const refuse of s.workspaceManager.refuseDelete) {
+      const reason = refuse(space, id);
+      if (reason) throw new UserError("conflict", reason);
+    }
+  };
+  needFree();
   const using = [...space.conversations.all(), ...space.incognitoConversations()].filter((conversation) => conversation.workspaceId === id);
   if (using.some((conversation) => s.engine.isRunning(conversation.id))) throw new UserError("conflict", "An agent is working in this workspace. Stop it first.");
   for (const conversation of using) await s.workspaces.close(conversation.id);
   // A program of the workspace could otherwise write into the folder while it is being removed.
   await s.connectors.stopOfWorkspace(space.id, id);
-  await s.workspaceManager.delete(space, id);
+  // A feature can have begun to need it meanwhile.
+  needFree();
+  if (!await s.workspaceManager.delete(space, id, mayGo)) return false;
   await forgetServers(s, space, id);
   if (hooksOf(s).removePlace(space, id)) await hooksChanged(s, space);
   if (helpersOf(s).removePlace(space, id)) { s.bus.toUser(space.id, { type: "helpers.changed" }); memoryChanged(s, space); }
   if (s.projects.leaveWorkspace(space, id)) s.bus.toUser(space.id, { type: "projects.changed" });
+  return true;
 }
 
 export const workspaceHandlers: Handlers = {

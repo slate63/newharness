@@ -1,6 +1,8 @@
 import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { CheckPage } from "./address/check-page.tsx";
 import { NewAgent } from "./agent/new-agent.tsx";
+import { FactoryScreen } from "./factory/factory-screen.tsx";
+import { OrderScreen } from "./factory/order-screen.tsx";
 import { JobsScreen } from "./jobs/jobs-screen.tsx";
 import { FileQuestion } from "./workspaces/file-actions.tsx";
 import { WorkspacesScreen } from "./workspaces/workspaces-screen.tsx";
@@ -158,6 +160,8 @@ function RouteScreen({ route: current }: { route: Route }) {
     case "shared": return <SharedScreen key={current.id} id={current.id} />;
     case "agent": return <NewAgent key={`${current.workspaceId} ${current.projectId}`} workspaceId={current.workspaceId ?? null} projectId={current.projectId ?? null} />;
     case "jobs": return <JobsScreen />;
+    case "factory": return <FactoryScreen />;
+    case "order": return <OrderScreen key={current.id} id={current.id} />;
     case "workspaces": return <WorkspacesScreen id={current.id} />;
     case "pull": return <PullScreen key={current.id} id={current.id} />;
     case "review": return <ReviewScreen key={current.id} id={current.id} />;
@@ -174,7 +178,7 @@ function usePageTitle(): void {
   const current = useStore(route);
   const conversationTitle = useStore(conversations, ({ byId }) => (current.screen === "conversation" ? (byId[current.id]?.title ?? "") : ""));
   const project = useProject(current.screen === "project" ? current.id : null);
-  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, library: strings.items.library.title, shared: strings.shares.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, pull: strings.pulls.page.list, review: strings.reviews.title, preview: strings.previews.title, terminal: strings.terminals.title, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
+  const title = { new: "", conversation: conversationTitle, project: project?.name ?? "", skills: strings.skills.title, memory: strings.memory.title, library: strings.items.library.title, shared: strings.shares.title, agent: strings.agent.newTitle, workspaces: strings.workspaces.title, jobs: strings.jobs.screen, factory: strings.factory.title, order: strings.factory.order, pull: strings.pulls.page.list, review: strings.reviews.title, preview: strings.previews.title, terminal: strings.terminals.title, connectors: strings.connectors.title, settings: strings.settings.title, "address-check": "" }[current.screen];
   const waiting = useStore(conversations, ({ byId }) => Object.values(byId).some((conversation) => conversation.activity === "waiting"));
   const unread = useStore(conversations, ({ byId }) => countUnread(byId));
   const info = useStore(serverInfo, (state) => state.info);

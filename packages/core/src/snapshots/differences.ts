@@ -14,11 +14,13 @@ const longestMs = 2000;
 const longestTogetherMs = 60_000;
 
 const modes = { file: "100644", run: "100755", link: "120000" } as const;
+/** Whether git, too, would take a file that begins so for text. */
+export const isText = (bytes: Buffer): boolean => !bytes.subarray(0, 8000).includes(0);
 async function textOf(side: Side | undefined): Promise<string | undefined> {
   if (!side) return "";
   if (side.size > largest) return undefined;
   const bytes = await side.read();
-  return !bytes || bytes.length > largest || bytes.subarray(0, 8000).includes(0) ? undefined : bytes.toString();
+  return !bytes || bytes.length > largest || !isText(bytes) ? undefined : bytes.toString();
 }
 /** Everything out and everything in: right, though not short. */
 function allOfIt(before: string, after: string): string {

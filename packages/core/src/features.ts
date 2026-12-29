@@ -14,6 +14,7 @@ import { chatsFeature } from "./chats/feature.ts";
 import { commentsFeature } from "./comments/feature.ts";
 import { connectorsFeature } from "./connectors/feature.ts";
 import { devicesFeature } from "./devices/feature.ts";
+import { factoryFeature } from "./factory/feature.ts";
 import { filesFeature } from "./files/feature.ts";
 import { foldersFeature } from "./folders/feature.ts";
 import { gitHostsFeature } from "./git-hosts/feature.ts";
@@ -53,7 +54,7 @@ export const featureModules: readonly FeatureModule[] = [
   addressFeature, voiceFeature,
   workfilesFeature, commentsFeature, terminalsFeature, previewFeature, gitHostsFeature, pullsFeature, reviewFeature,
   helpersFeature, hooksFeature, pluginsFeature, startsFeature, offersFeature, copiesFeature,
-  foldersFeature, browseFeature, skillSourcesFeature, marketFeature,
+  foldersFeature, browseFeature, skillSourcesFeature, marketFeature, factoryFeature,
 ];
 
 type Offer = { offered?: OfferedFind["offered"] };

@@ -5,6 +5,7 @@ import { conversations, groupConversations, loadArchive } from "../state/convers
 import { route, routeAddress } from "../state/route.ts";
 import { serverInfo, useFeature } from "../state/server-info.ts";
 import { projects } from "../state/projects.ts";
+import { useFactoryWaits } from "../state/factory.ts";
 import { ProjectNameDialog } from "../projects/dialogs.tsx";
 import { useStore } from "../state/store.ts";
 import { setMenuOpen } from "../state/view.ts";
@@ -41,11 +42,20 @@ export function Sidebar() {
           <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label={words.search} placeholder={words.search} maxLength={300} />
         </div>
         {hasItems && <a className="side-link" href={routeAddress({ screen: "library", id: null })} aria-current={inLibrary ? "page" : undefined}><Icon name="library" />{strings.items.library.title}</a>}
+        <FactoryLink />
       </div>
       <nav className="sidebar-list" aria-label={words.conversations}>{query.trim() ? <SearchResults query={query.trim()} /> : <><ProjectList /><ConversationList /></>}</nav>
       <SidebarFoot />
     </>
   );
+}
+
+/** Where bug reports are repaired, with the number of work orders that need the person. */
+function FactoryLink() {
+  const offered = useFeature("factory");
+  const isHere = useStore(route, ({ screen }) => screen === "factory" || screen === "order");
+  const waits = useFactoryWaits();
+  return offered && <a className="side-link" href={routeAddress({ screen: "factory" })} aria-current={isHere ? "page" : undefined} aria-label={strings.factory.link(waits)}><Icon name="tool" />{strings.factory.title}{waits > 0 && <Badge tone="warn">{waits}</Badge>}</a>;
 }
 
 /** Everything but the conversations is in the settings, so this says whose they are and whether something there waits. */

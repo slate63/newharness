@@ -18,11 +18,11 @@ export type StartCopy = { workspaceId: string } | { skipped: string };
 /** Copies for work that has one of its own: they are made before the work begins, taken over as a branch, and cleared away. */
 export class CopyWork {
   readonly #s: Services;
-  readonly #copies: Copies;
+  readonly copies: Copies;
   readonly #back: BringBack;
   /** Copies that are being made for a conversation, by its id. */
   readonly #making = new Map<string, Promise<void>>();
-  constructor(services: Services, copies: Copies, back: BringBack) { this.#s = services; this.#copies = copies; this.#back = back; }
+  constructor(services: Services, copies: Copies, back: BringBack) { this.#s = services; this.copies = copies; this.#back = back; }
 
   /**
    * Makes the copy that a new conversation wants. It begins at once, and the first message waits for it. A conversation keeps that it wants one until
@@ -54,7 +54,7 @@ export class CopyWork {
     const manager = this.#s.workspaceManager;
     if (!manager.has(space, workspaceId)) throw new UserError("not-found", "Its workspace was deleted.");
     // Made just before the server stopped.
-    const copy = this.#copies.copiesOf(space, workspaceId).find((each) => manager.copyInfo(space, each)?.conversationId === id) ?? (await this.#copies.make(space, workspaceId, id)).id;
+    const copy = this.copies.copiesOf(space, workspaceId).find((each) => manager.copyInfo(space, each)?.conversationId === id) ?? (await this.copies.make(space, workspaceId, id)).id;
     if (!space.has(id)) { await deleteWorkspace(this.#s, space, copy); return; }
     // Whatever was opened of the original for this conversation is closed.
     await this.#s.workspaces.close(id);
@@ -95,7 +95,7 @@ export class CopyWork {
   async forStart(space: UserSpace, workspaceId: string, kept: string | undefined): Promise<StartCopy> {
     const manager = this.#s.workspaceManager;
     const root = manager.rootOf(space, workspaceId);
-    if (kept === undefined || !manager.has(space, kept) || kept === root || manager.rootOf(space, kept) !== root) return { workspaceId: (await this.#copies.make(space, workspaceId, null)).id };
+    if (kept === undefined || !manager.has(space, kept) || kept === root || manager.rootOf(space, kept) !== root) return { workspaceId: (await this.copies.make(space, workspaceId, null)).id };
     if (await this.#back.count(space, kept)) return { skipped: notBroughtBack };
     await this.#back.refresh(space, kept);
     manager.touch(space, kept);
@@ -122,17 +122,21 @@ export class CopyWork {
   }
   /** Whoever a copy was made for does not need it any more. It stays while it has something to bring back or somebody works in it. */
   drop(space: UserSpace, id: string): void { if (this.#s.workspaceManager.has(space, id)) void this.#clear(space, id); }
+  /** Deletes a copy if `mayGo` says so, which is asked once nobody can save a file there any more. Its conversations go on in the original. Returns whether it is gone. */
+  async remove(space: UserSpace, id: string, mayGo: () => Promise<boolean>): Promise<boolean> {
+    const root = this.#s.workspaceManager.rootOf(space, id), users = this.#usersOf(space, id);
+    if (!await deleteWorkspace(this.#s, space, id, mayGo)) return false;
+    for (const { id: conversation } of users) if (space.has(conversation)) { space.storeFor(conversation).update(conversation, { workspaceId: root }); this.#s.engine.announce(space, conversation); }
+    return true;
+  }
   #usersOf(space: UserSpace, id: string): StoredConversation[] { return [...space.conversations.all(), ...space.incognitoConversations()].filter(({ workspaceId }) => workspaceId === id); }
   async #clear(space: UserSpace, id: string): Promise<void> {
     const manager = this.#s.workspaceManager;
     try {
       const isFree = () => manager.has(space, id) && !inUse(this.#s, space, id) && !manager.doing(id);
       if (!isFree() || await this.#back.count(space, id) || !isFree()) return;
-      const root = manager.rootOf(space, id);
-      const users = this.#usersOf(space, id);
-      await deleteWorkspace(this.#s, space, id);
-      // What was done in it is in the original, so these go on there.
-      for (const { id: conversation } of users) if (space.has(conversation)) { space.storeFor(conversation).update(conversation, { workspaceId: root }); this.#s.engine.announce(space, conversation); }
+      const isUnused = () => !inUse(this.#s, space, id);
+      await this.remove(space, id, async () => isUnused() && !await this.#back.count(space, id) && isUnused());
     } catch (error) { this.#s.config.log(`Copy ${id}: ${error instanceof Error ? error.message : String(error)}`); }
     this.#s.bus.toUser(space.id, { type: "workspaces.changed" });
   }

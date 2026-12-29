@@ -39,12 +39,12 @@ const mostConfigs = 5;
 const mostConfigText = 256 * 1024;
 
 const at = (path: string): string => `/workspace/${path}`;
-/** By the rules of git alone. Fails when they are too many to list them all, or when nobody can say what is in a folder. */
+/** By the rules of git alone. Fails when they are too many to list them all, when that takes too long, or when nobody can say what is in a folder. */
 async function namesIn(services: Services, space: UserSpace, workspaceId: string): Promise<Names> {
-  const signal = AbortSignal.timeout(longestListMs), tooMany = () => new UserError("unavailable", "This workspace has too many files to look through.");
+  const signal = AbortSignal.timeout(longestListMs);
   const names = await snapshotsOf(services).of(space).of(workspaceId, services.workspaceManager.folder(space, workspaceId)).names({ files: mostFiles + 1, ignored: mostIgnored + 1 }, signal)
-    .catch((error: unknown) => { throw signal.aborted ? tooMany() : error; });
-  if (names.files.length > mostFiles) throw tooMany();
+    .catch((error: unknown) => { throw signal.aborted ? new UserError("unavailable", "It took too long to look through the files of this workspace.") : error; });
+  if (names.files.length > mostFiles) throw new UserError("unavailable", "This workspace has too many files to look through.");
   // No copy can be made of it either.
   if (names.closed[0] !== undefined) throw new UserError("unavailable", `${names.closed[0] || "The workspace"} cannot be read.`);
   return names;

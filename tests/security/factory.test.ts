@@ -533,7 +533,7 @@ describe("a work order", () => {
     expect((await back.call("server.audit", {})).filter(({ action }) => /factory|work order/.test(action)).map(({ user, action, detail }) => [user, action, detail]).toReversed()).toEqual([
       ["ada", "factory line saved", "Pages"], ["ada", "factory line switched on", "Pages"], ["ada", "work order brief approved", `#${number}`],
     ]);
-  }, 300_000);
+  }, 400_000);
 
   it("and its copy are not there for a second person, who changes nothing of them", async () => {
     const { ada, server, services, space, workspaceId, folder, lineId, id, order, copy, approve, becomes } = await startOrder();

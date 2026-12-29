@@ -1488,7 +1488,7 @@ describe("an approved work order", () => {
   });
 
   it("does not turn a link into a file, which could not be written in a clean copy", async () => {
-    const h = await toRepair(good), { server, space, manager, workspaceId, folder, asked, order, reasons, becomes, ready, approve } = h, id = ready(), door = "src/door.ts", why = `Locked files were changed: ${door}.`;
+    const h = await toRepair(good), { server, space, manager, workspaceId, folder, asked, order, reasons, becomes, ready, approve } = h, id = ready(), door = "src/window.ts", why = `Locked files were changed: ${door}.`;
     symlinkSync("a.test.ts", join(manager.folder(space, workspaceId), door));
     server.model.script = (request, at) => {
       if (!isRepair(request) || stepsOf(request)) return good(request, at);

@@ -4,6 +4,7 @@ import { UserError } from "../errors.ts";
 import { commitWork, savedAuthor } from "../pulls/commit.ts";
 import type { Services } from "../server/services.ts";
 import { inUse } from "../server/session-place.ts";
+import { isText } from "../snapshots/differences.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { copyWork } from "../workspace/copy-work.ts";
@@ -26,6 +27,8 @@ export interface Ground {
   quiet(space: UserSpace, order: StoredOrder): Promise<void>;
   /** What differs from the saved state `held`, by content and not by what git says. `state`: in that saved state, and left out in the files now. */
   changed(space: UserSpace, workspaceId: string, held: string, state?: string): Promise<Changed>;
+  /** Those of the changed files whose changes cannot be counted, and which are new or were text at the base. */
+  uncounted(space: UserSpace, workspaceId: string, held: string, changed: Changed): Promise<string[]>;
   /** Puts the files of a copy back to a saved state. What git ignores stays as it is. */
   putBack(space: UserSpace, workspaceId: string, state: string): Promise<void>;
   /** What says which packages the workspace of the line has installed. */
@@ -38,8 +41,11 @@ export interface Ground {
   unlike(space: UserSpace, place: Pick<Place, "workspaceId" | "held">, changed: Changed): Promise<string[]>;
   /** Commits exactly these changes in a clean copy in which nothing has run, because whatever runs there can change what git says and commits. `seen`: the saved state of its files then. */
   commit(space: UserSpace, order: StoredOrder, place: Pick<Place, "workspaceId" | "held">, changed: Changed, message: string): Promise<{ commit: string; seen: string } | { problem: string }>;
-  /** Deletes a copy only when its files are as `seen`; null: whatever they are. Its conversations go on in the line's workspace. `kept`: it stays, because somebody changed it. Throws while somebody works there. */
-  drop(space: UserSpace, workspaceId: string, seen: string | null): Promise<{ kept: boolean }>;
+  /**
+   * Deletes a copy only when its files are as `seen`; null: whatever they are. With a `commit` that has to be its newest one, too. Its conversations go
+   * on in the line's workspace. `kept`: it stays, because somebody changed it. Throws while somebody works there.
+   */
+  drop(space: UserSpace, workspaceId: string, seen: string | null, commit?: string | null): Promise<{ kept: boolean }>;
 }
 
 export const trustAgain = "The workspace needs your trust again, because its instructions changed.";
@@ -137,6 +143,16 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
 
     changed, packages,
 
+    uncounted: async (space, workspaceId, held, { files }) => {
+      const saved = snapshotsOf(services).of(space), states = statesOf(space, workspaceId), found: string[] = [];
+      for (const { path, status, binary } of files) {
+        if (!binary || status === "deleted") continue;
+        const before = await states.entryOf(held, path), bytes = before && before.kind !== "folder" ? await saved.read(before.hash) : undefined;
+        if (!bytes || isText(bytes)) found.push(path);
+      }
+      return found;
+    },
+
     putBack: async (space, workspaceId, state) => {
       const { failed } = await statesOf(space, workspaceId).restore(state);
       if (failed.length) throw new UserError("unavailable", `The copy could not be put back as it was: ${named(failed)}.`);
@@ -205,11 +221,11 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
       return { commit, seen: after.state };
     },
 
-    drop: async (space, workspaceId, seen) => {
+    drop: async (space, workspaceId, seen, commit = null) => {
       if (!manager.has(space, workspaceId)) return { kept: false };
       const isFree = () => !inUse(services, space, workspaceId);
       const needFree = () => { if (!isFree() || manager.doing(workspaceId)) throw new UserError("conflict", "Somebody works in the copy."); };
-      const isChanged = async () => seen !== null && (await changed(space, workspaceId, seen)).files.length > 0;
+      const isChanged = async () => (commit !== null && await manager.git(space, workspaceId).commitOf("HEAD") !== commit) || (seen !== null && (await changed(space, workspaceId, seen)).files.length > 0);
       needFree();
       // Looked at first, because what is open there is closed before the copy goes.
       if (await isChanged()) return { kept: true };

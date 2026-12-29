@@ -23,6 +23,8 @@ type Clock = { space: UserSpace; job: Job; spentMs: number; since: number | unde
 const active: JobState[] = ["queued", "running", "waiting_approval", "waiting_answer", "waiting_device", "paused"];
 export const underWay: readonly JobState[] = ["running", "waiting_approval", "waiting_answer", "waiting_device"];
 const minute = 60_000;
+/** How the problem of a job begins that was ended by its own time limit. */
+export const overTime = "Stopped at its time limit";
 /** So long a job waits for a computer before it is paused. */
 const longestAway = { days: 7, ms: 7 * 24 * 60 * minute };
 
@@ -217,7 +219,7 @@ export class Jobs {
     this.#quietly(space, job.id, async () => {
       // Nobody can resume one that belongs to a feature.
       const next = this.ownerOf(space, job.conversationId) ? "" : " Resume it to go on.";
-      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `Stopped at its time limit of ${job.limits.minutes} minutes.${next}` }), "failed");
+      this.#tellEnd(space, await this.#halt(space, job, "failed", { endedAt: now(), problem: `${overTime} of ${job.limits.minutes} minutes.${next}` }), "failed");
     });
   }
   /** Ends what is over its limit, also when the machine slept past the timer, and writes the time down once a minute. */

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { apart } from "../apart.ts";
 import type { TestCount } from "./store.ts";
 
-/** `outside`: what went wrong outside a test, such as a file that cannot load. `failures`: why tests failed, each at most 4,000 characters long. */
+/** `outside`: what went wrong outside a test, such as a file that cannot load. `failures`: why tests failed. Both have at most 1,000 entries, each at most 4,000 characters long. */
 export type TestReport = { tests: TestCount[]; outside: string[]; failures: { key: string; text: string }[] };
 type ReadReport = { ok: true; report: TestReport } | { ok: false; problem: string };
 

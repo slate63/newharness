@@ -553,6 +553,18 @@ describe("the brief of a work order", () => {
     expect(jobsOf(id).map(({ owner }) => owner.step)).toEqual(["brief:0", "brief:2"]);
   });
 
+  it("is begun again by itself only later when the model could not answer, and the person can do so at once", async () => {
+    const { server, ada, space, kept, jobsOf, becomes, settled, create } = await begin(() => ({ error: { status: 400, message: "No model is loaded." } }));
+    const { id } = await create();
+    await expect.poll(() => kept.order(space, id).asks?.kind, { timeout: 10_000 }).toBe("cannot-now");
+    await settled();
+    expect([jobsOf(id).length, kept.order(space, id)]).toMatchObject([1, { state: "brief", try: 0, unanswered: 1 }]);
+    server.model.script = () => full;
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "approve");
+    expect(kept.order(space, id)).toMatchObject({ asks: null, unanswered: 0 });
+  });
+
   it("says why it cannot be begun now, and is tried again without using up a try", async () => {
     const { ada, space, kept, jobsOf, becomes, workspaceId, create } = await begin();
     await ada.call("workspaces.update", { id: workspaceId, trusted: false });
@@ -680,7 +692,8 @@ describe("an approved work order", () => {
       };
       const real = groundOf(services, judge);
       const ground: Ground = {
-        ...real, base: async () => { own.did.push("base"); return own.base(); },
+        // Its commit is none of git's.
+        ...real, drop: (space, id, seen) => real.drop(space, id, seen), base: async () => { own.did.push("base"); return own.base(); },
         copy: async (space, { id, lineId }) => {
           own.did.push("copy");
           const { copies } = copyWork(services), { id: workspaceId } = await copies.make(space, factoryStore(services).line(space, lineId).workspaceId, null, id);
@@ -726,7 +739,7 @@ describe("an approved work order", () => {
     const ada = await server.administrator(), userId = (await ada.call("server.info", {})).user.id, h = lookingAt(server, userId);
     const { id: workspaceId } = await ada.call("workspaces.create", { name: "Garden", kind: "scratch" });
     mkdirSync(join(h.manager.folder(h.space, workspaceId), "src"));
-    writeFileSync(join(h.manager.folder(h.space, workspaceId), "src/a.test.ts"), "one");
+    for (const [path, text] of [["src/a.test.ts", "one"], ["src/door.ts", "door"], ["package.json", "[]"]] as const) writeFileSync(join(h.manager.folder(h.space, workspaceId), path), text);
     const { id: lineId } = h.kept.saveLine(h.space, { workspaceId, name: "Garden", base: "main", settings: { ...settings, limits: { ...settings.limits, ...limits } }, on: true, problem: "", tried: null, packages: "p" });
     /** An order whose brief waits for the person. */
     const ready = (title = "It breaks") => { const { id } = h.kept.create(h.space, { lineId, title, report: "It breaks." }); h.kept.change(h.space, id, { state: "approve", brief, briefHash: "b", conversationId: "of the brief" }); return id; };
@@ -799,7 +812,7 @@ describe("an approved work order", () => {
       held.push(id);
     }
     const id = await approve(ready());
-    await asks(id, { kind: "cannot-now", text: "Three orders of this line hold a copy. Decide on one first." });
+    await asks(id, { kind: "cannot-now", text: "Three orders of this line hold a copy. Turn one of them down to make room." });
     expect(order(id).workspaceId).toBeNull();
     await ada.call("factory.turnDown", { id: held[0] ?? "", reason: "No." });
     await becomes(id, "repair");
@@ -950,6 +963,24 @@ describe("an approved work order", () => {
     await ada.call("factory.goOn", { id });
     await becomes(id, "repair");
     expect(testsBy(id).map(({ step, state }) => [step, state])).toEqual([["reproduce:0", "cancelled"], ["reproduce:1", "cancelled"]]);
+  });
+
+  it("is begun again by itself three times when the model could not answer, before it asks the person", async () => {
+    const { server, space, kept, ada, order, testsBy, becomes, ready, approve } = await begin(() => ({ error: { status: 400, message: "No model is loaded." } }));
+    const id = await approve(ready());
+    for (let at = 1; at <= 3; at++) {
+      await expect.poll(() => [order(id).asks?.kind, order(id).unanswered], { timeout: 15_000 }).toEqual(["cannot-now", at]);
+      expect(order(id)).toMatchObject({ state: "reproduce", try: 0, round: at, conversationId: null });
+      // As the clock does every few minutes.
+      await ada.call("factory.goOn", { id });
+    }
+    await expect.poll(() => order(id).asks?.kind, { timeout: 15_000 }).toBe("work-ended");
+    expect(testsBy(id).map(({ step, state }) => [step, state])).toEqual([0, 1, 2, 3].map((at) => [`reproduce:${at}`, "failed"]));
+    expect(kept.log(space, id).filter(({ reason }) => reason.includes("No model is loaded."))).toHaveLength(4);
+    server.model.script = upToRepair(good);
+    await ada.call("factory.goOn", { id });
+    await becomes(id, "repair");
+    expect(order(id)).toMatchObject({ unanswered: 0, asks: null });
   });
 
   it("is judged by its files when its work ended early but changed some, and that uses up the try", async () => {
@@ -1210,12 +1241,29 @@ describe("an approved work order", () => {
     expect(briefOf(asked()[1] as FakeRequest)).toContain("The person released these locked files, so they may change now: package.json");
   });
 
-  it.each(["/etc/passwd", "../package.json", "src/roof.ts", file, ".git/config"])("is asked nothing when the model says that it needs %s", async (path) => {
+  it.each(["/etc/passwd", "../package.json", "src/roof.ts", file, ".git/config", "tsconfig.json"])("is asked nothing when the model says that it needs %s", async (path) => {
     const { order, reasons, becomes, ready, approve } = await toRepair(repairing([code("mended"), { text: `NEEDS LOCKED FILE: ${path}` }]));
     const id = await approve(ready());
     await becomes(id, "ready");
     expect(order(id).released).toEqual([]);
     expect(reasons(id).some((reason) => reason.includes("which is locked"))).toBe(false);
+  });
+
+  it("does not pass with a new file that is no text, or with one that was text, and the next try is told", async () => {
+    const h = await toRepair(good), { server, asked, reasons, folder, order, becomes, ready, approve } = h, id = ready(), noText = Buffer.from([1, 0, 2]);
+    server.model.script = (request, at) => {
+      if (!isRepair(request) || stepsOf(request)) return good(request, at);
+      const door = join(folder(id), "src/door.ts"), logo = join(folder(id), "src/logo.bin");
+      if (asked().length === 1) { writeFileSync(door, noText); writeFileSync(logo, noText); return code("mended"); }
+      writeFileSync(door, "door"); rmSync(logo);
+      return { text: "Done." };
+    };
+    await approve(id);
+    await becomes(id, "ready");
+    const why = "The changes to these files cannot be counted, because they are not text or larger than 1 MB: src/door.ts, src/logo.bin.";
+    expect(reasons(id)).toContain(why);
+    expect(briefOf(asked()[1] as FakeRequest)).toContain(`An earlier try did not count: ${why}`);
+    expect(order(id)).toMatchObject({ try: 2, changed: { paths: [file, roof] } });
   });
 
   it("begins the next try when the clean check fails, and the clean copy is deleted", async () => {

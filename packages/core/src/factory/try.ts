@@ -31,8 +31,9 @@ export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, spa
       const results: CheckResult[] = [];
       for (const check of settings.checks) results.push(await judge.check(space, workspaceId, check, signal));
       results.push(judged(await judge.test(space, workspaceId, settings.tests, null, signal)));
-      const one = judged(await judge.test(space, workspaceId, settings.tests, file, signal));
-      results.push({ ...one, name: `Tests of ${file}` });
+      const alone = await judge.test(space, workspaceId, settings.tests, file, signal), one = judged(alone);
+      const wide = `This was tried with ${named([file])}. If that is no test file of this runner, the patterns for test files are too wide.`;
+      results.push({ ...one, name: `Tests of ${file}`, reason: alone.report ? one.reason : `${one.reason} ${wide}`.trim() });
 
       const left = (await git.status()).map(({ path }) => path), passed = results.every(({ ok }) => ok);
       const problem = left.length ? `The checks leave files behind that git does not ignore: ${named(left)}.` : passed ? "" : "The checks did not pass.";

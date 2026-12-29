@@ -19,7 +19,7 @@ const settings: LineSettings = {
 describe("a file", () => {
   it.each([
     "package.json", "packages/a/package.json", "a/b/vitest.config.ts", ".github/workflows/x.yml", "src/a.test.ts", "src/A.TEST.ts", "makefile", "tests/setup.ts", "a/fixtures/b/c.json", "src/__snapshots__/a.snap", ".env", ".env.local", "requirements-dev.txt",
-    "pytest.toml", "a/.pytest.toml", ".pytest.ini", "pytest/__init__.py",
+    "pytest.toml", "a/.pytest.toml", ".pytest.ini", "pytest/__init__.py", "karma.conf.js", "a/karma.conf.cjs", "jest.setup.ts", "a/jest.setup.js", "src/setupTests.ts", "src/__mocks__/fs.js",
     "AGENTS.md", "scripts/Run.ts", "scripts/run.ts", "a\\b.ts", "../a.ts", "src/../a.ts", "a\nb.ts",
   ])("is locked as %j", (path) => { expect(isLocked(settings, [], path)).toBe(true); });
   it.each(["src/a.ts", "src/latest/a.ts", "src/contest.ts", "docs/.github/x.yml", "scripts/other.ts", "src/[id]/a.ts", "src/pytest.md"])("is not locked as %j", (path) => { expect(isLocked(settings, [], path)).toBe(false); });
@@ -68,7 +68,7 @@ describe("a call that changes a file of a work order", () => {
   ])("may not change %s meanwhile", (_, name, args) => { expect(said("reproduce", name, args)).toBe(onlyTest); });
 
   it("may not give the new test a name that a command could read as something else", () => {
-    for (const path of ["src/[id].test.ts", "-r.test.ts"]) expect(said("reproduce", "write", { path, content: "x" })).toBe('Name the new test file only with letters, digits, "-", "_" and ".", and do not begin its path with "-".');
+    for (const path of ["src/[id].test.ts", "-r.test.ts", "[id]/a.test.ts"]) expect(said("reproduce", "write", { path, content: "x" })).toBe('Use only letters, digits, "-", "_" and "." in every part of the path of the new test file, and do not begin it with "-".');
   });
   it("may change the code while it is repaired, and what the person released", () => {
     expect(said("repair", "edit", { path: "src/a.ts" })).toBeUndefined();

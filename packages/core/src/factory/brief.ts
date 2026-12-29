@@ -1,5 +1,5 @@
 import { Brief } from "@newharness/protocol";
-import { firstOf, readable } from "../online/characters.ts";
+import { firstOf, readable, storable } from "../online/characters.ts";
 import { sha256 } from "../storage/ids.ts";
 
 /** The heading of each part, in the order in which the model is asked for them. */
@@ -10,6 +10,8 @@ const parts = Object.keys(headings) as (keyof Brief)[];
 const isList = (part: keyof Brief): boolean => part === "files" || part === "statements";
 
 const longestReason = 2000;
+/** Far longer than any brief. A model can answer with much more, and reading that would hold up the server. */
+const longestAnswer = 100_000;
 
 /** The part that begins with this line. */
 function partAt(line: string): keyof Brief | undefined {
@@ -65,7 +67,7 @@ function refusalIn(lines: readonly string[], starts: readonly unknown[]): string
 
 /** Reads what the model answered, which nobody has checked. `missing` names the parts that are not there or cannot be used, and `no` says why there is no brief. */
 export function readBrief(answer: string): { brief: Brief } | { missing: string[] } | { no: string } {
-  const lines = unfenced(readable(answer)).split("\n"), starts = startsIn(lines);
+  const lines = unfenced(storable(readable(firstOf(answer, longestAnswer)))).split("\n"), starts = startsIn(lines);
   const found = new Map<keyof Brief, string[]>();
   let open: string[] | undefined;
   for (const [index, line] of lines.entries()) {

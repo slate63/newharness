@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import { type Asks, type Brief, type CheckResult, type Job, type JobState, type LineSettings, mostTries, type WorkOrder } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import { underWay } from "../jobs/jobs.ts";
+import { overTime, underWay } from "../jobs/jobs.ts";
+import { storable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
 import { inUse } from "../server/session-place.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
@@ -10,7 +11,7 @@ import { inside } from "../workfiles/workfiles.ts";
 import { copyWork } from "../workspace/copy-work.ts";
 import { refusalFor } from "../workspace/files.ts";
 import { hashBrief, readBrief } from "./brief.ts";
-import { aloneGate, andOf, baselineGate, type Changed, cleanGate, type Gate, leftGate, lockedGate, named, neededFile, newTestIn, notCompared, type Ran, repairedGate, repairGate, reproduceGate, sizeGate, uncompared } from "./gates.ts";
+import { aloneGate, andOf, baselineGate, type Changed, cleanGate, type Gate, leftGate, lockedGate, named, neededFile, newTestIn, notCompared, type Ran, repairedGate, repairGate, reproduceGate, sizeGate, textGate, uncompared } from "./gates.ts";
 import { atWork, type Ground, trustAgain } from "./ground.ts";
 import type { Judge } from "./judge.ts";
 import { isLocked } from "./patterns.ts";
@@ -28,6 +29,10 @@ const mostBriefs = 10;
 const mostHeld = 3;
 /** One for the work and one for the clean check. */
 const copiesNeeded = 2;
+/** So often in a row a step whose model could not answer is begun again by itself. */
+const mostUnanswered = 3;
+/** So many paths of changed files are kept with an order. A repair can have no more, and the gates look at all of them. */
+const mostPaths = 1000;
 const notShown = "The bug could not be shown with a test.";
 const staysHere = "Its copy stays, because it holds changes that the work order does not know.";
 const otherPackages = "The packages in the workspace are others than when this order began. Go on with these, or turn it down.";
@@ -45,6 +50,8 @@ function endOf(job: Job | undefined): string {
   // What a paused job says of itself is how to go on in its conversation, and that moves no order.
   return job.state === "cancelled" ? "The work on this step was cancelled." : job.state === "paused" ? "The work on this step stopped before it was finished." : job.problem || "The work on this step ended early.";
 }
+/** Whether the model could not answer, for example because its server was off. Then nothing is known about the work. */
+const isUnanswered = (job: Job | undefined): boolean => job?.state === "failed" && !job.problem.startsWith(overTime);
 /** What an order has from the moment it leaves `waiting`. */
 function begunWith({ id, settings, workspaceId, held }: StoredOrder): { settings: LineSettings; copy: string; held: string } {
   if (!settings || workspaceId === null || held === null) throw new Error(`Work order ${id} is in a step without its settings or its copy.`);
@@ -63,7 +70,7 @@ const diffOf = ({ files }: Changed): string => files.map(({ path, status, binary
 /** Why the try before did not count, for the next one. */
 const failureOf = ({ lastMark, reason, lastOutput }: StoredOrder): { reason: string; output: string } | null => (lastMark ? { reason, output: lastOutput } : null);
 const leftIn = (files: Changed["files"]): string => `What was changed in its copy until then: ${named(files.map(({ path }) => path))}.`;
-const summaryOf = ({ files }: Changed): WorkOrder["changed"] => ({ files: files.length, lines: files.reduce((sum, { added, removed }) => sum + added + removed, 0), paths: files.map(({ path }) => path) });
+const summaryOf = ({ files }: Changed): WorkOrder["changed"] => ({ files: files.length, lines: files.reduce((sum, { added, removed }) => sum + added + removed, 0), paths: files.slice(0, mostPaths).map(({ path }) => path) });
 /** Gives up waiting once `signal` ends. What was waited for goes on by itself. */
 async function unless<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
   const stopped = Promise.withResolvers<never>(), stop = () => { stopped.reject(signal.reason); };
@@ -145,8 +152,8 @@ export class Factory {
     this.look(space);
     return this.#sent(space, id);
   }
-  saveBrief(space: UserSpace, { id, version, brief }: { id: string; version: number; brief: Brief }): WorkOrder {
-    const order = this.#toApprove(space, id);
+  saveBrief(space: UserSpace, { id, version, brief: given }: { id: string; version: number; brief: Brief }): WorkOrder {
+    const order = this.#toApprove(space, id), brief = storable(given);
     if (order.version !== version) throw new UserError("conflict", "This work order has changed. Look again.");
     return sentOrder(this.#kept.change(space, id, { brief, briefHash: hashBrief(brief) }, { reason: "The brief was edited." }), this.#s.workspaceManager);
   }
@@ -186,7 +193,7 @@ export class Factory {
     } else if (asks.kind === "release") {
       const reason = `${named([asks.path])} stays locked. Repair the bug without it.`;
       this.#kept.change(space, id, { asks: null, ...againWith(order, { ok: false, reason, output: "", mark: `not released\n${asks.path}` }) }, { reason });
-    } else if (steps.includes(state)) this.#again.add(id);
+    } else if (steps.includes(state) || state === "brief") this.#again.add(id);
     this.look(space);
     return this.#sent(space, id);
   }
@@ -220,8 +227,8 @@ export class Factory {
     return work;
   }
   async #clearNow(space: UserSpace, id: string): Promise<void> {
-    const drop = async (copy: string, seen: string | null, gone: OrderChange) => {
-      const { kept } = await this.#ground.drop(space, copy, seen);
+    const drop = async (copy: string, seen: string | null, gone: OrderChange, commit: string | null = null) => {
+      const { kept } = await this.#ground.drop(space, copy, seen, commit);
       this.#kept.change(space, id, gone, kept ? { reason: staysHere } : undefined);
     };
     const { leaving, leavingSeen } = this.#kept.order(space, id);
@@ -240,7 +247,7 @@ export class Factory {
     }
     // Without any state nobody knows what is in it.
     if (seen === null) this.#kept.change(space, id, { workspaceId: null }, this.#s.workspaceManager.has(space, workspaceId) ? { reason: staysHere } : undefined);
-    else await drop(workspaceId, seen, { workspaceId: null });
+    else await drop(workspaceId, seen, { workspaceId: null }, order.commit);
   }
   #sent(space: UserSpace, id: string): WorkOrder { return sentOrder(this.#kept.order(space, id), this.#s.workspaceManager); }
   #toApprove(space: UserSpace, id: string): StoredOrder {
@@ -263,7 +270,7 @@ export class Factory {
   /** Also tries again what could not be done before. */
   #lookAtAll(): void {
     this.#everybody((space) => {
-      for (const { id, asks } of this.#kept.inState(space, ...steps)) if (asks?.kind === "cannot-now") this.#again.add(id);
+      for (const { id, asks } of this.#kept.inState(space, "brief", ...steps)) if (asks?.kind === "cannot-now") this.#again.add(id);
       this.look(space);
     });
   }
@@ -291,13 +298,19 @@ export class Factory {
     const said = this.#said.get(id);
     this.#kept.change(space, id, { asks: next }, said?.kind === next.kind && said.text === next.text ? undefined : { reason: next.text, conversationId });
   }
-  /** The job of an order's step once it has finished. One that ended in another way makes the order ask, and a person says whether to go on. */
+  /** The step ended early and nothing came of it. It begins again by itself a few times when only the model could not answer. Otherwise a person says whether to go on. */
+  #endedEarly(space: UserSpace, order: StoredOrder, job: Job | undefined): void {
+    const text = endOf(job), conversationId = job?.conversationId ?? null, unanswered = (order.unanswered ?? 0) + 1;
+    if (!isUnanswered(job) || unanswered > mostUnanswered) { this.#ask(space, order, { kind: "work-ended", text }, conversationId); return; }
+    this.#kept.change(space, order.id, { asks: { kind: "cannot-now", text }, round: order.round + 1, conversationId: null, unanswered }, { reason: text, conversationId });
+  }
+  /** The job of an order's step once it has finished. */
   #finished(space: UserSpace, order: StoredOrder): Job | undefined {
     if (order.asks?.kind === "work-ended") return undefined;
     const job = this.#jobOf(space, order);
     if (job ? goingOn.includes(job.state) : order.conversationId === null) return undefined;
     if (job?.state === "finished") return job;
-    this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, job?.conversationId);
+    this.#endedEarly(space, order, job);
     return undefined;
   }
 
@@ -310,8 +323,8 @@ export class Factory {
     const busy = new Set<string>(), idle: StoredOrder[] = [];
     this.#each(space, briefs(), (order) => {
       if (order.asks?.kind === "work-ended") return;
-      const job = this.#jobOf(space, order);
-      if (!job) idle.push(order); else if (goingOn.includes(job.state)) busy.add(order.lineId);
+      const job = this.#jobOf(space, order), isEarly = order.asks !== null && order.unanswered > 0 && !this.#again.has(order.id);
+      if (!job) { if (!isEarly) idle.push(order); } else if (goingOn.includes(job.state)) busy.add(order.lineId);
     });
     // An order that is approved goes first, because it needs the workspace for itself for a moment.
     const waited = idle.length ? this.#linesWaitedFor(space) : new Set<string>();
@@ -328,6 +341,7 @@ export class Factory {
   #askForBrief(space: UserSpace, order: StoredOrder): boolean {
     const { workspaceId, settings } = this.#kept.line(space, order.lineId), { limits, models } = settings;
     let job: Job;
+    this.#again.delete(order.id);
     try {
       if (!this.#s.workspaceManager.trusted(space, workspaceId)) throw new UserError("conflict", trustAgain);
       job = this.#s.jobs.create(space, {
@@ -412,7 +426,7 @@ export class Factory {
   #noRoom(space: UserSpace, { id, workspaceId }: StoredLine): string | undefined {
     const manager = this.#s.workspaceManager;
     const held = this.#kept.orders(space, id).filter((order) => !hasEnded(order.state) && order.workspaceId !== null && manager.has(space, order.workspaceId));
-    if (held.length >= mostHeld) return "Three orders of this line hold a copy. Decide on one first.";
+    if (held.length >= mostHeld) return "Three orders of this line hold a copy. Turn one of them down to make room.";
     return copyWork(this.#s).copies.free(space, workspaceId) < copiesNeeded ? "A work order needs room for two more copies of the workspace. Bring one back or delete it first." : undefined;
   }
   /** Lines whose workspace has to stay free, because an order could begin there next. */
@@ -535,11 +549,12 @@ export class Factory {
   }
   /** Ends what the model left running in the copy. The person can be at work there too, and then this is not the moment. */
   async #quiet(space: UserSpace, order: StoredOrder): Promise<string> {
-    const { copy } = begunWith(order), manager = this.#s.workspaceManager;
+    const { copy } = begunWith(order);
     await this.#ground.quiet(space, order);
-    if (!manager.trusted(space, copy)) throw new UserError("conflict", trustAgain);
     return copy;
   }
+  /** Before anything runs in the copy or the model reads its instructions. What the work changed is judged first, so nobody is asked to trust what may not count. */
+  #needTrust(space: UserSpace, copy: string): void { if (!this.#s.workspaceManager.trusted(space, copy)) throw new UserError("conflict", trustAgain); }
   /** With nobody else at work in the copy until it is done. */
   async #alone(space: UserSpace, order: StoredOrder, work: (copy: string) => Promise<void>): Promise<void> {
     return this.#aloneIn(space, await this.#quiet(space, order), work);
@@ -572,6 +587,7 @@ export class Factory {
   #baseline(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
       const { settings, held } = begunWith(order);
+      this.#needTrust(space, copy);
       // Nobody has worked here yet, so whatever is there is what the checks left when the server stopped.
       if (order.judged !== null) await this.#ground.putBack(space, copy, held);
       this.#kept.change(space, order.id, { judged: held });
@@ -594,7 +610,9 @@ export class Factory {
   async #askForWork(space: UserSpace, order: StoredOrder, title: string, prompt: (copy: string, brief: Brief) => Promise<string>): Promise<void> {
     const { settings: { limits, models } } = begunWith(order), { brief } = order;
     if (!brief) throw new Error(`Work order ${order.id} is in a step without its brief.`);
-    const copy = await this.#quiet(space, order), text = await prompt(copy, brief), doing = this.#s.workspaceManager.doing(copy), problem = doing === undefined ? inUse(this.#s, space, copy) : `The copy is busy: ${doing}.`;
+    const copy = await this.#quiet(space, order);
+    this.#needTrust(space, copy);
+    const text = await prompt(copy, brief), doing = this.#s.workspaceManager.doing(copy), problem = doing === undefined ? inUse(this.#s, space, copy) : `The copy is busy: ${doing}.`;
     if (problem !== undefined) throw new UserError("conflict", problem);
     if (!this.#still(space, order)) return;
     const job = this.#s.jobs.create(space, {
@@ -633,7 +651,7 @@ export class Factory {
     }
     if (!this.#still(space, order)) return undefined;
     // `seen` is what the try before left. What was judged already is judged to its end.
-    if (order.judged === null && job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#ask(space, order, { kind: "work-ended", text: endOf(job) }, conversationId); return undefined; }
+    if (order.judged === null && job?.state !== "finished" && (!changed.files.length || changed.state === order.seen)) { this.#endedEarly(space, order, job); return undefined; }
     // Nobody can resume it, and what it did is judged now.
     if (job?.state === "paused") await this.endWork(space, order.id);
     if (order.judged !== null) {
@@ -645,11 +663,12 @@ export class Factory {
   }
   #checkTest(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
-      const { settings } = begunWith(order), work = await this.#workIn(space, order, copy, "The new test");
+      const { settings, held } = begunWith(order), work = await this.#workIn(space, order, copy, "The new test");
       if (!work) return;
-      const { changed, conversationId } = work, found = newTestIn(settings, changed), results: CheckResult[] = [];
-      let gate: ReturnType<typeof reproduceGate> = found, testHash: string | null = null, seen = changed.state;
-      if (found.ok) {
+      const { changed, conversationId } = work, found = newTestIn(settings, changed), text = found.ok ? textGate(await this.#ground.uncounted(space, copy, held, changed)) : found, results: CheckResult[] = [];
+      let gate: ReturnType<typeof reproduceGate> = text, testHash: string | null = null, seen = changed.state;
+      if (found.ok && text.ok) {
+        this.#needTrust(space, copy);
         testHash = (await snapshotsOf(this.#s).of(space).of(copy, this.#s.workspaceManager.folder(space, copy)).entryOf(changed.state, found.test))?.hash ?? null;
         if (!this.#still(space, order)) return;
         this.#kept.change(space, order.id, { judged: changed.state });
@@ -659,7 +678,7 @@ export class Factory {
         if (gate.ok) {
           const all = await this.#runAll(space, copy, settings, signal);
           results.push(...all.results);
-          gate = reproduceGate({ settings, released: order.released, changed, alone, all, before: this.#kept.tests(space, order.id) ?? [] });
+          gate = reproduceGate({ settings, changed, alone, all, before: this.#kept.tests(space, order.id) ?? [] });
         }
         // The model wrote what ran here, so it can have changed what it was judged by.
         const left = await this.#leftBy("The new test", space, copy, changed.state);
@@ -674,18 +693,22 @@ export class Factory {
       } else this.#tryAgain(space, order, its, gate, { conversationId, results });
     });
   }
-  /** The locked file that the model asks the person for. Any other path is no question, nor is the test of the order, which nobody can release. */
-  #neededBy(order: StoredOrder, job: Job | undefined): string | undefined {
+  /** The locked file that the model asks the person for. Any other path is no question, nor is a file that is not there at the base, nor the test of the order, which nobody can release. */
+  async #neededBy(space: UserSpace, order: StoredOrder, copy: string, job: Job | undefined): Promise<string | undefined> {
     const said = job?.state === "finished" ? neededFile(job.summary) : undefined, path = said === undefined ? "" : inside(posix.resolve("/workspace", said));
     if (!path || path.startsWith("/") || refusalFor(path, "copy") !== undefined || path.toLowerCase() === order.test?.toLowerCase()) return undefined;
-    return isLocked(begunWith(order).settings, order.released, path) ? path : undefined;
+    const { settings, held } = begunWith(order);
+    if (!isLocked(settings, order.released, path)) return undefined;
+    const kind = (await snapshotsOf(this.#s).of(space).of(copy, this.#s.workspaceManager.folder(space, copy)).entryOf(held, path))?.kind;
+    return kind === "file" || kind === "run" ? path : undefined;
   }
   #checkRepair(space: UserSpace, order: StoredOrder, signal: AbortSignal): Promise<void> {
     return this.#alone(space, order, async (copy) => {
-      const { settings } = begunWith(order), { test, testHash, released, shown } = order, who = "The checks", work = await this.#workIn(space, order, copy, who);
+      const { settings, held } = begunWith(order), { test, testHash, released, shown } = order, who = "The checks", work = await this.#workIn(space, order, copy, who);
       if (!work) return;
       if (test === null || testHash === null) throw new Error(`Work order ${order.id} is to be repaired without a test.`);
-      const { changed, job, conversationId } = work, needed = order.judged === null ? this.#neededBy(order, job) : undefined;
+      const { changed, job, conversationId } = work, needed = order.judged === null ? await this.#neededBy(space, order, copy, job) : undefined;
+      if (!this.#still(space, order)) return;
       if (needed !== undefined) {
         const text = `The repair needs a change to ${needed}, which is locked.`;
         this.#kept.change(space, order.id, { asks: { kind: "release", path: needed, text }, seen: changed.state, changed: summaryOf(changed) }, { reason: text, conversationId });
@@ -694,9 +717,10 @@ export class Factory {
       const now = changed.files.some(({ path }) => path === test) ? await snapshotsOf(this.#s).of(space).of(copy, this.#s.workspaceManager.folder(space, copy)).entryOf(changed.state, test) : undefined;
       if (!this.#still(space, order)) return;
       const locked = lockedGate({ settings, released, changed, test: { path: test, hash: testHash }, hashOf: (path) => (path === test ? now?.hash ?? null : null) }), results: CheckResult[] = [];
-      const size = locked.ok ? sizeGate(settings.limits, changed) : locked;
-      let gate = size.ok ? repairedGate(changed, test) : size, seen = changed.state;
+      const size = locked.ok ? sizeGate(settings.limits, changed) : locked, text = size.ok ? textGate(await this.#ground.uncounted(space, copy, held, changed)) : size;
+      let gate = text.ok ? repairedGate(changed, test) : text, seen = changed.state;
       if (gate.ok) {
+        this.#needTrust(space, copy);
         this.#kept.change(space, order.id, { judged: changed.state });
         const ran = await this.#runAll(space, copy, settings, signal), left = await this.#leftBy(who, space, copy, changed.state);
         results.push(...ran.results);

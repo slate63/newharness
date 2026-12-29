@@ -58,6 +58,7 @@ export type OrderLog = z.infer<typeof OrderLog>;
 export const WorkOrder = z.object({
   id, number: z.number().int(), version: z.number().int(), lineId: id, title: z.string(), report: z.string(), state: OrderState, asks: Asks.nullable(), reason: z.string(), try: z.number().int(),
   brief: Brief.nullable(), briefHash: z.string().nullable(), base: z.string().nullable(), branch: z.string().nullable(), workspaceId: id.nullable(), conversationId: id.nullable(), test: z.string().nullable(),
+  /** `files` counts them all, and `paths` names the first 1,000. */
   changed: z.object({ files: z.number().int(), lines: z.number().int(), paths: z.array(z.string()) }).nullable(), commit: z.string().nullable(), checking: z.boolean(), createdAt: time, changedAt: time,
 });
 export type WorkOrder = z.infer<typeof WorkOrder>;

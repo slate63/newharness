@@ -1,5 +1,6 @@
 import type { CheckResult, FileChange, LineSettings } from "@newharness/protocol";
 import { firstOf, readable } from "../online/characters.ts";
+import { sha256 } from "../storage/ids.ts";
 import { refusalFor } from "../workspace/files.ts";
 import { hasPlainName, isLocked, isTest, plainNames } from "./patterns.ts";
 import type { TestReport } from "./report.ts";
@@ -16,15 +17,25 @@ export type Ran = { results: CheckResult[]; report: TestReport | null };
 const mostNamed = 5;
 /** So many failures are shown in full. */
 const mostShown = 5;
+/** So many tests can show one bug, and so long their names can be in all, because an order keeps them. */
+const mostShowing = 100, longestShowing = 100_000;
+/** So much of the end of an output tells one failure from another. Where a longer one was cut depends on what changes from run to run. */
+const mostCompared = 8000;
+/** Longer than any path and what stands before it. */
+const longestRequest = 1100;
 export function named(names: readonly string[]): string {
   const more = names.length - mostNamed;
   return names.slice(0, mostNamed).map((name) => firstOf(readable(name).replace(/\s+/g, " "), 200)).join(", ") + (more > 0 ? `, and ${more} more` : "");
 }
 /** A test as a person reads it. Some runners name no file. */
-function titleOf(key: string): string { const [file, className, name] = key.split("\n"); return [file || className, name].filter(Boolean).join(" > "); }
+function titleOf(key: string): string { const [file, className, name] = key.split("\n"); return firstOf([file || className, name].filter(Boolean).join(" > "), 1000); }
 /** What went wrong outside a test begins with a line that says where. */
 const placeOf = (text: string): string => text.split("\n")[0] ?? "";
-const failed = (gate: string, reason: string, output: string, what: readonly string[]): Gate & { ok: false } => ({ ok: false, reason, output, mark: [gate, ...what.toSorted()].join("\n") });
+/** An output without what changes from run to run: times and other numbers, folders of its own below `/tmp`, and the order of what ran side by side. */
+const steady = (output: string): string => output.replace(/\/tmp\/[^\s/:]+/g, "/tmp/").replace(/\d+(?:[.,:]\d+)*(?:\s?(?:ms|min|s|m|h)(?![a-z]))?/gi, "0").replace(/[^\S\n]+/g, " ").slice(-mostCompared).split("\n").toSorted().join("\n");
+/** The mark is short, whatever failed, because an order keeps it. Its first line is the gate. */
+const failed = (gate: string, reason: string, output: string, what: readonly string[]): Gate & { ok: false } =>
+  ({ ok: false, reason, output, mark: what.length || output ? `${gate}\n${sha256(JSON.stringify([what.toSorted(), steady(output)]))}` : gate });
 
 /** On unchanged code every test has to pass, whatever the exit code says. */
 export function judged({ result, report }: { result: CheckResult; report: TestReport | null }): CheckResult {
@@ -69,6 +80,7 @@ export function aloneGate(alone: [Ran, Ran]): { ok: true; shown: string[] } | (G
   }
   const [first = new Set<string>(), second = new Set<string>()] = reports.map(failing), shown = [...first].filter((key) => second.has(key)), output = alone[1].results.at(-1)?.output ?? "";
   if (!first.size && !second.size) return failed("showing", "The new test did not fail.", output, []);
+  if (shown.length > mostShowing || shown.reduce((sum, key) => sum + key.length, 0) > longestShowing) return failed("showing", `Too many tests show the bug. Use at most ${mostShowing}, with short names.`, "", shown);
   return shown.length ? { ok: true, shown } : failed("showing", sometimes, output, [...first, ...second]);
 }
 
@@ -94,7 +106,7 @@ export function andOf<T extends Gate>(left: Gate, own: T): T | (Gate & { ok: fal
  * this step: in Node an `after` that fails, or a group that fails by itself. The gate of the repair sees it, because there everything has to end well.
  */
 export function reproduceGate({ settings, changed, alone, all, before }: {
-  settings: LineSettings; released: readonly string[]; changed: Changed; alone: [Ran, Ran]; all: Ran; before: readonly TestCount[];
+  settings: LineSettings; changed: Changed; alone: [Ran, Ran]; all: Ran; before: readonly TestCount[];
 }): Gate & { test?: string; shown?: string[] } {
   const found = newTestIn(settings, changed);
   if (!found.ok) return found;
@@ -108,7 +120,7 @@ export function reproduceGate({ settings, changed, alone, all, before }: {
   const passes = new Map(all.report.tests.map(({ key, passed }) => [key, passed])), fails = failing(all.report);
   const expected = new Set(shown), others = new Set([...fails].filter((key) => !expected.has(key)));
   for (const { key, passed } of before) if ((passes.get(key) ?? 0) < passed) others.add(key);
-  const wrong = [...[...others].map(titleOf), ...all.report.outside.map(placeOf)];
+  const wrong = [...[...others].map(titleOf), ...all.report.outside.map(placeOf)].toSorted();
   if (wrong.length) return failed("others", `${wrong.length} other tests fail now.`, [named(wrong), failuresOf(all.report, others), ...all.report.outside.slice(0, mostShown)].filter(Boolean).join("\n\n"), wrong);
   // Otherwise the test could pass later without any repair.
   if (shown.some((key) => !fails.has(key))) return failed("showing", sometimes, all.results.at(-1)?.output ?? "", shown);
@@ -131,12 +143,15 @@ export function repairedGate({ files }: Changed, test: string): Gate {
   return files.some(({ path }) => path !== test) ? { ok: true } : failed("nothing repaired", "Only the new test was changed, so nothing was repaired.", "", []);
 }
 
-/** What is no text has no lines to count. */
+/** What cannot be counted has no lines here, and is for `textGate`. */
 export function sizeGate({ files: mostFiles, lines: mostLines }: Pick<LineSettings["limits"], "files" | "lines">, { files }: Changed): Gate {
   const lines = files.reduce((sum, { added, removed }) => sum + added + removed, 0);
   if (files.length <= mostFiles && lines <= mostLines) return { ok: true };
-  return failed("size", `The repair changes ${files.length} files and ${lines} lines. The most is ${mostFiles} files and ${mostLines} lines.`, "", files.map(({ path }) => path));
+  return failed("size", `The repair changes ${files.length} files and ${lines} lines. The most is ${mostFiles} files and ${mostLines} lines.`, "", [...files.map(({ path }) => path), `${files.length} files`, `${lines} lines`]);
 }
+
+/** `paths`: files that are new or were text at the base, and whose changes nobody can count or show now. */
+export const textGate = (paths: readonly string[]): Gate => (paths.length ? failed("text", `The changes to these files cannot be counted, because they are not text or larger than 1 MB: ${named(paths)}.`, "", paths) : { ok: true });
 
 /** Everything ends well, the tests that showed the bug pass, and no other one passes less often than before. `shown`: their keys. */
 export function repairGate({ ran, before, shown }: { ran: Ran; before: readonly TestCount[]; shown: readonly string[] }): Gate {
@@ -168,6 +183,11 @@ export function cleanGate({ results, report }: Ran, shown: readonly string[]): G
 
 /** The locked file that the model says it needs, by the last line of its answer. Nobody has checked the path. */
 export function neededFile(text: string): string | undefined {
-  const line = readable(text).trimEnd().split("\n").at(-1)?.replace(/[*`]/g, "").replace(/^[\s>-]+/, "") ?? "";
-  return /^NEEDS LOCKED FILE:\s*(\S.*?)[\s.]*$/.exec(line)?.[1];
+  const line = readable(text).trimEnd().split("\n").at(-1) ?? "", begins = "NEEDS LOCKED FILE:";
+  if (line.length > longestRequest) return undefined;
+  const said = line.replace(/[*`]/g, "").replace(/^[\s>-]+/, "");
+  if (!said.startsWith(begins)) return undefined;
+  let path = said.slice(begins.length).trim();
+  while (path.endsWith(".")) path = path.slice(0, -1).trimEnd();
+  return path || undefined;
 }

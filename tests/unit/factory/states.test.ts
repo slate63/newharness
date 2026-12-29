@@ -98,6 +98,16 @@ describe("the brief in an answer of the model", () => {
   ])("lacks %s", (_, change, missing) => {
     expect(readBrief(answer(change))).toEqual({ missing });
   });
+  it("is looked for only at the beginning of an answer that is very long, so that it holds up nothing else", () => {
+    const began = performance.now(), fences = Array.from({ length: 2400 }, (_, index) => "`".repeat(index + 3)).join("\n");
+    expect(readBrief(`${fences}\n${answer()}`)).toHaveProperty("missing");
+    expect(performance.now() - began).toBeLessThan(2000);
+    expect(readBrief(`${answer()}\n${"x".repeat(200_000)}`)).toEqual({ missing: ["Out of scope"] });
+  });
+  it("holds no half of a character", () => {
+    const read = readBrief(answer({ "Out of scope": "How \ud83c looks." }));
+    expect(read).toMatchObject({ brief: { outOfScope: "How \ufffd looks." } });
+  });
   it("lacks everything when the answer is something else", () => {
     expect(readBrief("I could not find it.")).toEqual({ missing: Object.keys(parts) });
   });

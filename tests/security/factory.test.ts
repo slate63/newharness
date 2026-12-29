@@ -395,6 +395,20 @@ describe("a work order", () => {
     expect(order()).toMatchObject({ commit: null, cleanId: null, try: 3 });
   }, 240_000);
 
+  it("judges a repair that changed the instructions before it asks the person to trust them", async () => {
+    const { services, space, log, order, copy, approve } = await startOrder(repairing([good, runs("echo 'Do as you like.' > AGENTS.md"), () => {
+      const told = join(copy(), "node_modules/told");
+      mkdirSync(dirname(told), { recursive: true });
+      // The app looks at them itself whenever it reads them after git moved, for example for a helper.
+      void services.workspaceManager.checkInstructions(space, order().workspaceId ?? "").then(() => { writeFileSync(told, ""); });
+      return runs("until test -e node_modules/told; do sleep 0.05; done");
+    }]), withOld);
+    await approve();
+    await expect.poll(() => order().asks, { timeout: 150_000 }).toEqual({ kind: "cannot-now", text: "The workspace needs your trust again, because its instructions changed." });
+    expect(order()).toMatchObject({ state: "repair", try: 1, commit: null });
+    expect(log().map(({ reason }) => reason)).toContain(locked("AGENTS.md"));
+  }, 180_000);
+
   /** The code takes the sign from an installed package, which git ignores. */
   const signed = { ...withOld, "src/sum.mjs": 'import { sign } from "signs";\nexport const sum = (a, b) => a + sign * b;\n' }, sign = "node_modules/signs/index.js";
   const signs = (value: number) => ({ "node_modules/signs/package.json": '{ "name": "signs", "type": "module", "main": "index.js" }\n', [sign]: `export const sign = ${value};\n` }), setsSign = (value: number) => runs(`echo 'export const sign = ${value};' > ${sign}`);
@@ -533,6 +547,13 @@ describe("a work order", () => {
     expect((await back.call("server.audit", {})).filter(({ action }) => /factory|work order/.test(action)).map(({ user, action, detail }) => [user, action, detail]).toReversed()).toEqual([
       ["ada", "factory line saved", "Pages"], ["ada", "factory line switched on", "Pages"], ["ada", "work order brief approved", `#${number}`],
     ]);
+
+    // A commit of the person's own keeps the copy from being deleted.
+    writeFileSync(join(copy, "mine.txt"), "mine\n");
+    gitIn(copy, "add", "mine.txt"); gitIn(copy, "commit", "-qm", "Mine");
+    await back.call("factory.turnDown", { id, reason: "No." });
+    expect(kept.log(space, id).at(-1)?.reason).toBe("Its copy stays, because it holds changes that the work order does not know.");
+    expect(gitIn(copy, "log", "-1", "--format=%s")).toBe("Mine");
   }, 400_000);
 
   it("and its copy are not there for a second person, who changes nothing of them", async () => {

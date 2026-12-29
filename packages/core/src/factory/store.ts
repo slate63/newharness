@@ -32,7 +32,10 @@ export type StoredOrder = Omit<WorkOrder, "checking"> & {
   shown: string[];
   /** Hash of the package files when it began. */
   packages: string | null;
-  round: number; workedMs: number; released: string[]; lastMark: string; lastOutput: string;
+  round: number;
+  /** How often in a row the model could not answer at this step, so that it was begun again by itself. */
+  unanswered: number;
+  workedMs: number; released: string[]; lastMark: string; lastOutput: string;
 };
 type LineBody = Omit<StoredLine, "id" | "version" | "workspaceId">;
 /** What stands in columns of its own is not in the body. */
@@ -43,7 +46,7 @@ type LogBody = Pick<OrderLog, "reason" | "conversationId" | "commit" | "results"
 
 const fresh: Omit<OrderBody, "title" | "report"> = {
   asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, conversationId: null, test: null, changed: null, commit: null,
-  settings: null, held: null, seen: null, judged: null, leavingSeen: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
+  settings: null, held: null, seen: null, judged: null, leavingSeen: null, testHash: null, shown: [], packages: null, round: 0, unanswered: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
 };
 /** Without `tests`, which only the gates read. */
 const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, clean_id, leaving, body";
@@ -155,6 +158,8 @@ export class FactoryStore {
       const before = this.order(space, id), at = now();
       if (patch.state !== undefined && !mayFollow(before.state, patch.state)) throw new UserError("conflict", "This work order is in another state now. Look again.");
       const { id: _id, number: _number, version: _version, lineId: _lineId, createdAt: _createdAt, changedAt: _changedAt, state = before.state, workspaceId, cleanId, leaving, ...rest } = { ...before, ...patch };
+      // Any other new round, and any new step, begins to count anew.
+      if (patch.unanswered === undefined && (patch.state !== undefined || patch.round !== undefined)) rest.unanswered = 0;
       const body = bodyOf(rest satisfies OrderBody);
       space.db.run("UPDATE work_orders SET version = version + 1, hash = ?, updated_at = ?, state = ?, workspace_id = ?, clean_id = ?, leaving = ?, body = ? WHERE id = ?", sha256(state + body), at, state, workspaceId, cleanId, leaving, body, id);
       if (patch.state !== undefined || log) this.#note(space, id, at, state, { reason: patch.reason, conversationId: patch.conversationId, commit: patch.commit, ...log });

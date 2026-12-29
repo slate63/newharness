@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Check, CheckResult, LineSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
-import { readable } from "../online/characters.ts";
+import { lastOf, readable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
 import { enginesOf } from "../workspace/engines/engines.ts";
@@ -66,7 +66,7 @@ export function judgeOf(services: Services): Judge {
     // A command can end with these numbers by itself.
     const isCutOff = timedOut || (ms >= longestMs && (exitCode === 124 || exitCode === 137));
     const reason = isCutOff ? `Stopped after ${minutes} minute${minutes === 1 ? "" : "s"}.` : exitCode === 0 ? "" : `Ended ${exitCode === null ? "without an exit code" : `with exit code ${exitCode}`}.`;
-    return { result: { name, command, ok: reason === "", exitCode, ms: Math.round(ms), reason, output: readable(output).slice(-mostOutput) }, xml };
+    return { result: { name, command, ok: reason === "", exitCode, ms: Math.round(ms), reason, output: lastOf(readable(output), mostOutput) }, xml };
   };
   return {
     offered,

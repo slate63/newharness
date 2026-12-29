@@ -15,7 +15,7 @@ export const alwaysLocked: readonly string[] = [
   ...anywhere([
     "vitest.*", "vite.config.*", "jest.config.*", "playwright.config.*", "pytest.ini", "conftest.py", "tox.ini", "noxfile.py", "tsconfig*.json", "biome.json*", "eslint.config.*", ".eslintrc*", ".prettierrc*",
     "ruff.toml", ".ruff.toml", "mypy.ini", "Makefile", "GNUmakefile", ".mocharc*", "babel.config.*", ".babelrc*", ".swcrc", "jsconfig.json", "deno.json*", "bunfig.toml", ".flake8", ".pylintrc", "pyrightconfig.json",
-    "sitecustomize.py", "usercustomize.py", "pytest.py", "turbo.json", "nx.json", ".env*", ".npmrc", "__snapshots__/**",
+    "karma.conf.*", "jest.setup.*", "setupTests.*", "__mocks__/**", "sitecustomize.py", "usercustomize.py", "pytest.py", "turbo.json", "nx.json", ".env*", ".npmrc", "__snapshots__/**",
     // pytest reads the files before `pytest.ini`, also when they are empty. The folder would be run in its place.
     "pytest.toml", ".pytest.toml", ".pytest.ini", "pytest/**",
     // Whole folders, because a helper or a fixture there can switch a test off.
@@ -59,9 +59,12 @@ export async function matching(list: Iterable<string>, isWanted: (text: string) 
   return found;
 }
 
-/** Node reads other marks in the name of a test file, such as brackets, as a pattern, and a path that begins with a dash would be an option of the command. */
-export const hasPlainName = (path: string): boolean => /^[\w.-]+$/.test(path.slice(path.lastIndexOf("/") + 1)) && !path.startsWith("-");
-export const plainNames = 'Name the new test file only with letters, digits, "-", "_" and ".", and do not begin its path with "-".';
+/**
+ * Node reads other marks in the path of a test file, such as brackets, as a pattern, and one that begins with a dash would be an option of the command.
+ * The path is told in later prompts too, where the name of a folder could be a sentence.
+ */
+export const hasPlainName = (path: string): boolean => /^(?!-)[\w.-]+(?:\/[\w.-]+)*$/.test(path);
+export const plainNames = 'Use only letters, digits, "-", "_" and "." in every part of the path of the new test file, and do not begin it with "-".';
 
 export const isTest = ({ testFiles }: LineSettings, path: string): boolean => matches(testFiles, path);
 /** Whether an order must leave this file as it is. `released`: the paths that the person let it change. */

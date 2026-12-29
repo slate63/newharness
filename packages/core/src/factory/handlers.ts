@@ -1,6 +1,7 @@
 import type { LineSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { filesProblem } from "../helpers/scope.ts";
+import { firstOf } from "../online/characters.ts";
 import { savedAuthor } from "../pulls/commit.ts";
 import type { Handlers, Services } from "../server/services.ts";
 import type { UserSpace } from "../users/space.ts";
@@ -28,7 +29,7 @@ function settingsProblem(settings: LineSettings): string | undefined {
   if (all.includes("{file}")) return "The command for all tests cannot have {file}, which stands for a single test file.";
   if (!one.includes("{report}") || !one.includes("{file}")) return "The command for one test file needs {file}, and {report}, where it writes its JUnit report.";
   const wrong = [...testFiles, ...locked].find((pattern) => filesProblem([pattern]));
-  return wrong === undefined ? countProblem(settings) ?? marksProblem(all) ?? marksProblem(one) : `"${wrong.slice(0, 200)}" cannot be used as a pattern. Give paths or patterns inside the workspace, such as src/**/*.test.ts, without "..".`;
+  return wrong === undefined ? countProblem(settings) ?? marksProblem(all) ?? marksProblem(one) : `"${firstOf(wrong, 200)}" cannot be used as a pattern. Give paths or patterns inside the workspace, such as src/**/*.test.ts, without "..".`;
 }
 /** Why a line cannot be switched on, or undefined. */
 function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, problem }: StoredLine): string | undefined {

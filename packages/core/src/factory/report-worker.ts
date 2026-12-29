@@ -4,6 +4,8 @@ import type { TestReport } from "./report.ts";
 import type { TestCount } from "./store.ts";
 
 const longestText = 4000;
+/** So many failures of each kind are kept, because few are ever shown. How each test went is counted for all. */
+const mostKept = 1000;
 
 type Node = Record<string, unknown>;
 const isNode = (value: unknown): value is Node => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,7 +74,7 @@ export function countTests(xml: string): TestReport {
     const isFile = file !== "" && `/${file}`.endsWith(`/${fromWorkspace(name)}`);
     if (errors.length || (failed.length && !isSkipped && (isFile || isGroup(one) || nodes(failed).some((failure) => notItself.has(attribute(failure, "type")))))) {
       const where = [...new Set([file, name])].filter(Boolean).join(" > ");
-      outside.push(firstOf(`${where}\n${whyOf([...errors, ...failed])}`.trim(), longestText));
+      if (outside.length < mostKept) outside.push(firstOf(`${where}\n${whyOf([...errors, ...failed])}`.trim(), longestText));
       continue;
     }
     // Node writes a file that ran no test as one that passed.
@@ -80,7 +82,7 @@ export function countTests(xml: string): TestReport {
     const key = [file, className, name].join("\n"), count = tests.get(key) ?? { key, passed: 0, failed: 0, skipped: 0 };
     tests.set(key, count);
     if (isSkipped) count.skipped++;
-    else if (failed.length) { count.failed++; failures.push({ key, text: firstOf(whyOf(failed), longestText) }); }
+    else if (failed.length) { count.failed++; if (failures.length < mostKept) failures.push({ key, text: firstOf(whyOf(failed), longestText) }); }
     else count.passed++;
   }
   return { tests: [...tests.values()], outside, failures };

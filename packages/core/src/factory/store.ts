@@ -1,5 +1,6 @@
 import type { FactoryLine, LineSettings, OrderLog, OrderState, WorkOrder } from "@newharness/protocol";
 import { notFound, UserError } from "../errors.ts";
+import { storable } from "../online/characters.ts";
 import type { Services } from "../server/services.ts";
 import type { Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
@@ -35,17 +36,20 @@ export type StoredOrder = Omit<WorkOrder, "checking"> & {
 };
 type LineBody = Omit<StoredLine, "id" | "version" | "workspaceId">;
 /** What stands in columns of its own is not in the body. */
-type OrderBody = Omit<StoredOrder, "id" | "number" | "version" | "lineId" | "state" | "workspaceId" | "createdAt" | "changedAt">;
+type OrderBody = Omit<StoredOrder, "id" | "number" | "version" | "lineId" | "state" | "workspaceId" | "cleanId" | "leaving" | "createdAt" | "changedAt">;
 /** What may change once an order is there. The store itself sets the rest. */
 export type OrderChange = Partial<Omit<StoredOrder, "id" | "number" | "version" | "lineId" | "createdAt" | "changedAt">>;
 type LogBody = Pick<OrderLog, "reason" | "conversationId" | "commit" | "results">;
 
 const fresh: Omit<OrderBody, "title" | "report"> = {
   asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, conversationId: null, test: null, changed: null, commit: null,
-  settings: null, held: null, seen: null, judged: null, cleanId: null, leaving: null, leavingSeen: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
+  settings: null, held: null, seen: null, judged: null, leavingSeen: null, testHash: null, shown: [], packages: null, round: 0, workedMs: 0, released: [], lastMark: "", lastOutput: "",
 };
 /** Without `tests`, which only the gates read. */
-const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, body";
+const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, clean_id, leaving, body";
+/** Texts of a model, a report and a program are in it. They can hold characters that the database cannot read in JSON. */
+const bodyOf = (body: LineBody | OrderBody | LogBody): string => JSON.stringify(storable(body));
+const idIn = (value: Row[string] | undefined): string | null => (value === null || value === undefined ? null : String(value));
 
 /** What a workspace is busy with while a line is tried, and a copy while an order is checked there. */
 export const tryingChecks = "trying the checks", checkingOrder = "checking a work order";
@@ -77,7 +81,7 @@ export class FactoryStore {
   saveLine(space: UserSpace, line: Omit<StoredLine, "id" | "version"> & { id?: string }): StoredLine {
     const { workspaceId, name, base, settings, on, problem, tried, packages } = line, id = line.id ?? newId();
     if (space.db.get("SELECT 1 AS one FROM factory_lines WHERE workspace_id = ? AND id <> ?", workspaceId, id)) throw new UserError("conflict", "This workspace has a line already.");
-    const body = JSON.stringify({ name, base, settings, on, problem, tried, packages } satisfies LineBody);
+    const body = bodyOf({ name, base, settings, on, problem, tried, packages } satisfies LineBody);
     if (line.id === undefined) space.db.run("INSERT INTO factory_lines (id, version, hash, updated_at, workspace_id, body) VALUES (?, 1, ?, ?, ?, ?)", id, sha256(body), now(), workspaceId, body);
     else if (!space.db.run("UPDATE factory_lines SET version = version + 1, hash = ?, updated_at = ?, workspace_id = ?, body = ? WHERE id = ?", sha256(body), now(), workspaceId, body, id)) throw notFound("line");
     this.#tell(space);
@@ -92,7 +96,7 @@ export class FactoryStore {
   #order(row: Row): StoredOrder {
     return {
       ...(JSON.parse(String(row.body)) as OrderBody), id: String(row.id), number: Number(row.number), version: Number(row.version), lineId: String(row.line_id), state: String(row.state) as OrderState,
-      workspaceId: row.workspace_id === null ? null : String(row.workspace_id), createdAt: String(row.created_at), changedAt: String(row.updated_at),
+      workspaceId: idIn(row.workspace_id), cleanId: idIn(row.clean_id), leaving: idIn(row.leaving), createdAt: String(row.created_at), changedAt: String(row.updated_at),
     };
   }
   /** The oldest first. */
@@ -119,18 +123,18 @@ export class FactoryStore {
   }
   /** Those with a copy that is to be deleted: one they left, or any of an order that has ended. */
   withLeftCopies(space: UserSpace): StoredOrder[] {
-    const ended = "state IN ('turned-down', 'merged') AND (workspace_id IS NOT NULL OR body::jsonb->>'cleanId' IS NOT NULL)";
-    return space.db.all(`SELECT ${columns} FROM work_orders WHERE body::jsonb->>'leaving' IS NOT NULL OR (${ended}) ORDER BY number`).map((row) => this.#order(row));
+    const ended = "state IN ('turned-down', 'merged') AND (workspace_id IS NOT NULL OR clean_id IS NOT NULL)";
+    return space.db.all(`SELECT ${columns} FROM work_orders WHERE leaving IS NOT NULL OR (${ended}) ORDER BY number`).map((row) => this.#order(row));
   }
   log(space: UserSpace, id: string): OrderLog[] {
     return space.db.all("SELECT * FROM work_order_log WHERE order_id = ? ORDER BY seq", id).map((row) => ({ ...(JSON.parse(String(row.body)) as LogBody), seq: Number(row.seq), at: String(row.at), state: String(row.state) as OrderState }));
   }
   #note(space: UserSpace, id: string, at: string, state: OrderState, { reason = "", conversationId = null, commit = null, results = [] }: Partial<OrderLog>): void {
     const seq = Number(space.db.get("SELECT coalesce(max(seq), 0) + 1 AS next FROM work_order_log WHERE order_id = ?", id)?.next);
-    space.db.run("INSERT INTO work_order_log (order_id, seq, at, state, body) VALUES (?, ?, ?, ?, ?)", id, seq, at, state, JSON.stringify({ reason, conversationId, commit, results } satisfies LogBody));
+    space.db.run("INSERT INTO work_order_log (order_id, seq, at, state, body) VALUES (?, ?, ?, ?, ?)", id, seq, at, state, bodyOf({ reason, conversationId, commit, results } satisfies LogBody));
   }
   create(space: UserSpace, { lineId, title, report }: { lineId: string; title: string; report: string }): StoredOrder {
-    const id = newId(), at = now(), state = "brief", body = JSON.stringify({ ...fresh, title, report } satisfies OrderBody);
+    const id = newId(), at = now(), state = "brief", body = bodyOf({ ...fresh, title, report } satisfies OrderBody);
     this.line(space, lineId);
     space.db.transaction(() => {
       const number = Number(space.db.get("SELECT coalesce(max(number), 0) + 1 AS next FROM work_orders")?.next);
@@ -150,9 +154,9 @@ export class FactoryStore {
     space.db.transaction(() => {
       const before = this.order(space, id), at = now();
       if (patch.state !== undefined && !mayFollow(before.state, patch.state)) throw new UserError("conflict", "This work order is in another state now. Look again.");
-      const { id: _id, number: _number, version: _version, lineId: _lineId, createdAt: _createdAt, changedAt: _changedAt, state = before.state, workspaceId, ...rest } = { ...before, ...patch };
-      const body = JSON.stringify(rest satisfies OrderBody);
-      space.db.run("UPDATE work_orders SET version = version + 1, hash = ?, updated_at = ?, state = ?, workspace_id = ?, body = ? WHERE id = ?", sha256(state + body), at, state, workspaceId, body, id);
+      const { id: _id, number: _number, version: _version, lineId: _lineId, createdAt: _createdAt, changedAt: _changedAt, state = before.state, workspaceId, cleanId, leaving, ...rest } = { ...before, ...patch };
+      const body = bodyOf(rest satisfies OrderBody);
+      space.db.run("UPDATE work_orders SET version = version + 1, hash = ?, updated_at = ?, state = ?, workspace_id = ?, clean_id = ?, leaving = ?, body = ? WHERE id = ?", sha256(state + body), at, state, workspaceId, cleanId, leaving, body, id);
       if (patch.state !== undefined || log) this.#note(space, id, at, state, { reason: patch.reason, conversationId: patch.conversationId, commit: patch.commit, ...log });
     });
     this.#tell(space);

@@ -66,6 +66,27 @@ describe("the store of lines and work orders", () => {
     await expect.poll(() => ada.events.some((event) => event.type === "factory.changed")).toBe(true);
   });
 
+  it("goes on with all orders and jobs when a text holds characters that the database cannot read in JSON", async () => {
+    const { ada, services, space, kept, workspace, line, order } = await begin(), odd = "a\0b \ud83c c", clean = "a\ufffdb \ufffd c";
+    const workspaceId = await workspace("Pond"), owner: JobOwner = { feature: "factory", id: "quokka-order", step: "repair:0" };
+    const { id } = await ada.call("factory.create", { lineId: line.id, title: "It breaks", report: odd });
+    kept.change(space, id, { lastOutput: odd, cleanId: "clean" }, { reason: odd, results: [{ name: "Tests", command: "test", ok: false, exitCode: 1, ms: 1, reason: "", output: odd }] });
+    expect(kept.order(space, id)).toMatchObject({ report: clean, lastOutput: clean, cleanId: "clean", leaving: null });
+    expect(kept.log(space, id).at(-1)).toMatchObject({ reason: clean, results: [{ output: clean }] });
+    // One without an owner stays as it is, and holds up nobody.
+    const make = (extra: Partial<NewJob>) => services.jobs.create(space, { kind: "agent", prompt: odd, title: "Mend it", workspaceId, mode: "ask", ...extra }).id;
+    const plain = make({}), owned = make({ owner });
+    expect([services.jobs.get(space, plain).prompt, services.jobs.get(space, owned).prompt]).toEqual([odd, clean]);
+    expect(services.jobs.ownedBy(space, "factory", owner.id)).toMatchObject([{ job: { id: owned, prompt: clean }, owner }]);
+    expect(services.jobs.ownedBy(space, "factory", "other")).toEqual([]);
+
+    expect(kept.withLeftCopies(space)).toEqual([]);
+    const left = order(), ended = order();
+    kept.change(space, left.id, { leaving: "copy" });
+    kept.change(space, ended.id, { state: "turned-down", cleanId: "clean" });
+    expect(kept.withLeftCopies(space).map((each) => each.id)).toEqual([left.id, ended.id]);
+  });
+
   it("keeps how the tests went beside an order, which stays as it was", async () => {
     const { space, kept, order } = await begin();
     const made = order(), tests = [{ key: "a.test.ts\n\nadds", passed: 2, failed: 0, skipped: 0 }];

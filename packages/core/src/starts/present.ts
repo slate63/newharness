@@ -15,4 +15,4 @@ export const nobodyThere = (space: UserSpace, conversationId: string): boolean =
 
 /** Whether the job of this conversation, or of the one it helps, belongs to a feature. */
 export const isOwned = (space: UserSpace, conversationId: string): boolean =>
-  space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ? AND body::jsonb->'owner' IS NOT NULL", rootOf(space, conversationId)) !== undefined;
+  space.db.get("SELECT 1 AS one FROM jobs WHERE conversation_id = ? AND owner_feature IS NOT NULL", rootOf(space, conversationId)) !== undefined;

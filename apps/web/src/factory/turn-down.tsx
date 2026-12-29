@@ -32,6 +32,7 @@ export function TurnDownDialog({ order: { id, number, state, asks, workspaceId }
       <form onSubmit={(event) => { event.preventDefault(); if (blocked === null) void turnDown(); }}>
         <TextArea label={words.reason} help={words.reasonHelp} rows={3} maxLength={1000} value={reason} onChange={setReason} data-autofocus />
         {!isGone && <p>{asks === null && atWork.includes(state) ? words.unfinished : words.copyGoes}</p>}
+        {!isGone && state === "ready" && <p>{words.pullGoes}</p>}
         {problem}
         <div className="dialog-actions">
           <Button onClick={onClose}>{strings.cancel}</Button>

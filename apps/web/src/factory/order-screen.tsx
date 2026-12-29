@@ -164,7 +164,7 @@ function Next({ order, hasNewBrief }: { order: WorkOrder; hasNewBrief: boolean }
           {reason && <><p>{say.before}</p><p className="factory-text">{reason}</p></>}
         </>,
       };
-      case "ready": return { heading: say.ready, text: <p>{say.readyText(branch ?? "")}</p>, actions: <>{hasCopy && workspaceId !== null && open(workspaceId, say.copy, " button-primary")}{down}</> };
+      case "ready": return { heading: say.ready, text: <><p>{say.readyText(branch ?? "")}</p><p>{say.readyDown}</p></>, actions: <>{hasCopy && workspaceId !== null && open(workspaceId, say.copy, " button-primary")}{down}</> };
       case "stopped": return {
         heading: say.stopped, text: <><p className="factory-text">{reason}</p><p>{say.stoppedText}{hasCopy && ` ${say.stoppedCopy}`}</p></>,
         actions: <>{down}{copy}{talk}</>,

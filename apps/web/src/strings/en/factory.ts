@@ -28,7 +28,8 @@ export const factory = {
     packages: "The packages changed", packagesText: "Look at what is installed in the workspace. Go on if these are the right packages.", packagesAction: "Go on with these packages",
     ended: "The work ended early", endedText: "Nothing goes on until you decide. If it begins again, it uses the files as they are now.", endedAction: "Begin again",
     cannot: "It cannot go on now", cannotText: "It is looked at again by itself every few minutes.", cannotAction: "Try again now", waits: "It cannot begin now",
-    ready: "The repair is ready", readyText: (branch: string) => `Ready. Opening a pull request from here comes later. The branch is ${branch}.`, copy: "Open the copy", workspace: "Open the workspace",
+    ready: "The repair is ready", readyText: (branch: string) => `The repair is committed on the branch ${branch} in its copy. Open the copy to push it, open a pull request, or take it over into the workspace.`,
+    readyDown: "When you no longer need the copy, turn the order down. That deletes the copy and makes room for another order.", copy: "Open the copy", workspace: "Open the workspace",
     stopped: "Stopped", stoppedText: "It cannot go on. You can only turn it down.", stoppedCopy: "Its copy stays until then, so you can still look at the files.",
     down: "Turned down", other: "In progress",
   },
@@ -49,6 +50,7 @@ export const factory = {
     states: { brief: "Brief", approve: "Brief to approve", waiting: "Waiting", reproduce: "Test", repair: "Repair", clean: "Clean check", review: "Review", ready: "Ready", open: "Open", merged: "Merged", "turned-down": "Turned down", stopped: "Stopped" } },
   turnDown: "Turn down", turnDownTitle: (number: number) => `Turn down #${number}?`, reason: "Why", reasonHelp: "It is kept in the log.",
   unfinished: "What is unfinished in its copy is deleted, also what you changed there meanwhile.", copyGoes: "Its copy is deleted. A copy that holds changes the work order does not know is kept, and the log says so.",
+  pullGoes: "Once the copy is deleted, a pull request that was opened from it is no longer followed here. It stays at its git host.",
   delete: "Delete", deleteTitle: "Delete this work order?", deleteText: (name: string) => `"${name}" and its log are deleted. This cannot be undone.`,
   create: { line: "Line", title: "Title", titleHelp: "What is wrong, in a few words.", report: "Report", reportHelp: "What happens, what should happen instead, and how to see it. Paste error messages as they are.", action: "Create", off: "This line is off. The brief is written all the same." },
   settings: {

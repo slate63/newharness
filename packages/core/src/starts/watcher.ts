@@ -1,7 +1,7 @@
 import type { Start } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import type { Services } from "../server/services.ts";
-import { DatabaseError } from "../storage/database.ts";
+import { DatabaseError, jsonFor } from "../storage/database.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { type Arrival, describeArrivals } from "./content.ts";
 import type { Starts } from "./starts.ts";
@@ -68,15 +68,17 @@ export class Watcher {
   /** From the clock of the jobs. */
   tick(spaces: readonly UserSpace[], at: number): void {
     if (this.#closed || !this.#sources.size) return;
-    const kinds = [...this.#sources.keys()], due: Due[] = [];
+    const due: Due[] = [];
     for (const space of spaces) {
       // One person's trouble does not hold up the others.
       try {
         for (const row of space.db.all(
-          `SELECT s.id, coalesce(t.next_at, 0) AS next_at FROM schedules s LEFT JOIN start_state t ON t.start_id = s.id
-           WHERE s.body::jsonb->>'enabled' = 'true' AND s.body::jsonb->'when'->>'kind' IN (${kinds.map(() => "?").join(", ")}) AND coalesce(t.next_at, 0) <= ?`, ...kinds, at,
+          "SELECT s.id, s.body, coalesce(t.next_at, 0) AS next_at FROM schedules s LEFT JOIN start_state t ON t.start_id = s.id WHERE coalesce(t.next_at, 0) <= ?", at,
         )) {
-          const start = this.#starts.get(space, String(row.id)), source = this.#sources.get(start.when.kind) as WatchSource;
+          // Those that watch nothing are always due here. An old one does not say what it waits for: it only repeats.
+          const { enabled, when } = JSON.parse(String(row.body)) as Pick<Start, "enabled"> & Partial<Pick<Start, "when">>, source = when && this.#sources.get(when.kind);
+          if (!enabled || !source) continue;
+          const start = this.#starts.get(space, String(row.id));
           due.push({ space, id: start.id, at: Number(row.next_at), source, host: source.host(start, space) });
         }
       } catch (error) { this.#say(space, error); }
@@ -147,7 +149,7 @@ export class Watcher {
   #note(space: UserSpace, start: Start, wait: number, problem: string, change: { watch?: unknown; lookFailures?: number }): void {
     space.db.run(
       "INSERT INTO start_state VALUES (?, ?, 0, ?) ON CONFLICT(start_id) DO UPDATE SET next_at = excluded.next_at, body = (start_state.body::jsonb || excluded.body::jsonb)::text",
-      start.id, Date.now() + wait, JSON.stringify(change),
+      start.id, Date.now() + wait, jsonFor(change),
     );
     this.#starts.setProblem(space, start.id, problem);
   }

@@ -11,10 +11,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readConfig } from "../../../apps/server/src/config.ts";
 import { TestClient } from "../../fixtures/client.ts";
 import { addressOf } from "../../../packages/core/src/address/address.ts";
+import { hookHosts, hooksOf } from "../../../packages/core/src/hooks/store.ts";
+import { insertResearch, openResearch, type StoredResearch } from "../../../packages/core/src/research/store.ts";
 import { loggedPath } from "../../../packages/core/src/server/http.ts";
+import { feedHosts } from "../../../packages/core/src/starts/feed.ts";
+import { startIdOf } from "../../../packages/core/src/starts/present.ts";
+import { startsOf } from "../../../packages/core/src/starts/starts.ts";
+import { watcherOf } from "../../../packages/core/src/starts/watcher.ts";
 import { checkWav, quietWav } from "../../../packages/core/src/voice/wav.ts";
 import { originsOf } from "../../../packages/core/src/web/origin.ts";
 import { interfaceHeaders, panelHeaders } from "../../../packages/core/src/web/policies.ts";
+import type { StartDraft } from "../../../packages/protocol/src/index.ts";
 import { startTestServer, type TestServer } from "../../fixtures/server.ts";
 
 const running: TestServer[] = [];
@@ -156,6 +163,50 @@ describe("requests", () => {
     expect(body).toContain("files/own.txt");
     expect(body).not.toContain("files/linked");
   });
+});
+
+/** PostgreSQL reads neither the zero character nor half a character in JSON, and refuses the whole of it. */
+describe("a text that the database cannot read as JSON", () => {
+  it("stops nothing: not what starts by itself, nor hooks or research", async () => {
+    const server = await start({ script: () => ({ text: "Done." }) });
+    const ada = await server.administrator();
+    const { services } = server.core, odd = "Look \0 around \ud800 here";
+    const space = services.spaces.get((await ada.call("server.info", {})).user.id);
+    const usual: Omit<StartDraft, "name" | "prompt" | "when" | "does"> = { enabled: true, model: null, ifStillGoing: "after", withLast: false, tellMe: "never", whenAsked: "wait", tools: [] };
+    const workspace = await ada.call("workspaces.create", { name: "W", kind: "scratch" });
+
+    const chats = await ada.call("starts.save", { start: { ...usual, name: "Chats", prompt: odd, when: { kind: "repeat", cron: "0 0 1 1 *", timeZone: "UTC" }, does: { kind: "chat", projectId: null, web: false } } });
+    const runs = [];
+    for (let index = 0; index < 11; index++) {
+      const { jobId, conversationId } = await ada.call("starts.runNow", { id: chats.id });
+      runs.push(conversationId as string);
+      await expect.poll(async () => (await ada.call("jobs.list", {})).find(({ id }) => id === jobId)?.state, { timeout: 10_000 }).toBe("finished");
+    }
+    // Kept as they came, as those of earlier versions are.
+    expect(space.db.get("SELECT body FROM jobs LIMIT 1")?.body).toContain(String.raw`\u0000 around \ud800`);
+    expect(runs.map((id) => startIdOf(space, id))).toEqual(runs.map(() => chats.id));
+    expect(runs.map((id) => space.conversation(id).archived)).toEqual(runs.map((_, index) => index === 0));
+
+    // What another program says is kept as well, and known again.
+    const watcher = watcherOf(services), key = `entry ${odd}`;
+    watcher.register("files", { host: () => null, look: async (_space, _start, state) => ({ state: { seen: `${odd} ${state === null ? 1 : 2}` }, private: true, news: [{ key, event: "New", title: "New", author: "", address: "", text: "" }] }) });
+    const { id } = await ada.call("starts.save", { start: { ...usual, name: "Files", prompt: odd, when: { kind: "files", workspaceId: workspace.id, pattern: "*", settleSeconds: 5 }, does: { kind: "tell" } } });
+    for (const seen of ["here 1", "here 2"]) {
+      watcher.tick([space], Date.now() + 3_600_000);
+      await expect.poll(() => space.db.get("SELECT body FROM start_state WHERE start_id = ?", id)?.body, { timeout: 5000 }).toContain(seen);
+    }
+    expect([startsOf(services).known(space, id, key), (await ada.call("starts.history", { id })).map(({ state }) => state)]).toEqual([true, ["finished"]]);
+    expect(feedHosts(services)).toEqual([]);
+
+    const hook = await ada.confirmed("hooks.save", { hook: { name: "Odd", point: "before-tool", tools: ["write"], pattern: "", in: "agent", seconds: null, required: false, action: { kind: "refuse", reason: odd } } });
+    expect((await ada.call("hooks.list", {})).map((each) => each.id)).toEqual([hook.id]);
+    expect([hookHosts(services), hooksOf(services).removePlace(space, "none")]).toEqual([[], false]);
+
+    const made = { conversationId: runs[0] as string, createdAt: "2026-01-01", question: odd };
+    insertResearch(space, { ...made, id: "said", state: "finished", say: "" } as StoredResearch);
+    insertResearch(space, { ...made, id: "to-say", state: "finished", say: odd } as StoredResearch);
+    expect(openResearch(space).map((each) => each.id)).toEqual(["to-say"]);
+  }, 60_000);
 });
 
 describe("the network", () => {

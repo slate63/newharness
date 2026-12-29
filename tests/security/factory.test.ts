@@ -1,18 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { judgeOf } from "../../packages/core/src/factory/judge.ts";
 import { packagesHash } from "../../packages/core/src/factory/propose.ts";
 import { factoryStore } from "../../packages/core/src/factory/store.ts";
-import type { Brief, Check, LineSettings, OrderState } from "../../packages/protocol/src/index.ts";
+import { type Brief, type Check, factoryMethods, type LineSettings, type MethodName, type OrderState } from "../../packages/protocol/src/index.ts";
 import { results } from "../fixtures/assistant.ts";
+import { TestClient } from "../fixtures/client.ts";
 import type { FakeReply, FakeRequest, Script } from "../fixtures/fake-model.ts";
 import { GitHttp } from "../fixtures/git-http.ts";
 import { briefOf, startLeaving, stepsOf } from "../fixtures/leaving.ts";
+import { startTestServer } from "../fixtures/server.ts";
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const stop of cleanup.splice(0)) await stop(); });
@@ -103,6 +105,11 @@ const testOf = (result: number) => `import { equal } from "node:assert/strict";\
 
 const gitIn = (cwd: string, ...args: string[]): string =>
   execFileSync("git", ["-c", "user.name=Somebody", "-c", "user.email=some@body.example", "-c", "protocol.file.allow=always", ...args], { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+/** Every file in a folder with its text, without what git keeps for itself. */
+const filesIn = (folder: string): Record<string, string> => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true }).flatMap((entry) => {
+  const path = join(entry.parentPath, entry.name), name = relative(folder, path);
+  return entry.isFile() && !name.startsWith(".git/") ? [[name, readFileSync(path, "utf8")]] : [];
+}));
 /** A person with a workspace that was cloned from a git host, with these files in it. */
 async function startCloned(files: Record<string, string>) {
   const h = await startLeaving(cleanup), { ada, services, space } = h;
@@ -438,5 +445,128 @@ describe("a work order", () => {
     await becomes("stopped");
     expect(log().map(({ state }) => state)).toContain("clean");
     expect(order()).toMatchObject({ commit: null, cleanId: null, reason: "The new test does not fail in a clean copy, so it does not show a bug of the code." });
+  }, 180_000);
+
+  it("goes from a report to a commit in its copy with nobody there, also when the server stops in the middle of the repair", async () => {
+    const wrong = "export const pagesFor = (entries, size) => Math.floor(entries / size) + 1;\n", right = "export const pagesFor = (entries, size) => Math.ceil(entries / size);\n";
+    const testWith = (name: string, says: string) => `import { equal } from "node:assert/strict";\nimport { it } from "node:test";\nimport { pagesFor } from "./pages.mjs";\n\nit("${name}", () => { equal(${says}); });\n`;
+    const newTest = testWith("adds no empty page after a full one", "pagesFor(4, 2), 2"), its = "src/full.test.mjs";
+    const h = await startCloned({
+      "package.json": '{ "type": "module", "scripts": { "test": "node --test", "lint": "node scripts/lint.mjs" } }\n', "scripts/lint.mjs": 'console.log("nothing wrong");\n', ".gitignore": "notes/\n",
+      "src/pages.mjs": wrong, "src/pages.test.mjs": testWith("gives a page to entries that are left over", "pagesFor(5, 2), 3"),
+      "src/list.mjs": 'import { pagesFor } from "./pages.mjs";\n\nexport const lastPage = (list, size) => list.slice((pagesFor(list.length, size) - 1) * size);\n',
+      "src/list.test.mjs": 'import { equal } from "node:assert/strict";\nimport { it } from "node:test";\nimport { lastPage } from "./list.mjs";\n\nit("ends with what is left over", () => { equal(lastPage("abc", 2), "c"); });\n',
+    }), { ada, server, workspaceId, folder, repository, push, trust } = h;
+
+    // The person sets up the line.
+    await trust();
+    mkdirSync(join(folder, "notes"));
+    writeFileSync(join(folder, "notes/mine.txt"), "mine\n");
+    await ada.call("settings.update", { git: { name: "Ada", email: "ada@home.example", forAssistant: false } });
+    const { settings } = await ada.call("factory.propose", { workspaceId });
+    if (!settings) throw new Error("Nothing was proposed.");
+    const { id: lineId } = await ada.confirmed("factory.saveLine", { workspaceId, name: "Pages", settings });
+    expect((await ada.call("factory.tryChecks", { id: lineId })).problem).toBe("");
+    expect((await ada.confirmed("factory.switchLine", { id: lineId, on: true })).on).toBe(true);
+    const mine = filesIn(folder), newest = push({ "later.txt": "later\n" });
+
+    // Then they report the bug, read the brief, agree to it and go.
+    const written = {
+      happens: "A list whose last page is full gets one more page, which is empty.", should: "There are only pages with entries.", show: "Ask for the pages of 4 entries, 2 on each.",
+      files: ["src/pages.mjs"], statements: ["4 entries have 2 pages of 2.", "5 entries have 3 pages of 2."], outOfScope: "How entries are ordered.",
+    };
+    server.model.script = (request) => {
+      const step = stepsOf(request);
+      if (isRepair(request)) return step ? { text: "word ".repeat(4000), delayMs: 50 } : { calls: [{ name: "read", args: { path: "src/pages.mjs" } }] };
+      if (briefOf(request).includes("Show it with a test.")) return step ? { text: "Done." } : { calls: [{ name: "write", args: { path: its, content: newTest } }] };
+      return { text: `## What happens\n${written.happens}\n## What should happen\n${written.should}\n## How to show it\n${written.show}\n## Files\n- src/pages.mjs\n## Must hold afterwards\n${written.statements.map((each) => `- ${each}\n`).join("")}## Out of scope\n${written.outOfScope}` };
+    };
+    const { id, number } = await ada.call("factory.create", { lineId, title: "An empty last page", report: "With 4 entries and 2 on a page I get 3 pages." });
+    const read = async () => (await ada.call("factory.order", { id })).order;
+    await expect.poll(async () => (await read()).state, { timeout: 30_000 }).toBe("approve");
+    const { brief: said, briefHash } = await read();
+    expect(said).toEqual(written);
+    expect((await ada.call("factory.approve", { id, briefHash: briefHash ?? "" })).state).toBe("waiting");
+    ada.close();
+
+    // The model has read the code and is writing.
+    await expect.poll(() => server.model.working.some((request) => isRepair(request) && stepsOf(request) === 1), { timeout: 90_000 }).toBe(true);
+    const jobs = (services = h.services, space = h.space) => services.jobs.ownedBy(space, "factory", id).map(({ job, owner }) => [owner.step.split(":")[0], job.id, job.conversationId]);
+    const before = jobs(), requests = server.model.requests.length;
+    expect(before.map(([step]) => step).toSorted()).toEqual(["brief", "repair", "reproduce"]);
+    // The first one to be cleaned up is the server. It is not to be stopped a second time.
+    await cleanup.shift()?.();
+    server.model.script = (request) => (request.messages.filter(({ role }) => role === "tool").length === 1 ? { calls: [{ name: "edit", args: { path: "src/pages.mjs", old_text: "Math.floor(entries / size) + 1", new_text: "Math.ceil(entries / size)" } }] } : { text: "Done." });
+    const again = await startTestServer({ dir: server.dir, model: server.model, modelPort: server.modelPort });
+    cleanup.unshift(() => again.stop());
+    const { services } = again.core, space = services.spaces.get(h.space.id), kept = factoryStore(services);
+    await expect.poll(() => { const { state, asks, reason } = kept.order(space, id); return state === "ready" ? state : { state, asks, reason }; }, { timeout: 150_000 }).toBe("ready");
+    // The same work went on, with what had been read before.
+    expect(jobs(services, space)).toEqual(before);
+    expect(JSON.stringify(server.model.requests[requests]?.messages)).toContain("Math.floor(entries / size) + 1");
+    expect(server.model.requests).toHaveLength(requests + 2);
+
+    // The person comes back.
+    const back = new TestClient(again.port);
+    await back.signIn("signin", { username: "ada", password: back.password });
+    await back.connect();
+    const { order, log } = await back.call("factory.order", { id }), copy = services.workspaceManager.folder(space, order.workspaceId ?? "");
+    expect(order).toMatchObject({ number, base: newest, try: 1, asks: null, reason: "", test: its, changed: { files: 2, paths: [its, "src/pages.mjs"] } });
+    const passed = (name: string) => [name, true, 0, undefined], failed = (name: string) => [name, false, 1, true], alone = `Tests of ${its}`;
+    expect(log.map(({ state, reason, results: all }) => [state, reason, all.map(({ name, ok, exitCode, expected }) => [name, ok, exitCode, expected])])).toEqual([
+      ["brief", "", []], ["approve", "", []], ["waiting", "", []], ["reproduce", "", []],
+      ["reproduce", "Everything passed before any work.", [passed("lint"), passed("Tests")]],
+      ["repair", "A new test shows the bug.", [failed(alone), failed(alone), passed("lint"), failed("Tests")]],
+      ["clean", "The repair passed every check.", [passed("lint"), passed("Tests")]],
+      ["ready", "The repair passed every check in a clean copy and is committed in another one.", [failed(alone), passed("lint"), passed("Tests")]],
+    ]);
+
+    // One commit on the base, with the test and the repair and nothing else.
+    expect(gitIn(copy, "show", "--format=%H %P %an <%ae>%n%B", "--name-only", "HEAD").split("\n").filter(Boolean)).toEqual([`${order.commit} ${newest} Ada <ada@home.example>`, "Fix: An empty last page", written.happens, its, "src/pages.mjs"]);
+    expect([gitIn(copy, "show", `HEAD:${its}`), gitIn(copy, "show", "HEAD:src/pages.mjs")]).toEqual([newTest.trim(), right.trim()]);
+    expect([gitIn(copy, "symbolic-ref", "--short", "HEAD"), gitIn(copy, "status", "--porcelain")]).toEqual([order.branch, ""]);
+    // The host has got nothing. The person's workspace has got only what the host had.
+    expect(gitIn(repository, "for-each-ref", "--format=%(objectname) %(refname)")).toBe(`${newest} refs/heads/main`);
+    expect(filesIn(folder)).toEqual({ ...mine, "later.txt": "later\n" });
+    expect([gitIn(folder, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"), gitIn(folder, "symbolic-ref", "--short", "HEAD"), gitIn(folder, "status", "--porcelain")]).toEqual([`${newest} refs/heads/main`, "main", ""]);
+    await expect.poll(() => services.workspaceManager.allCopies(space), { timeout: 30_000 }).toEqual([order.workspaceId]);
+    expect((await back.call("server.audit", {})).filter(({ action }) => /factory|work order/.test(action)).map(({ user, action, detail }) => [user, action, detail]).toReversed()).toEqual([
+      ["ada", "factory line saved", "Pages"], ["ada", "factory line switched on", "Pages"], ["ada", "work order brief approved", `#${number}`],
+    ]);
+  }, 300_000);
+
+  it("and its copy are not there for a second person, who changes nothing of them", async () => {
+    const { ada, server, services, space, workspaceId, folder, lineId, id, order, copy, approve, becomes } = await startOrder();
+    await approve();
+    await becomes("repair");
+    // From now on it changes only when somebody makes it.
+    await expect.poll(() => server.model.working.length, { timeout: 30_000 }).toBe(1);
+    const { code } = await ada.confirmed("users.invite", { role: "member" }), bob = new TestClient(server.port);
+    await bob.signIn("invitation", { code, username: "bob", password: bob.password });
+    await bob.connect();
+    const all = async () => ({
+      sent: await ada.call("factory.order", { id }), lines: await ada.call("factory.lines", {}), kept: order(), files: [filesIn(folder), filesIn(copy())], heads: [folder, copy()].map((each) => gitIn(each, "rev-parse", "HEAD")),
+      copies: services.workspaceManager.allCopies(space), jobs: services.jobs.ownedBy(space, "factory", id).map(({ job, owner }) => [owner.step, job.id, job.state]),
+    });
+    const before = await all(), copyId = order().workspaceId ?? "", settings = settingsWith([]);
+    expect(before.copies).toEqual([copyId]);
+
+    const its = { id }, line = { id: lineId };
+    const asked: [MethodName, object][] = [
+      ...[workspaceId, copyId].flatMap((place): [MethodName, object][] => [
+        ["factory.propose", { workspaceId: place }], ["factory.saveLine", { workspaceId: place, name: "Mine", settings }], ["factory.saveLine", { ...line, version: before.lines[0]?.version, workspaceId: place, name: "Mine", settings }],
+      ]),
+      ["factory.orders", { lineId }], ["factory.tryChecks", line], ["factory.switchLine", { ...line, on: false }], ["factory.switchLine", { ...line, on: true }], ["factory.deleteLine", line], ["factory.create", { lineId, title: "Mine", report: "Mine" }],
+      ["factory.order", its], ["factory.saveBrief", { ...its, version: before.sent.order.version, brief }], ["factory.approve", { ...its, briefHash: "b" }], ["factory.release", { ...its, path: "package.json" }],
+      ["factory.goOn", its], ["factory.turnDown", { ...its, reason: "Mine" }], ["factory.deleteOrder", its],
+    ];
+    // Every method is asked but the one that takes no id.
+    expect([...new Set(asked.map(([method]) => method)), "factory.lines"].toSorted()).toEqual(Object.keys(factoryMethods).toSorted());
+    for (const [method, params] of asked) await expect(bob.raw(method, params, { password: bob.password }), method).rejects.toMatchObject({ code: "not-found" });
+    expect([await bob.call("factory.lines", {}), await bob.call("factory.orders", {})]).toEqual([[], []]);
+
+    expect(await all()).toEqual(before);
+    expect(server.model.working).toHaveLength(1);
+    expect((await ada.call("server.audit", {})).filter(({ user, action }) => user === "bob" && /factory|work order/.test(action))).toEqual([]);
   }, 180_000);
 });

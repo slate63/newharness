@@ -26,7 +26,7 @@ Your conversations, projects, files, memories, skills, workspaces and settings a
 - **Tokens for git hosts.** Kept encrypted, sent only to the host they belong to, and never shown again. The assistant does not get them.
 - **Work that starts by itself.** For each start its last 100 runs, and for 30 days what started a run, such as the text of a mail or a call. Only you see it.
 - **Reviews.** What a review of changed files found, for 90 days and at most 100 reviews.
-- **Logs.** The audit log records sign-ins, administrator actions, and devices for notifications that were added or removed, with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
+- **Logs.** The audit log records sign-ins, administrator actions, devices for notifications that were added or removed, and lines for work orders that were saved or switched, with their name, and the numbers of orders whose brief was approved or for which a file was released, all with the username and, for sign-ins, the network address. The connection log records each connection the server made for you: time, purpose, host, port and amount of data, but not the content. Administrators can read both. They stay after an account is deleted.
 
 You can export your data and delete it under **Storage**. What you delete is gone from the server at once. As in most databases, traces can stay in the database's own files and logs until that space is used again. Deleting does not reach backups the administrator made, or copies kept by a model program or another service you connected.
 

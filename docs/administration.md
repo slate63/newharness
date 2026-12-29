@@ -401,7 +401,7 @@ docker compose exec server node apps/server/src/reset-password.ts <username> --r
 
 **API keys** let a person's own programs use the server as them, with their role and nothing more. Each person makes and removes their own under **Settings**, **API**; see [The HTTP API](api.md). You cannot see them, but the audit log says when one is made or removed. Ending all of someone's sessions, or disabling their account, ends their keys too.
 
-**The audit log** lists sign-ins, failed sign-ins and administrator actions.
+**The audit log** lists sign-ins, failed sign-ins and administrator actions. It also says when somebody saved or switched a line for work orders, approved a brief or released a locked file.
 
 ## Letting the assistant help with setup
 

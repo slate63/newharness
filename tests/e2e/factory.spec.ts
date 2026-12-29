@@ -78,4 +78,8 @@ test("a stopped work order says why and can be turned down", async ({ admin: pag
   expect(kept.order(space, id).state).toBe("turned-down");
   await expect(page.locator("main img")).toHaveCount(0);
   expect(await page.evaluate(() => (globalThis as { pwned?: number }).pwned)).toBeUndefined();
+  // Deleted somewhere else: nothing of it stays.
+  kept.deleteOrder(space, id);
+  await expect(page.getByText("That work order no longer exists.")).toBeVisible();
+  await expect(next).toHaveCount(0);
 });

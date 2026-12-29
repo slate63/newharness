@@ -19,7 +19,7 @@ export const area: IsolationArea = {
     db.run("INSERT INTO work_order_log (order_id, seq, at, state, body) VALUES (?, 1, ?, 'approve', ?)", made.order, at, JSON.stringify({ reason: "zanzibar", conversationId: null, commit: null, results: [] }));
   },
   attacks: ({ workspace: workspaceId, line, order: id }) => ({
-    "factory.propose": { workspaceId }, "factory.saveLine": { id: line, workspaceId, name: "mine", settings }, "factory.deleteLine": { id: line }, "factory.tryChecks": { id: line }, "factory.switchLine": { id: line, on: true },
+    "factory.propose": { workspaceId }, "factory.saveLine": { id: line, version: 1, workspaceId, name: "mine", settings }, "factory.deleteLine": { id: line }, "factory.tryChecks": { id: line }, "factory.switchLine": { id: line, on: true },
     "factory.order": { id }, "factory.create": { lineId: line, title: "mine", report: "mine" }, "factory.saveBrief": { id, version: 1, brief }, "factory.approve": { id, briefHash: "zanzibar" }, "factory.release": { id, path: "package.json" },
     "factory.goOn": { id }, "factory.turnDown": { id, reason: "mine" }, "factory.deleteOrder": { id },
   }),

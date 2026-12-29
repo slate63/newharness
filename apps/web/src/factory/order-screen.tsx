@@ -1,4 +1,4 @@
-import type { OrderLog, Result, WorkOrder } from "@newharness/protocol";
+import { mostTries, type OrderLog, type Result, type WorkOrder } from "@newharness/protocol";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { Part } from "../settings/part.tsx";
@@ -7,7 +7,7 @@ import { dropOrder, factory, loadFactory, openOrder, putOrder, useLine } from ".
 import { go, routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
 import { showToast } from "../state/toasts.ts";
-import { useWorkspace } from "../state/workspaces.ts";
+import { useIsThere } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/dialog.tsx";
@@ -19,7 +19,7 @@ import { draftOf } from "./brief-draft.ts";
 import { BriefPart, setBriefDraft, useBriefDraft } from "./brief-part.tsx";
 import { stepsOf } from "./groups.ts";
 import { LineDialog } from "./line-dialog.tsx";
-import { aloneName, checkingOrder, mostTries, tryNow } from "./order-words.ts";
+import { standOf, tryNow } from "./order-words.ts";
 import { Results } from "./results.tsx";
 import { TurnDownDialog } from "./turn-down.tsx";
 import "../styles/factory.css";
@@ -52,9 +52,11 @@ function Order({ order, log }: { order: WorkOrder; log: OrderLog[] }) {
   if (read === null && briefHash !== null) setRead(briefHash);
   const isNew = state === "approve" && briefHash !== read;
   const isEditing = useBriefDraft(id) !== null;
-  const showsChanges = workspaceId !== null && ["repair", "clean", "ready", "stopped"].includes(state);
+  const hasCopy = useIsThere(workspaceId);
+  const showsChanges = workspaceId !== null && hasCopy && ["repair", "clean", "ready", "stopped"].includes(state);
   return (
     <>
+      <Stand key={id} text={standOf(order)} />
       <p className="facts">{line && <bdi>{words.lineOf(line.name)}</bdi>}<span title={formatFull(createdAt)}>{words.since(formatAgo(createdAt))}</span></p>
       <Trail order={order} log={log} />
       <Next order={order} hasNewBrief={isNew} />
@@ -64,9 +66,17 @@ function Order({ order, log }: { order: WorkOrder; log: OrderLog[] }) {
       {/* Another commit is another copy, and other work can have changed the files. */}
       {showsChanges && <Changes key={`${workspaceId} ${commit}`} copyId={workspaceId} />}
       <Part title={words.report}><p className="factory-text factory-report" dir="auto">{report}</p></Part>
-      <Log order={order} log={log} />
+      <Log log={log} />
     </>
   );
+}
+
+/** Tells people who cannot see the page that the order has moved on. Where it stood when the page was opened is no news. */
+function Stand({ text }: { text: string }) {
+  const [known, setKnown] = useState(text);
+  const [hasMoved, setMoved] = useState(false);
+  if (text !== known) { setKnown(text); setMoved(true); }
+  return <p className="visually-hidden" role="status">{hasMoved && text}</p>;
 }
 
 function Trail({ order, log }: { order: WorkOrder; log: OrderLog[] }) {
@@ -86,8 +96,8 @@ function Trail({ order, log }: { order: WorkOrder; log: OrderLog[] }) {
 
 /** What happens now, and what the person can do about it. */
 function Next({ order, hasNewBrief }: { order: WorkOrder; hasNewBrief: boolean }) {
-  const { id, number, title, state, asks, reason, brief, briefHash, branch, workspaceId, conversationId } = order;
-  const isChecked = useWorkspace(workspaceId)?.busy === checkingOrder;
+  const { id, number, title, state, asks, reason, brief, briefHash, branch, workspaceId, conversationId, checking } = order;
+  const hasCopy = useIsThere(workspaceId);
   const line = useLine(order.lineId);
   const ahead = useStore(factory, ({ orders }) => orders?.find((each) => each.lineId === order.lineId && each.state === "waiting" && each.asks !== null && each.number < number) ?? null);
   const isEditing = useBriefDraft(id) !== null;
@@ -111,6 +121,8 @@ function Next({ order, hasNewBrief }: { order: WorkOrder; hasNewBrief: boolean }
   const goOn = (label: string, look: "primary" | "plain"): ReactNode => <ActionButton look={look} action={change(() => call("factory.goOn", { id }))}>{label}</ActionButton>;
   const remove = (): Promise<unknown> => attempt(async () => { await call("factory.deleteOrder", { id }); go({ screen: "factory" }); dropOrder(id); });
   const down = <Button key="down" needsServer onClick={() => setDialog("down")}>{words.turnDown}</Button>;
+  const open = (at: string, label: string, look = ""): ReactNode => <a className={`button${look}`} href={routeAddress({ screen: "workspaces", id: at })}>{label}</a>;
+  const copy = hasCopy && workspaceId !== null && open(workspaceId, words.next.copy), workspace = line && open(line.workspaceId, words.next.workspace);
   const talk = conversationId !== null && <a className="button" href={routeAddress({ screen: "conversation", id: conversationId })}>{words.next.watch}</a>;
   const approve = change(async () => {
     const next = await call("factory.approve", { id, briefHash: briefHash ?? "" });
@@ -124,16 +136,16 @@ function Next({ order, hasNewBrief }: { order: WorkOrder; hasNewBrief: boolean }
       const why = asks?.text ?? ahead?.asks?.text;
       const settings = line && <Button onClick={() => setDialog("line")}>{words.lineSettings}</Button>;
       return why === undefined ? { heading: say.waiting, text: <p>{say.waitingText}</p>, actions: down }
-        : { heading: asks ? say.waits : say.waiting, text: <>{!asks && ahead && <p>{say.waitsFor(ahead.number)}</p>}<p className="factory-text">{why}</p><p className="help">{say.cannotText}</p></>, actions: <>{asks && goOn(say.cannotAction, "primary")}{settings}{down}</> };
+        : { heading: asks ? say.waits : say.waiting, text: <>{!asks && ahead && <p>{say.waitsFor(ahead.number)}</p>}<p className="factory-text">{why}</p><p className="help">{say.cannotText}</p></>, actions: <>{asks && goOn(say.cannotAction, "primary")}{workspace}{settings}{down}</> };
     }
     switch (asks?.kind) {
       case "release": return {
         heading: say.release, text: <><p className="factory-text"><code>{asks.path}</code></p><p>{say.releaseText}</p></>,
         actions: <><ActionButton look="primary" action={change(() => call("factory.release", { id, path: asks.path }))}>{say.releaseAction}</ActionButton>{goOn(say.without, "plain")}{talk}{down}</>,
       };
-      case "packages": return { heading: say.packages, text: <><p className="factory-text">{asks.text}</p><p>{say.packagesText}</p></>, actions: <>{goOn(say.packagesAction, "primary")}{down}</> };
+      case "packages": return { heading: say.packages, text: <><p className="factory-text">{asks.text}</p><p>{say.packagesText}</p></>, actions: <>{goOn(say.packagesAction, "primary")}{workspace}{down}</> };
       case "work-ended": return { heading: say.ended, text: <><p className="factory-text">{asks.text}</p><p>{say.endedText}</p></>, actions: <>{goOn(say.endedAction, "primary")}{talk}{down}</> };
-      case "cannot-now": return { heading: say.cannot, text: <><p className="factory-text">{asks.text}</p><p className="help">{say.cannotText}</p></>, actions: <>{goOn(say.cannotAction, "primary")}{down}</> };
+      case "cannot-now": return { heading: say.cannot, text: <><p className="factory-text">{asks.text}</p><p className="help">{say.cannotText}</p></>, actions: <>{goOn(say.cannotAction, "primary")}{copy}{workspace}{down}</> };
     }
     switch (state) {
       case "brief": return conversationId === null ? { heading: say.briefWaits, text: <p>{say.briefWaitsText}</p>, actions: down } : { heading: say.brief, text: <p>{say.briefText}</p>, actions: <>{talk}{down}</>, isWorking: true };
@@ -148,14 +160,14 @@ function Next({ order, hasNewBrief }: { order: WorkOrder; hasNewBrief: boolean }
       case "reproduce": case "repair": case "clean": return {
         heading: say[state], isWorking: true, actions: <>{talk}{down}</>,
         text: <>
-          {(state !== "clean" || isChecked) && <p>{state !== "clean" && say.tryOf(tryNow(order), mostTries[state])} {isChecked && say.checking}</p>}
+          {(state !== "clean" || checking) && <p>{state !== "clean" && say.tryOf(tryNow(order), mostTries[state])} {checking && say.checking}</p>}
           {reason && <><p>{say.before}</p><p className="factory-text">{reason}</p></>}
         </>,
       };
-      case "ready": return { heading: say.ready, text: <p>{say.readyText(branch ?? "")}</p>, actions: <>{workspaceId !== null && <a className="button button-primary" href={routeAddress({ screen: "workspaces", id: workspaceId })}>{say.copy}</a>}{down}</> };
+      case "ready": return { heading: say.ready, text: <p>{say.readyText(branch ?? "")}</p>, actions: <>{hasCopy && workspaceId !== null && open(workspaceId, say.copy, " button-primary")}{down}</> };
       case "stopped": return {
-        heading: say.stopped, text: <><p className="factory-text">{reason}</p><p>{say.stoppedText}{workspaceId !== null && ` ${say.stoppedCopy}`}</p></>,
-        actions: <>{down}{workspaceId !== null && <a className="button" href={routeAddress({ screen: "workspaces", id: workspaceId })}>{say.copy}</a>}{talk}</>,
+        heading: say.stopped, text: <><p className="factory-text">{reason}</p><p>{say.stoppedText}{hasCopy && ` ${say.stoppedCopy}`}</p></>,
+        actions: <>{down}{copy}{talk}</>,
       };
       case "turned-down": return { heading: say.down, text: <p className="factory-text">{reason}</p>, actions: <Button needsServer onClick={() => setDialog("delete")}>{words.delete}</Button> };
       default: return { heading: say.other, text: null, actions: null };
@@ -186,7 +198,7 @@ function Evidence({ order: { state, test, changed, commit }, log }: { order: Wor
         {changed && <div><dt>{say.changed}</dt><dd>{test === null ? words.evidence.changedFiles(changed.files, changed.lines) : say.changedText(changed.files, changed.lines)}</dd></div>}
         {commit !== null && <div><dt>{say.commit}</dt><dd><code>{commit.slice(0, 10)}</code></dd></div>}
       </dl>
-      {last && <><p className="help">{say.at(formatWhen(last.at))}</p><Results results={last.results} showsBug={test === null ? undefined : aloneName(test)} /></>}
+      {last && <><p className="help">{say.at(formatWhen(last.at))}</p><Results results={last.results} /></>}
     </Part>
   );
 }
@@ -225,7 +237,7 @@ function Changes({ copyId }: { copyId: string }) {
   );
 }
 
-function Log({ order: { test }, log }: { order: WorkOrder; log: OrderLog[] }) {
+function Log({ log }: { log: OrderLog[] }) {
   const say = words.log;
   return (
     <Part title={say.title}>
@@ -234,7 +246,7 @@ function Log({ order: { test }, log }: { order: WorkOrder; log: OrderLog[] }) {
           <li key={seq}>
             <p className="factory-log-line"><time dateTime={at} title={formatFull(at)}>{formatWhen(at)}</time><strong>{index === 0 ? say.received : say.states[state]}</strong>{conversationId !== null && <a href={routeAddress({ screen: "conversation", id: conversationId })}>{say.conversation}</a>}{commit !== null && <span>{say.commit(commit.slice(0, 10))}</span>}</p>
             {reason && <p className="factory-text">{reason}</p>}
-            {results.length > 0 && <details><summary>{say.checks(results.length)}</summary><Results results={results} showsBug={test === null ? undefined : aloneName(test)} /></details>}
+            {results.length > 0 && <details><summary>{say.checks(results.length)}</summary><Results results={results} /></details>}
           </li>
         ))}
       </ol>

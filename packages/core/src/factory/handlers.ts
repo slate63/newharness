@@ -1,4 +1,4 @@
-import { type LineSettings, mayHoldKey } from "@newharness/protocol";
+import type { LineSettings } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { filesProblem } from "../helpers/scope.ts";
 import { savedAuthor } from "../pulls/commit.ts";
@@ -6,6 +6,7 @@ import type { Handlers, Services } from "../server/services.ts";
 import { snapshotsOf } from "../snapshots/service.ts";
 import type { UserSpace } from "../users/space.ts";
 import { type Judge, marksProblem } from "./judge.ts";
+import { keysIn, mostIgnored } from "./keys.ts";
 import type { Factory } from "./line.ts";
 import { countProblem } from "./patterns.ts";
 import { filesOf, propose } from "./propose.ts";
@@ -21,8 +22,6 @@ function placeOf({ workspaceManager: manager }: Services, space: UserSpace, id: 
   if (!manager.trusted(space, id)) return { problem: "Trust this workspace first." };
   return base === null ? { problem: "The workspace is on no branch. Choose or make a branch first." } : { base };
 }
-/** So many files that git ignores are looked at, and so many names given. */
-const mostIgnored = 10_000, mostKeys = 50;
 /** Why these settings cannot work, or undefined. */
 function settingsProblem(settings: LineSettings): string | undefined {
   const { tests: { all, one }, testFiles, locked } = settings;
@@ -44,7 +43,7 @@ function switchProblem(judge: Judge, space: UserSpace, { workspaceId, tried, pro
 export type Lasting = <T>(work: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 
 export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Judge, lasting: Lasting): Handlers => ({
-  "factory.lines": { run: (_p, { space }) => kept.lines(space).map(sentLine) },
+  "factory.lines": { run: (_p, { space }, s) => kept.lines(space).map((line) => sentLine(line, s.workspaceManager)) },
   "factory.deleteLine": {
     run: ({ id }, { space }) => lasting(async () => {
       const needIdle = () => { if (kept.orders(space, id).some(isBuilding)) throw new UserError("conflict", "A work order of this line is being built. Turn it down first."); };
@@ -63,12 +62,12 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
     }),
   },
   "factory.orders": {
-    run: ({ lineId }, { space }) => {
+    run: ({ lineId }, { space }, s) => {
       if (lineId !== undefined) kept.line(space, lineId);
-      return kept.orders(space, lineId).map(sentOrder);
+      return kept.orders(space, lineId).map((order) => sentOrder(order, s.workspaceManager));
     },
   },
-  "factory.order": { run: ({ id }, { space }) => ({ order: sentOrder(kept.order(space, id)), log: kept.log(space, id) }) },
+  "factory.order": { run: ({ id }, { space }, s) => ({ order: sentOrder(kept.order(space, id), s.workspaceManager), log: kept.log(space, id) }) },
   "factory.deleteOrder": {
     run: ({ id }, { space }) => lasting(async () => {
       if (kept.order(space, id).state !== "turned-down") throw new UserError("conflict", "Turn this work order down first.");
@@ -82,26 +81,29 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
     run: async ({ workspaceId }, { space }, s) => {
       const place = placeOf(s, space, workspaceId), may = judge.offered(space, workspaceId);
       const problem = "problem" in place ? place.problem : may.ok ? undefined : may.reason;
-      if (problem !== undefined) return { possible: false, settings: null, problem, keys: [] };
-      const files = await filesOf(s, space, workspaceId), ignored = await snapshotsOf(s).of(space).of(workspaceId, s.workspaceManager.folder(space, workspaceId)).ignored(mostIgnored);
-      return { possible: true, ...await propose(files), keys: [...new Set([...files.list, ...ignored])].filter(mayHoldKey).toSorted().slice(0, mostKeys) };
+      if (problem !== undefined) return { possible: false, settings: null, problem, keys: [], unseen: [], whole: false };
+      const files = await filesOf(s, space, workspaceId), there = s.workspaceManager.files(space, workspaceId);
+      const ignored = await snapshotsOf(s).of(space).of(workspaceId, s.workspaceManager.folder(space, workspaceId)).ignored(mostIgnored + 1);
+      return { possible: true, ...await propose(files), ...await keysIn({ tracked: files.list, ignored, list: (path) => there.list(`/workspace/${path}`) }) };
     },
   },
   "factory.saveLine": {
     // Its commands run without a question from then on.
     sensitive: true,
-    run: ({ id, workspaceId, name, settings }, { user, space }, s) => {
-      if (id !== undefined && kept.line(space, id).workspaceId !== workspaceId) throw new UserError("conflict", "A line stays with its workspace. Make another one for this workspace.");
+    run: ({ id, version, workspaceId, name, settings }, { user, space }, s) => {
+      const before = id === undefined ? undefined : kept.line(space, id);
+      if (before && before.workspaceId !== workspaceId) throw new UserError("conflict", "A line stays with its workspace. Make another one for this workspace.");
       const place = placeOf(s, space, workspaceId), problem = settingsProblem(settings);
       if ("problem" in place) throw new UserError("conflict", place.problem);
+      if (before && before.version !== version) throw new UserError("conflict", "This line has changed. Look again.");
       if (problem !== undefined) throw new UserError("invalid", problem);
       const line = kept.saveLine(space, { ...(id !== undefined && { id }), workspaceId, name, base: place.base, settings, on: false, problem: "", tried: null, packages: null });
       s.accounts.audit(user.username, "factory line saved", name);
       factory.look(space);
-      return sentLine(line);
+      return sentLine(line, s.workspaceManager);
     },
   },
-  "factory.tryChecks": { run: async ({ id }, { space }, s) => lasting(async (signal) => { try { return sentLine(await tryLine(s, kept, judge, space, id, signal)); } finally { factory.look(space); } }) },
+  "factory.tryChecks": { run: async ({ id }, { space }, s) => lasting(async (signal) => { try { return sentLine(await tryLine(s, kept, judge, space, id, signal), s.workspaceManager); } finally { factory.look(space); } }) },
   "factory.switchLine": {
     sensitive: ({ on }) => on,
     run: ({ id, on }, { user, space }, s) => {
@@ -110,7 +112,7 @@ export const factoryHandlers = (kept: FactoryStore, factory: Factory, judge: Jud
       const saved = kept.saveLine(space, { ...line, on });
       s.accounts.audit(user.username, `factory line switched ${on ? "on" : "off"}`, line.name);
       factory.look(space);
-      return sentLine(saved);
+      return sentLine(saved, s.workspaceManager);
     },
   },
 

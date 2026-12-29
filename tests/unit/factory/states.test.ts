@@ -28,7 +28,7 @@ describe("how the pages show work orders", () => {
   const now = new Date("2026-12-28T12:00:00.000Z"), cannot: Asks = { kind: "cannot-now", text: "Busy." }, release: Asks = { kind: "release", path: "a.lock", text: "It needs a.lock." };
   const order = (number: number, state: OrderState, extra: Partial<WorkOrder> = {}): WorkOrder => ({
     id: `o${number}`, number, version: 1, lineId: "l", title: "It breaks", report: "It breaks.", state, asks: null, reason: "", try: 0, brief: null, briefHash: null, base: null, branch: null, workspaceId: null,
-    conversationId: null, test: null, changed: null, commit: null, createdAt: "2026-12-01T12:00:00.000Z", changedAt: "2026-12-28T11:00:00.000Z", ...extra,
+    conversationId: null, test: null, changed: null, commit: null, checking: false, createdAt: "2026-12-01T12:00:00.000Z", changedAt: "2026-12-28T11:00:00.000Z", ...extra,
   });
   const numbers = (orders: WorkOrder[]) => Object.fromEntries(Object.entries(groupOrders(orders, now)).map(([name, group]) => [name, group.map(({ number }) => number)]));
 

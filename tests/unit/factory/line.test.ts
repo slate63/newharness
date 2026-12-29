@@ -736,7 +736,7 @@ describe("an approved work order", () => {
     expect(order(id).judged).toBeNull();
     expect(kept.log(space, id).slice(2)).toMatchObject([
       { state: "waiting" }, { state: "reproduce", reason: "" }, { state: "reproduce", reason: "Everything passed before any work.", results: [{ ok: true }] },
-      { state: "repair", reason: "A new test shows the bug.", conversationId: job?.conversationId, results: [{ name: `Tests of ${file}` }, { name: `Tests of ${file}` }, { name: "Tests" }] },
+      { state: "repair", reason: "A new test shows the bug.", conversationId: job?.conversationId, results: [{ name: `Tests of ${file}`, expected: true }, { name: `Tests of ${file}`, expected: true }, { name: "Tests", expected: true }] },
     ]);
   });
 
@@ -1129,7 +1129,9 @@ describe("an approved work order", () => {
     expect(second).not.toContain("quokka");
 
     const names = kept.log(space, id).slice(-3);
-    expect(names).toMatchObject([{ state: "repair", results: [{ ok: false }] }, { state: "clean", reason: "The repair passed every check.", results: [{ ok: true }] }, { state: "ready", commit: "c1", results: [{ name: `Tests of ${file}`, ok: false }, { ok: true }] }]);
+    expect(names).toMatchObject([{ state: "repair", results: [{ ok: false }] }, { state: "clean", reason: "The repair passed every check.", results: [{ ok: true }] }, { state: "ready", commit: "c1", results: [{ name: `Tests of ${file}`, ok: false, expected: true }, { ok: true }] }]);
+    // What was refused is no proof.
+    expect(names[0]?.results[0]).not.toHaveProperty("expected");
     // The new test shows the bug in a copy without the repair, all the rest is judged in another one, and in the one with the commit nothing ever ran.
     expect(own.did.slice(own.did.indexOf("clean")).filter((what) => ["clean", "alone", "all", "commit"].includes(what))).toEqual(["clean", "alone", "clean", "all", "clean", "commit"]);
     expect([own.committed, own.ranIn.includes(own.committed)]).toEqual([order(id).workspaceId, false]);
@@ -1214,11 +1216,15 @@ describe("an approved work order", () => {
   });
 
   it("stops when its test does not fail in a clean copy, because something git ignores showed the bug", async () => {
-    const { own, mended, space, manager, order, becomes, left, ready, approve } = await toRepair(repairing([code("mended")])), id = ready();
-    own.tests = async (isThere, isAlone, signal, folder) => (isAlone && order(id).cleanId !== null && folder === manager.folder(space, order(id).cleanId ?? "") ? ran([its]) : mended(isThere, isAlone, signal, folder));
+    const { own, mended, space, kept, manager, order, becomes, left, ready, approve } = await toRepair(repairing([code("mended")])), id = ready();
+    // Something else fails there.
+    own.tests = async (isThere, isAlone, signal, folder) => (isAlone && order(id).cleanId !== null && folder === manager.folder(space, order(id).cleanId ?? "") ? ran([its], [old]) : mended(isThere, isAlone, signal, folder));
     await approve(id);
     await becomes(id, "stopped");
     expect(order(id)).toMatchObject({ commit: null, reason: "The new test does not fail in a clean copy, so it does not show a bug of the code." });
+    const [refused] = kept.log(space, id).at(-1)?.results ?? [];
+    expect(refused).toMatchObject({ name: `Tests of ${file}`, ok: false });
+    expect(refused).not.toHaveProperty("expected");
     expect(own.did).not.toContain("commit");
     // The copy with the work stays until the person decides.
     expect(await left()).toEqual([order(id).workspaceId]);

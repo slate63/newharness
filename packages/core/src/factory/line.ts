@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { Asks, Brief, CheckResult, Job, JobState, LineSettings, WorkOrder } from "@newharness/protocol";
+import { type Asks, type Brief, type CheckResult, type Job, type JobState, type LineSettings, mostTries, type WorkOrder } from "@newharness/protocol";
 import { UserError } from "../errors.ts";
 import { underWay } from "../jobs/jobs.ts";
 import type { Services } from "../server/services.ts";
@@ -15,7 +15,7 @@ import { atWork, type Ground, trustAgain } from "./ground.ts";
 import type { Judge } from "./judge.ts";
 import { isLocked } from "./patterns.ts";
 import { hasEnded, steps } from "./states.ts";
-import { type FactoryStore, type OrderChange, sentOrder, type StoredLine, type StoredOrder } from "./store.ts";
+import { checkingOrder, type FactoryStore, type OrderChange, sentOrder, type StoredLine, type StoredOrder } from "./store.ts";
 import { words } from "./words.ts";
 
 /** What its jobs carry as the name of their feature. */
@@ -28,11 +28,7 @@ const mostBriefs = 10;
 const mostHeld = 3;
 /** One for the work and one for the clean check. */
 const copiesNeeded = 2;
-/** At the test that shows the bug. */
-const mostTries = 2;
 const notShown = "The bug could not be shown with a test.";
-/** At the repair. */
-const mostRepairs = 3;
 const staysHere = "Its copy stays, because it holds changes that the work order does not know.";
 const otherPackages = "The packages in the workspace are others than when this order began. Go on with these, or turn it down.";
 const hour = 60 * 60_000, minute = 60_000;
@@ -60,6 +56,8 @@ const againWith = ({ round }: StoredOrder, { reason, output, mark }: Gate & { ok
 const cutOff = (order: StoredOrder, gate: Gate & { ok: false }): OrderChange => againWith(order, { ...gate, mark: `cut off\n${gate.mark}` });
 /** Its clean copy is to be deleted. The one before has been by then. */
 const leavesClean = ({ cleanId }: StoredOrder): OrderChange => (cleanId === null ? {} : { cleanId: null, leaving: cleanId, leavingSeen: null });
+/** For runs that showed the bug: what failed there had to. Said only once the gate has passed. */
+const asExpected = (results: readonly CheckResult[]): CheckResult[] => results.map((result) => (result.ok ? result : { ...result, expected: true }));
 /** What the model changed, as it is told in the next conversation. */
 const diffOf = ({ files }: Changed): string => files.map(({ path, status, binary, diff }) => diff || `${status}: ${path}${binary ? " (not text)" : ""}\n`).join("");
 /** Why the try before did not count, for the next one. */
@@ -150,7 +148,7 @@ export class Factory {
   saveBrief(space: UserSpace, { id, version, brief }: { id: string; version: number; brief: Brief }): WorkOrder {
     const order = this.#toApprove(space, id);
     if (order.version !== version) throw new UserError("conflict", "This work order has changed. Look again.");
-    return sentOrder(this.#kept.change(space, id, { brief, briefHash: hashBrief(brief) }, { reason: "The brief was edited." }));
+    return sentOrder(this.#kept.change(space, id, { brief, briefHash: hashBrief(brief) }, { reason: "The brief was edited." }), this.#s.workspaceManager);
   }
   approve(space: UserSpace, { id, briefHash }: { id: string; briefHash: string }): WorkOrder {
     if (this.#toApprove(space, id).briefHash !== briefHash) throw new UserError("conflict", "The brief has changed. Read it again.");
@@ -244,7 +242,7 @@ export class Factory {
     if (seen === null) this.#kept.change(space, id, { workspaceId: null }, this.#s.workspaceManager.has(space, workspaceId) ? { reason: staysHere } : undefined);
     else await drop(workspaceId, seen, { workspaceId: null });
   }
-  #sent(space: UserSpace, id: string): WorkOrder { return sentOrder(this.#kept.order(space, id)); }
+  #sent(space: UserSpace, id: string): WorkOrder { return sentOrder(this.#kept.order(space, id), this.#s.workspaceManager); }
   #toApprove(space: UserSpace, id: string): StoredOrder {
     const order = this.#kept.order(space, id);
     if (order.state !== "approve") throw new UserError("conflict", "This work order is in another state now. Look again.");
@@ -547,8 +545,8 @@ export class Factory {
     return this.#aloneIn(space, await this.#quiet(space, order), work);
   }
   async #aloneIn<T>(space: UserSpace, copy: string, work: (copy: string) => Promise<T>): Promise<T> {
-    const manager = this.#s.workspaceManager, tell = () => { this.#s.bus.toUser(space.id, { type: "workspaces.changed" }); };
-    try { return await manager.alone(copy, "checking a work order", () => inUse(this.#s, space, copy), () => { tell(); return work(copy); }); } finally {
+    const manager = this.#s.workspaceManager, tell = () => { for (const type of ["workspaces.changed", "factory.changed"] as const) this.#s.bus.toUser(space.id, { type }); };
+    try { return await manager.alone(copy, checkingOrder, () => inUse(this.#s, space, copy), () => { tell(); return work(copy); }); } finally {
       if (manager.has(space, copy)) manager.measureAfterWork(space, copy);
       tell();
     }
@@ -672,7 +670,7 @@ export class Factory {
       const its: OrderChange = { seen, judged: null, changed: summaryOf(changed) };
       if (gate.ok) {
         const { test = null, shown = [] } = gate;
-        this.#kept.change(space, order.id, { ...its, state: "repair", try: 0, reason: "", test, testHash, shown, conversationId: null, lastOutput: "", lastMark: "" }, { reason: "A new test shows the bug.", conversationId, results });
+        this.#kept.change(space, order.id, { ...its, state: "repair", try: 0, reason: "", test, testHash, shown, conversationId: null, lastOutput: "", lastMark: "" }, { reason: "A new test shows the bug.", conversationId, results: asExpected(results) });
       } else this.#tryAgain(space, order, its, gate, { conversationId, results });
     });
   }
@@ -753,7 +751,7 @@ export class Factory {
       if (!first) return;
       if ("problem" in first) { cannotBe(first.problem); return; }
       const alone = await this.#aloneIn(space, first.workspaceId, (clean) => this.#runAlone(space, clean, settings, test, signal)), shows = cleanGate(alone, shown), now = this.#still(space, order);
-      results.push(...alone.results);
+      results.push(...(shows.ok ? asExpected(alone.results) : alone.results));
       if (!now) return;
       // No repair can mend that.
       if (!shows.ok) { this.#kept.change(space, order.id, { ...leavesClean(now), state: "stopped", reason: shows.reason, lastOutput: shows.output, lastMark: shows.mark }, { conversationId: null, results }); return; }
@@ -788,9 +786,9 @@ export class Factory {
     const { reason, output, mark } = gate, { state, lastMark } = order, tries = state === "clean" ? order.try : order.try + 1, stop = (text: string, why = text) => {
       this.#kept.change(space, order.id, { ...its, state: "stopped", try: tries, reason: text, lastOutput: output, lastMark: mark }, { ...log, reason: why });
     };
-    if (state === "reproduce") { if (tries >= mostTries) { stop(notShown, `${notShown} ${reason}`); return; } }
+    if (state === "reproduce") { if (tries >= mostTries.reproduce) { stop(notShown, `${notShown} ${reason}`); return; } }
     else if (mark === lastMark) { stop(`The same failure came twice: ${reason}`); return; }
-    else if (tries >= mostRepairs) { stop(`Three tries did not pass the checks. ${reason}`); return; }
+    else if (tries >= mostTries.repair) { stop(`Three tries did not pass the checks. ${reason}`); return; }
     this.#kept.change(space, order.id, { ...its, ...againWith(order, gate), try: tries, ...(state === "clean" && { state: "repair" }) }, { ...log, reason });
   }
 }

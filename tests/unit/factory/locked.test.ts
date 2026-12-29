@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { keysIn } from "../../../packages/core/src/factory/keys.ts";
 import { refusalAt } from "../../../packages/core/src/factory/lock-hook.ts";
 import { alwaysLocked, isLocked, isTest, matching, packageFiles } from "../../../packages/core/src/factory/patterns.ts";
 import { propose } from "../../../packages/core/src/factory/propose.ts";
@@ -145,5 +146,25 @@ describe("the proposed settings", () => {
     read.length = 0;
     await proposeWith("a ".repeat(500_000));
     expect(read).toHaveLength(2);
+  });
+});
+
+describe("the files that may hold a key", () => {
+  const folders: Record<string, string[]> = { certs: ["prod.pem", "old/", "readme.md"], "certs/old": ["a.key", "node_modules/"], build: ["out/"], "build/out": ["a.js"] };
+  const list = async (path: string) => {
+    const names = folders[path];
+    if (!names) throw new Error(`${path} was opened.`);
+    return names.map((name) => ({ name: name.replace(/\/$/, ""), kind: name.endsWith("/") ? "folder" as const : "file" as const }));
+  };
+  it("are found inside folders that git ignores too, but not in packages", async () => {
+    expect(await keysIn({ tracked: ["src/a.ts", "src/test.pem"], ignored: [".env", "certs/", "node_modules/", "api/.venv/"], list })).toEqual({ keys: [".env", "certs/old/a.key", "certs/prod.pem", "src/test.pem"], unseen: [], whole: true });
+    expect(await keysIn({ tracked: ["src/a.ts"], ignored: ["build/"], list })).toEqual({ keys: [], unseen: [], whole: true });
+  });
+  it("are not said to be all when a folder could not be read or there was too much", async () => {
+    expect(await keysIn({ tracked: [], ignored: ["closed/", "certs/"], list })).toEqual({ keys: ["certs/old/a.key", "certs/prod.pem"], unseen: ["closed/"], whole: false });
+    // Every folder is begun before one of them is looked through to its end.
+    expect(await keysIn({ tracked: [], ignored: ["build/", "certs/"], list }, { names: 4 })).toEqual({ keys: ["certs/prod.pem"], unseen: ["build/", "certs/"], whole: false });
+    expect(await keysIn({ tracked: [], ignored: ["a.pem", "b.pem", "c.pem"], list }, { ignored: 2 })).toEqual({ keys: ["a.pem", "b.pem"], unseen: [], whole: false });
+    expect(await keysIn({ tracked: ["a.pem", "b.pem"], ignored: [], list }, { keys: 1 })).toEqual({ keys: ["a.pem"], unseen: [], whole: false });
   });
 });

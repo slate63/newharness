@@ -1,9 +1,9 @@
-import type { FactoryLine, Result } from "@newharness/protocol";
+import type { FactoryLine, LineSettings, Result } from "@newharness/protocol";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ModelField } from "../jobs/work-fields.tsx";
 import { RequestError } from "../protocol-client.ts";
-import { call, explain } from "../state/calls.ts";
-import { dropLine, factory, putLine, useLine } from "../state/factory.ts";
+import { attempt, call, explain } from "../state/calls.ts";
+import { dropLine, factory, loadFactory, putLine, useLine } from "../state/factory.ts";
 import { preferences, updatePreferences } from "../state/preferences.ts";
 import { routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
@@ -12,11 +12,9 @@ import { strings } from "../strings.ts";
 import { useAttemptHere } from "../ui/attempt-here.tsx";
 import { Button, IconButton } from "../ui/button.tsx";
 import { ConfirmDialog, Dialog } from "../ui/dialog.tsx";
-import { useDraft } from "../ui/draft.ts";
 import { SelectField, Switch, TextArea, TextField } from "../ui/field.tsx";
 import { formatWait, formatWhen } from "../ui/format.ts";
 import { ActionButton, Loading, Notice } from "../ui/parts.tsx";
-import { tryingChecks } from "./order-words.ts";
 import { draftOfLine, draftProblem, highest, limitNames, longestTry, mostChecks, numberProblem, patternProblem, settingsIn, unknownSettings, usualMinutes, type LineDraft } from "./line-draft.ts";
 import { Results } from "./results.tsx";
 
@@ -30,20 +28,21 @@ export function LineDialog({ id, onClose }: { id: string | null; onClose: () => 
   const line = useLine(saved);
   const [workspaceId, setWorkspaceId] = useState("");
   const at = line?.workspaceId ?? workspaceId;
-  const [found, problem] = useProposal(at);
+  const isTrying = line?.trying ?? false;
+  const { found, start, problem, lookAgain } = useProposal(at, isTrying);
   const [isDirty, setDirty] = useState(false);
-  const isTrying = useWorkspace(at)?.busy === tryingChecks;
   const isGone = saved !== null && line === null;
-  const settings = line?.settings ?? (found?.possible ? (found.settings ?? unknownSettings) : null);
+  const again = <Button small needsServer onClick={lookAgain}>{words.lookAgain}</Button>;
+  const settings = line?.settings ?? start;
   return (
     <Dialog wide title={line ? strings.factory.settingsOf(line.name) : words.new} onClose={onClose} unsaved={isDirty}>
       {isGone ? <p>{words.gone}</p> : (
         <>
           {!line && <><p>{words.lead}</p><WorkspaceChoice value={workspaceId} onChange={setWorkspaceId} /></>}
-          {at && !found && !problem && <Loading label={words.looking} />}
-          {problem && <Notice tone="error">{problem}</Notice>}
+          {at && !found && !problem && !isTrying && <Loading label={words.looking} />}
+          {problem && <Notice tone="error" action={again}>{problem}</Notice>}
           {/* A line that has its commands needs none named, and a try is told of below. */}
-          {found?.problem && !(line && (found.possible || isTrying)) && <Notice tone="warn">{found.problem}</Notice>}
+          {found?.problem && !(line && (found.possible || isTrying)) && <Notice tone="warn" action={found.possible ? undefined : again}>{found.problem}</Notice>}
           {line && <Trying line={line} isDirty={isDirty} />}
           {settings && <LineForm key={at} workspaceId={at} line={line} name={line?.name ?? workspaceName(at)} settings={settings} found={found} onDirty={setDirty} onSaved={setSaved} onClose={onClose} />}
           {!settings && <div className="dialog-actions"><Button onClick={onClose}>{strings.close}</Button></div>}
@@ -54,20 +53,27 @@ export function LineDialog({ id, onClose }: { id: string | null; onClose: () => 
 }
 const workspaceName = (id: string): string => workspaces.get().list?.find((each) => each.id === id)?.name ?? "";
 
-/** What the server finds in the workspace. It is asked again once the workspace is free. */
-function useProposal(workspaceId: string): [Found | null, string | null] {
-  const [state, setState] = useState<{ of: string; found: Found | null; problem: string | null }>({ of: "", found: null, problem: null });
-  const busy = useWorkspace(workspaceId)?.busy;
+/** `start`: the first settings that could be used. What the person writes begins with them, so nothing that is found later takes their place. */
+type Proposal = { of: string; found: Found | null; start: LineSettings | null; problem: string | null };
+/** What the server finds in the workspace. It is asked once, and again after a try or when the person wants it. */
+function useProposal(workspaceId: string, isTrying: boolean): Proposal & { lookAgain: () => void } {
+  const nothing: Proposal = { of: workspaceId, found: null, start: null, problem: null };
+  const [state, setState] = useState(nothing);
+  const [looks, setLooks] = useState(0);
   useEffect(() => {
-    if (!workspaceId) return;
+    if (!workspaceId || isTrying) return;
     let wanted = true;
+    const put = (next: Pick<Proposal, "problem"> & Partial<Proposal>): void => { if (wanted) setState((before) => ({ ...(before.of === workspaceId ? before : { of: workspaceId, found: null, start: null }), ...next })); };
     call("factory.propose", { workspaceId }).then(
-      (found) => { if (wanted) setState({ of: workspaceId, found, problem: null }); },
-      (error: unknown) => { if (wanted) setState({ of: workspaceId, found: null, problem: explain(error) }); },
+      (found) => {
+        put({ found, problem: null });
+        if (wanted && found.possible) setState((before) => ({ ...before, start: before.start ?? found.settings ?? unknownSettings }));
+      },
+      (error: unknown) => { put({ problem: explain(error) }); },
     );
     return () => { wanted = false; };
-  }, [workspaceId, busy]);
-  return state.of === workspaceId ? [state.found, state.problem] : [null, null];
+  }, [workspaceId, isTrying, looks]);
+  return { ...(state.of === workspaceId ? state : nothing), lookAgain: () => { setState((before) => ({ ...before, found: null, problem: null })); setLooks((before) => before + 1); } };
 }
 
 function WorkspaceChoice({ value, onChange }: { value: string; onChange: (id: string) => void }) {
@@ -85,9 +91,8 @@ function WorkspaceChoice({ value, onChange }: { value: string; onChange: (id: st
 
 /** How the checks went on the unchanged code, and the switch that only a passed try opens. All of it is what the server says, because a try outlasts this page. */
 function Trying({ line, isDirty }: { line: FactoryLine; isDirty: boolean }) {
-  const { id, workspaceId, settings, on, problem, tried } = line;
+  const { id, workspaceId, settings, on, problem, tried, trying: isTrying } = line;
   const busy = useWorkspace(workspaceId)?.busy ?? "";
-  const isTrying = busy === tryingChecks;
   const git = useStore(preferences, (state) => state.settings?.git ?? null);
   const [author, setAuthor] = useState({ name: git?.name ?? "", email: git?.email ?? "" });
   const [wentWrong, attemptHere] = useAttemptHere();
@@ -104,9 +109,11 @@ function Trying({ line, isDirty }: { line: FactoryLine; isDirty: boolean }) {
   const authorProblem = needsAuthor && !(author.name.trim() && author.email.trim()) ? strings.passwords.required : null;
   return (
     <Fields title={words.state}>
-      {isTrying ? <p className="live-line" role="status"><span className="spinner" aria-hidden="true" />{words.trying}</p>
-        : <p>{!tried ? words.notTried : (tried.ok ? words.passed : words.failed)(formatWhen(tried.at))}</p>}
-      {!isTrying && problem && <Notice tone="error">{problem}</Notice>}
+      {/* One element for a try and for how it ended, so that both are read out. */}
+      <div role="status">
+        {isTrying ? <p className="live-line"><span className="spinner" aria-hidden="true" />{words.trying}</p> : <p>{!tried ? words.notTried : (tried.ok ? words.passed : words.failed)(formatWhen(tried.at))}</p>}
+        {!isTrying && problem && <Notice tone="error">{problem}</Notice>}
+      </div>
       {!isTrying && tried && (tried.ok ? <details><summary>{strings.factory.log.checks(tried.results.length)}</summary><Results results={tried.results} /></details> : <Results results={tried.results} />)}
       <p className="help">{words.tryHelp(formatWait(longestTry(settings) * 60))}{on && ` ${words.tryWasOn}`}</p>
       <div className="row-actions"><ActionButton small look={tried?.ok ? "plain" : "primary"} busyLabel={strings.factory.states.trying} blocked={isTrying ? strings.factory.states.trying : isDirty ? words.saveFirst : isBusy} action={tryNow}>{words.try}</ActionButton></div>
@@ -130,27 +137,56 @@ function Fields({ title, help, children }: { title: string; help?: ReactNode; ch
   return <section className="factory-fields" aria-labelledby={id}><h3 id={id}>{title}</h3>{help && <p className="help">{help}</p>}{children}</section>;
 }
 
+const same = (a: LineDraft, b: LineDraft): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Files that a copy would hold and that may be nobody's business. "None" is said only when everything was looked at. */
+function Keys({ found: { keys, unseen, whole } }: { found: Found }) {
+  if (whole && keys.length === 0) return <p className="help">{words.noKeys} {words.notPackages}</p>;
+  const names = (paths: string[]): ReactNode => <ul className="names">{paths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>;
+  return (
+    <Notice tone="warn">
+      {keys.length > 0 ? <><p>{words.keys}</p>{names(keys)}</> : <p>{words.keysUnknown}</p>}
+      {unseen.length > 0 && <><p>{words.unseen}</p>{names(unseen)}</>}
+      <p>{!whole && keys.length > 0 && `${words.moreKeys} `}{words.notPackages}</p>
+    </Notice>
+  );
+}
+
 function LineForm({ workspaceId, line, name, settings, found, onDirty, onSaved, onClose }: {
   workspaceId: string; line: FactoryLine | null; name: string; settings: FactoryLine["settings"]; found: Found | null; onDirty: (dirty: boolean) => void; onSaved: (id: string) => void; onClose: () => void;
 }) {
-  const kept = draftOfLine(name, settings);
-  const [draft, setDraft] = useDraft(kept);
+  /** The line as it was when the person began to change it. */
+  const [base, setBase] = useState(line);
+  const now = draftOfLine(line?.name ?? name, line?.settings ?? settings), from = base ? draftOfLine(base.name, base.settings) : now;
+  const [draft, setDraft] = useState(now);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [wentWrong, attemptHere] = useAttemptHere();
   const change = (next: Partial<LineDraft>): void => setDraft((before) => ({ ...before, ...next }));
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(kept);
+  const isDirty = !same(draft, from), isNewer = line !== null && line.version > (base?.version ?? 0);
+  // A try and the switch count as changes of the line too, but leave what is written here as it was.
+  const isOther = isNewer && !busy && isDirty && !same(now, from) && !same(now, draft);
+  const follow = (): void => { setBase(line); setDraft(now); };
+  if (isNewer && !busy && !isOther) { if (same(now, from)) setBase(line); else follow(); }
   useEffect(() => { onDirty(isDirty); }, [isDirty, onDirty]);
   const missing = draftProblem(draft);
-  const blocked = busy ? strings.saving : line && !isDirty ? strings.saved : (missing ?? (found && !found.possible ? found.problem : null));
+  const blocked = busy ? strings.saving : line && !isDirty ? strings.saved : isOther ? words.chooseSettings : (missing ?? (found && !found.possible ? found.problem : null));
   const save = async (): Promise<void> => {
     setBusy(true);
-    const next = await attemptHere(() => call("factory.saveLine", { ...(line && { id: line.id }), workspaceId, name: draft.name.trim(), settings: settingsIn(draft) }));
+    const next = await attemptHere(async () => {
+      try { return await call("factory.saveLine", { ...(base && { id: base.id, version: base.version }), workspaceId, name: draft.name.trim(), settings: settingsIn(draft) }); } catch (error) {
+        // It can have changed without a word, so it is asked for anew.
+        void attempt(loadFactory, () => undefined);
+        throw error;
+      }
+    });
+    if (next) {
+      setBase(next);
+      setDraft(draftOfLine(next.name, next.settings));
+      putLine(next);
+      onSaved(next.id);
+    }
     setBusy(false);
-    if (!next) return;
-    putLine(next);
-    setDraft(draftOfLine(next.name, next.settings));
-    onSaved(next.id);
   };
   const remove = async (): Promise<void> => {
     if (!line) return;
@@ -162,7 +198,7 @@ function LineForm({ workspaceId, line, name, settings, found, onDirty, onSaved, 
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (blocked === null) void save(); }}>
       <Notice tone="warn"><p>{words.runs}</p><p>{words.fetches}</p></Notice>
-      {found?.possible && (found.keys.length > 0 ? <Notice tone="warn"><p>{words.keys}</p><ul className="names">{found.keys.map((path) => <li key={path}><code>{path}</code></li>)}</ul></Notice> : <p className="help">{words.noKeys}</p>)}
+      {found?.possible && <Keys found={found} />}
       <TextField label={words.name} value={draft.name} onChange={(next) => change({ name: next })} maxLength={120} />
       <Fields title={words.checks} help={words.checksHelp}>
         {checks.length === 0 && <p className="empty">{words.noChecks}</p>}
@@ -197,6 +233,7 @@ function LineForm({ workspaceId, line, name, settings, found, onDirty, onSaved, 
       </Fields>
       <p className="help">{words.counts}</p>
       {wentWrong}
+      {isOther && <div role="alert"><Notice tone="warn"><p>{words.changed}</p><div className="row-actions"><Button small onClick={() => setBase(line)}>{words.keep}</Button><Button small onClick={follow}>{words.take}</Button></div></Notice></div>}
       <div className="dialog-actions dialog-actions-stay">
         {line && <Button look="quiet" className="factory-delete" needsServer onClick={() => setDeleting(true)}>{words.delete}</Button>}
         <Button onClick={onClose}>{line && !isDirty ? strings.close : strings.cancel}</Button>

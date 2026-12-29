@@ -29,13 +29,17 @@ export const LineSettings = z.object({
   models: z.object({ brief: ModelRef.nullable(), work: ModelRef.nullable() }),
 });
 export type LineSettings = z.infer<typeof LineSettings>;
-/** `reason` says why it did not pass, and `output` is the end of what it wrote. */
-export const CheckResult = z.object({ name: z.string(), command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable(), ms: z.number(), reason: z.string(), output: z.string().max(16_000) });
+/** How often the model may try to show the bug, and to repair it. */
+export const mostTries = { reproduce: 2, repair: 3 } as const;
+/** `reason` says why it did not pass, and `output` is the end of what it wrote. `expected`: it did not pass, and the server took that as showing the bug. */
+export const CheckResult = z.object({
+  name: z.string(), command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable(), ms: z.number(), reason: z.string(), output: z.string().max(16_000), expected: z.literal(true).optional(),
+});
 export type CheckResult = z.infer<typeof CheckResult>;
-/** What a workspace has for its work orders. `base`: the branch they begin on. `tried`: how the checks went on the unchanged code. */
+/** What a workspace has for its work orders. `base`: the branch they begin on. `tried`: how the checks went on the unchanged code. `trying`: they run now. */
 export const FactoryLine = z.object({
   id, version: z.number().int(), workspaceId: id, name: z.string(), base: z.string(), settings: LineSettings, on: z.boolean(), problem: z.string(),
-  tried: z.object({ at: time, ok: z.boolean(), results: z.array(CheckResult) }).nullable(),
+  tried: z.object({ at: time, ok: z.boolean(), results: z.array(CheckResult) }).nullable(), trying: z.boolean(),
 });
 export type FactoryLine = z.infer<typeof FactoryLine>;
 /** `show`: how the bug can be seen. `statements`: what must hold afterwards. */
@@ -50,11 +54,11 @@ export type Asks = z.infer<typeof Asks>;
 /** One line of an order's log, which is only added to. */
 export const OrderLog = z.object({ seq: z.number().int(), at: time, state: OrderState, reason: z.string(), conversationId: id.nullable(), commit: z.string().nullable(), results: z.array(CheckResult) });
 export type OrderLog = z.infer<typeof OrderLog>;
-/** One bug, from its report to the checked repair. `base` is the commit it began on, `workspaceId` its copy, and `test` the file that shows the bug. */
+/** One bug, from its report to the checked repair. `base` is the commit it began on, `workspaceId` its copy, and `test` the file that shows the bug. `checking`: programs check it now. */
 export const WorkOrder = z.object({
   id, number: z.number().int(), version: z.number().int(), lineId: id, title: z.string(), report: z.string(), state: OrderState, asks: Asks.nullable(), reason: z.string(), try: z.number().int(),
   brief: Brief.nullable(), briefHash: z.string().nullable(), base: z.string().nullable(), branch: z.string().nullable(), workspaceId: id.nullable(), conversationId: id.nullable(), test: z.string().nullable(),
-  changed: z.object({ files: z.number().int(), lines: z.number().int(), paths: z.array(z.string()) }).nullable(), commit: z.string().nullable(), createdAt: time, changedAt: time,
+  changed: z.object({ files: z.number().int(), lines: z.number().int(), paths: z.array(z.string()) }).nullable(), commit: z.string().nullable(), checking: z.boolean(), createdAt: time, changedAt: time,
 });
 export type WorkOrder = z.infer<typeof WorkOrder>;
 
@@ -63,9 +67,11 @@ export const factoryMethods = {
   /**
    * Commands and patterns that fit the workspace, for the person to look at. Nothing is saved. `possible`: the workspace can have a line now, so without
    * `settings` the person writes them. `keys`: files whose names say that they may hold a key, also those that git ignores. Copies get them too.
+   * `whole`: these are all there are, not counting installed packages. `unseen`: folders that were not looked through to the end.
    */
-  "factory.propose": method(z.object({ workspaceId: id }), z.object({ possible: z.boolean(), settings: LineSettings.nullable(), problem: z.string(), keys: z.array(z.string()) })),
-  "factory.saveLine": method(z.object({ id: id.optional(), workspaceId: id, name: z.string().trim().min(1).max(120), settings: LineSettings }), FactoryLine),
+  "factory.propose": method(z.object({ workspaceId: id }), z.object({ possible: z.boolean(), settings: LineSettings.nullable(), problem: z.string(), keys: z.array(z.string()), unseen: z.array(z.string()), whole: z.boolean() })),
+  /** With the `id` of a line goes the `version` that was changed, so that nothing is saved over what came since. */
+  "factory.saveLine": method(z.object({ id: id.optional(), version: z.number().int().optional(), workspaceId: id, name: z.string().trim().min(1).max(120), settings: LineSettings }), FactoryLine),
   "factory.deleteLine": method(z.object({ id }), done),
   /** Runs the checks and tests once on the unchanged code. A line can be switched on only when they passed. */
   "factory.tryChecks": method(z.object({ id }), FactoryLine),
@@ -91,6 +97,6 @@ export const factoryAccess = {
   "factory.approve": "browser", "factory.release": "browser", "factory.goOn": "browser", "factory.turnDown": "browser", "factory.deleteOrder": "browser",
 } as const satisfies AccessOf<typeof factoryMethods>;
 export const factoryEvents = [
-  /** A line or a work order was made, changed or deleted. */
+  /** A line or a work order was made, changed or deleted, or its checks began or ended. */
   z.object({ type: z.literal("factory.changed") }),
 ] as const;

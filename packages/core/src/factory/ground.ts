@@ -11,7 +11,7 @@ import { FileError, openFiles } from "../workspace/files.ts";
 import { type Changed, named } from "./gates.ts";
 import type { Judge } from "./judge.ts";
 import { packagesHash } from "./propose.ts";
-import { type FactoryStore, factoryStore, type StoredLine, type StoredOrder } from "./store.ts";
+import { checkingOrder, type FactoryStore, factoryStore, type StoredLine, type StoredOrder } from "./store.ts";
 
 /** A copy that work is done in: its branch, and the saved state of its files at the base. */
 export type Place = { workspaceId: string; branch: string; held: string };
@@ -88,7 +88,7 @@ export function groundOf(services: Services, judge: Judge, kept: FactoryStore = 
     if (!author) throw new UserError("conflict", "Enter your name and address for commits first.");
     return author;
   };
-  const checking = <T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> => manager.alone(id, "checking a work order", () => inUse(services, space, id), work);
+  const checking = <T>(space: UserSpace, id: string, work: () => Promise<T>): Promise<T> => manager.alone(id, checkingOrder, () => inUse(services, space, id), work);
 
   const ground: Ground = {
     base: async (space, { workspaceId, base, on, packages }) => {

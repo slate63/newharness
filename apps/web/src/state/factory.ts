@@ -1,6 +1,7 @@
 import type { FactoryLine, OrderLog, WorkOrder } from "@newharness/protocol";
 import { groupOrders } from "../factory/groups.ts";
 import type { BriefDraft } from "../factory/brief-draft.ts";
+import { RequestError } from "../protocol-client.ts";
 import { attempt, call, explain } from "./calls.ts";
 import { onLeft, onPushed } from "./session.ts";
 import { createStore, useStore } from "./store.ts";
@@ -18,7 +19,10 @@ async function loadOpened(): Promise<void> {
   const id = factory.get().opened?.id;
   if (id === undefined) return;
   const put = (found: Partial<Opened>): void => factory.set((state) => (state.opened?.id === id ? { ...state, opened: { ...state.opened, problem: null, ...found } } : state));
-  try { put(await call("factory.order", { id })); } catch (error) { put({ problem: explain(error) }); }
+  try { put(await call("factory.order", { id })); } catch (error) {
+    // One that was deleted somewhere else cannot be acted on any more, so nothing of it stays.
+    put({ ...(error instanceof RequestError && error.code === "not-found" && { order: null, log: [] }), problem: explain(error) });
+  }
 }
 async function loadAll(): Promise<void> {
   const [lines, orders] = await Promise.all([call("factory.lines", {}), call("factory.orders", {}), loadOpened()]);

@@ -344,21 +344,23 @@ function lineThatIsOn(check: Judge["check"], more = false) {
   const before = { name: "Sums", base: "main", settings, on: true, problem: "", tried: { at: "then", ok: true, results: [] }, packages: "before" };
   const row = { id: "l", version: 1, workspace_id: "w", body: JSON.stringify(before) };
   const db = {
-    get: (sql: string) => (sql.startsWith("SELECT 1") ? undefined : { ...row }),
+    get: (sql: string) => (sql.startsWith("SELECT 1") ? undefined : { ...row }), all: () => [{ ...row }],
     run: (_sql: string, ...[, , , body]: string[]) => { row.version++; row.body = body as string; return 1; },
   };
   const files = { search: async () => ({ hits: ["package.json", "src/a.test.ts"], more }), hash: async () => "hash" };
+  let doing: string | undefined;
   const workspaceManager = {
-    refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => undefined, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
-    alone: (_id: string, _doing: string, _inUse: () => unknown, work: () => Promise<unknown>) => work(),
+    refuseDelete: [], kind: () => "clone", copyInfo: () => undefined, doing: () => doing, trusted: () => true, branch: () => "main", git: () => ({ status: async () => [] }), files: () => files, measureAfterWork: () => {},
+    alone: async (_id: string, what: string, _inUse: () => unknown, work: () => Promise<unknown>) => { doing = what; try { return await work(); } finally { doing = undefined; } },
   };
   const services = { spaces: {}, bus: { toUser: () => {} }, accounts: { audit: () => {}, user: () => undefined }, jobs: { owners: new Map() }, workspaceManager } as unknown as Services, caller = { user: { username: "ada" }, space: { id: "u", db } } as unknown as Caller;
   const judge: Judge = { offered: () => ({ ok: true }), check, test: async () => ({ result: passes, report: { tests: [{ key: "a\nb\nc", passed: 1, failed: 0, skipped: 0 }], outside: [], failures: [] } }) };
   const { handlers, close } = factoryOf({ judge }).create(services);
   return {
     line: () => JSON.parse(row.body) as StoredLine, close: async () => close?.(), tryChecks: async () => handlers?.["factory.tryChecks"]?.run({ id: "l" }, caller, services),
+    shown: async () => handlers?.["factory.lines"]?.run({}, caller, services),
     switchOff: async () => handlers?.["factory.switchLine"]?.run({ id: "l", on: false }, caller, services),
-    save: async (change: Partial<LineSettings>) => handlers?.["factory.saveLine"]?.run({ id: "l", workspaceId: "w", name: "Sums", settings: { ...settings, ...change } }, caller, services),
+    save: async (change: Partial<LineSettings>, version = row.version) => handlers?.["factory.saveLine"]?.run({ id: "l", version, workspaceId: "w", name: "Sums", settings: { ...settings, ...change } }, caller, services),
   };
 }
 /** One run of the tests with this report, after checks with these names. The first that is named in `fails` did not pass. */
@@ -580,6 +582,11 @@ describe("a line that is on and is tried again", () => {
     expect(h.line()).toMatchObject({ on: true, problem: "", tried: { ok: true, results: [{ ok: true }, { ok: true }, { ok: true }] } });
     expect(h.line().packages).not.toBe("before");
   });
+  it("says that it is tried only while it is", async () => {
+    const trying: unknown[] = [], h = lineThatIsOn(async () => { trying.push(await h.shown()); return passes; });
+    await h.tryChecks();
+    expect([...trying, await h.shown()]).toMatchObject([[{ trying: true }], [{ trying: false }]]);
+  });
   it("is off and counts as not tried when the try is cut off", async () => {
     const h = lineThatIsOn(async () => { throw new Error("cut off"); });
     await expect(h.tryChecks()).rejects.toThrow("cut off");
@@ -619,6 +626,14 @@ describe("a line that is on and is tried again", () => {
   });
 });
 describe("the settings of a line", () => {
+  it("are not saved over others that were saved meanwhile", async () => {
+    const h = lineThatIsOn(async () => passes);
+    await h.save({ locked: ["a.ts"] }, 1);
+    await expect(h.save({ locked: ["b.ts"] }, 1)).rejects.toMatchObject({ code: "conflict", message: "This line has changed. Look again." });
+    expect(h.line().settings.locked).toEqual(["a.ts"]);
+    await h.save({ locked: ["b.ts"] });
+    expect(h.line().settings.locked).toEqual(["b.ts"]);
+  });
   it.each([
     ["{file} in the command for all tests", { tests: { ...settings.tests, all: "x {file} {report}" } }, "The command for all tests cannot have {file}, which stands for a single test file."],
     ["patterns with too many choices", { locked: Array.from({ length: 6 }, (_, index) => `${index}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}`) }, "The patterns stand for 385 different ones when each choice in braces is counted, and the most is 300. Use fewer choices."],

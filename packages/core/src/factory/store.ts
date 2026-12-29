@@ -9,9 +9,9 @@ import { isBuilding, mayFollow, steps } from "./states.ts";
 /** How often one test ran and how. `key`: its file, class and name, joined by a newline. */
 export type TestCount = { key: string; passed: number; failed: number; skipped: number };
 /** A line with what is never sent. */
-export type StoredLine = FactoryLine & { /** Hash of the package files when the checks last passed. */ packages: string | null };
+export type StoredLine = Omit<FactoryLine, "trying"> & { /** Hash of the package files when the checks last passed. */ packages: string | null };
 /** An order with what is never sent. */
-export type StoredOrder = WorkOrder & {
+export type StoredOrder = Omit<WorkOrder, "checking"> & {
   /** Those of the line as they were when it began. */
   settings: LineSettings | null;
   /** The saved state of the files at the base. */
@@ -47,11 +47,17 @@ const fresh: Omit<OrderBody, "title" | "report"> = {
 /** Without `tests`, which only the gates read. */
 const columns = "id, number, version, created_at, updated_at, line_id, state, workspace_id, body";
 
+/** What a workspace is busy with while a line is tried, and a copy while an order is checked there. */
+export const tryingChecks = "trying the checks", checkingOrder = "checking a work order";
+type Manager = Pick<Services["workspaceManager"], "doing">;
 /** What a page may see of a line. */
-export const sentLine = ({ id, version, workspaceId, name, base, settings, on, problem, tried }: StoredLine): FactoryLine => ({ id, version, workspaceId, name, base, settings, on, problem, tried });
+export const sentLine = ({ id, version, workspaceId, name, base, settings, on, problem, tried }: StoredLine, manager: Manager): FactoryLine =>
+  ({ id, version, workspaceId, name, base, settings, on, problem, tried, trying: manager.doing(workspaceId) === tryingChecks });
 /** What a page may see of an order. */
-export const sentOrder = ({ id, number, version, lineId, title, report, state, asks, reason, try: tries, brief, briefHash, base, branch, workspaceId, conversationId, test, changed, commit, createdAt, changedAt }: StoredOrder): WorkOrder =>
-  ({ id, number, version, lineId, title, report, state, asks, reason, try: tries, brief, briefHash, base, branch, workspaceId, conversationId, test, changed, commit, createdAt, changedAt });
+export const sentOrder = ({ id, number, version, lineId, title, report, state, asks, reason, try: tries, brief, briefHash, base, branch, workspaceId, conversationId, test, changed, commit, cleanId, createdAt, changedAt }: StoredOrder, manager: Manager): WorkOrder => ({
+  id, number, version, lineId, title, report, state, asks, reason, try: tries, brief, briefHash, base, branch, workspaceId, conversationId, test, changed, commit, createdAt, changedAt,
+  checking: [workspaceId, cleanId].some((copy) => copy !== null && manager.doing(copy) === checkingOrder),
+});
 
 /** Lines, work orders and their log, in the person's own tables. */
 export class FactoryStore {

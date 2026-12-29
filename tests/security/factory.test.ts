@@ -157,12 +157,14 @@ describe("a line", () => {
 
   it("is switched on, with the password, once the proposed checks passed on the unchanged code", async () => {
     const manifest = JSON.stringify({ type: "module", scripts: { test: "node --test", lint: "node scripts/lint.mjs" } });
-    const { ada, services, space, workspaceId, folder, find, trust } = await startCloned({ ...sum, "src/sum.test.mjs": testOf(2), "package.json": manifest, "scripts/lint.mjs": 'console.log("nothing wrong");\n', ".gitignore": "src/.env\n" });
+    const { ada, services, space, workspaceId, folder, find, trust } = await startCloned({ ...sum, "src/sum.test.mjs": testOf(2), "package.json": manifest, "scripts/lint.mjs": 'console.log("nothing wrong");\n', ".gitignore": "src/.env\ncerts/\n" });
     await trust();
     // Git ignores it, and a copy has it all the same.
     writeFileSync(join(folder, "src/.env"), "TOKEN=x\n");
+    mkdirSync(join(folder, "certs/old"), { recursive: true });
+    writeFileSync(join(folder, "certs/old/prod.pem"), "x\n");
     const { settings, ...found } = await ada.call("factory.propose", { workspaceId });
-    expect({ settings, ...found }).toMatchObject({ possible: true, problem: "", keys: ["src/.env"], settings: { checks: [{ name: "lint", command: "npm run lint" }], tests: { all: node, one: `${node} {file}` }, locked: ["scripts/lint.mjs"] } });
+    expect({ settings, ...found }).toMatchObject({ possible: true, problem: "", keys: ["certs/old/prod.pem", "src/.env"], unseen: [], whole: true, settings: { checks: [{ name: "lint", command: "npm run lint" }], tests: { all: node, one: `${node} {file}` }, locked: ["scripts/lint.mjs"] } });
     const save = { workspaceId, name: "Sums", settings: { ...settings as LineSettings, checks: [...(settings as LineSettings).checks, { name: "slow", command: "sleep 3", minutes: 1 }] } };
     const { id } = await ada.confirmed("factory.saveLine", save);
 
@@ -184,13 +186,13 @@ describe("a line", () => {
       { user: "ada", action: "factory line saved", detail: "Sums" }, { user: "ada", action: "factory line switched on", detail: "Sums" },
     ]);
 
-    const { packages } = factoryStore(services).line(space, id), hash = () => packagesHash(services, space, workspaceId);
+    const { packages, version } = factoryStore(services).line(space, id), hash = () => packagesHash(services, space, workspaceId);
     writeFileSync(join(folder, "src/other.mjs"), "");
     expect(await hash()).toBe(packages);
     writeFileSync(join(folder, "package.json"), `${manifest}\n`);
     expect(await hash()).not.toBe(packages);
     // What was tried is no longer what would run.
-    expect(await ada.confirmed("factory.saveLine", { ...save, id })).toMatchObject({ on: false, tried: null });
+    expect(await ada.confirmed("factory.saveLine", { ...save, id, version })).toMatchObject({ on: false, tried: null });
   }, 120_000);
 
   it("cannot be switched on with a test that fails, also when its command ends well", async () => {

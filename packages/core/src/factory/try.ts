@@ -8,16 +8,16 @@ import { judged, named } from "./gates.ts";
 import type { Judge } from "./judge.ts";
 import { isTest, matching } from "./patterns.ts";
 import { filesOf, packagesHash } from "./propose.ts";
-import type { FactoryStore, StoredLine } from "./store.ts";
+import { type FactoryStore, type StoredLine, tryingChecks } from "./store.ts";
 
 /** Runs everything a line has once on the unchanged code, with nobody else at work in the workspace, and keeps how it went. */
 export async function tryLine(s: Services, kept: FactoryStore, judge: Judge, space: UserSpace, id: string, signal: AbortSignal): Promise<StoredLine> {
   const { workspaceId, base, settings } = kept.line(space, id), manager = s.workspaceManager;
   const may = judge.offered(space, workspaceId);
   if (!may.ok) throw new UserError("unavailable", may.reason);
-  const git = manager.git(space, workspaceId), tell = () => s.bus.toUser(space.id, { type: "workspaces.changed" });
+  const git = manager.git(space, workspaceId), tell = () => { for (const type of ["workspaces.changed", "factory.changed"] as const) s.bus.toUser(space.id, { type }); };
   try {
-    return await manager.alone(workspaceId, "trying the checks", () => inUse(s, space, workspaceId), async () => {
+    return await manager.alone(workspaceId, tryingChecks, () => inUse(s, space, workspaceId), async () => {
       tell();
       if (manager.branch(space, workspaceId) !== base) throw new UserError("conflict", `The workspace is not on its base branch ${base}.`);
       if ((await git.status()).length) throw new UserError("conflict", "The workspace has changes that are not committed.");

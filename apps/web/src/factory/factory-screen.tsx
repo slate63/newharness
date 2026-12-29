@@ -4,7 +4,6 @@ import { ScreenHead } from "../conversation/conversation-screen.tsx";
 import { factory } from "../state/factory.ts";
 import { routeAddress } from "../state/route.ts";
 import { useStore } from "../state/store.ts";
-import { useWorkspace } from "../state/workspaces.ts";
 import { strings } from "../strings.ts";
 import { Button } from "../ui/button.tsx";
 import { formatAgo } from "../ui/format.ts";
@@ -13,7 +12,7 @@ import { StateMark } from "../ui/state-mark.tsx";
 import { groupOrders } from "./groups.ts";
 import { LineDialog } from "./line-dialog.tsx";
 import { NewOrderDialog } from "./new-order-dialog.tsx";
-import { standOf, tryingChecks } from "./order-words.ts";
+import { standOf } from "./order-words.ts";
 import "../styles/factory.css";
 
 const words = strings.factory;
@@ -48,8 +47,7 @@ export function FactoryScreen() {
 
 function Line({ line, orders, onSettings }: { line: FactoryLine; orders: WorkOrder[]; onSettings: () => void }) {
   const id = useId();
-  const { name, base, on, problem, tried } = line;
-  const isTrying = useWorkspace(line.workspaceId)?.busy === tryingChecks;
+  const { name, base, on, problem, tried, trying } = line;
   const groups = groupOrders(orders);
   // It speaks for the others of the line, too.
   const why = groups.waiting.find(({ asks }) => asks !== null)?.asks?.text;
@@ -58,11 +56,11 @@ function Line({ line, orders, onSettings }: { line: FactoryLine; orders: WorkOrd
       <div className="factory-line-head">
         <div>
           <h2 id={id}><bdi>{name}</bdi> <Badge>{words.experimental}</Badge></h2>
-          <p className="facts"><StateMark shape={isTrying ? "busy" : on ? "ready" : "off"} label={isTrying ? words.states.trying : on ? words.states.on : words.states.off} /><bdi>{words.branch(base)}</bdi></p>
+          <p className="facts"><StateMark shape={trying ? "busy" : on ? "ready" : "off"} label={trying ? words.states.trying : on ? words.states.on : words.states.off} /><bdi>{words.branch(base)}</bdi></p>
         </div>
         <Button small icon="settings" aria-label={words.settingsOf(name)} onClick={onSettings}>{words.lineSettings}</Button>
       </div>
-      {!on && !isTrying && <Notice tone="warn">{problem ? <>{problem} </> : null}{tried?.ok ? words.offReady : words.offNeedsTry}</Notice>}
+      {!on && !trying && <Notice tone="warn">{problem ? <>{problem} </> : null}{tried?.ok ? words.offReady : words.offNeedsTry}</Notice>}
       {orders.length === 0 || groupNames.every((each) => groups[each].length === 0) ? <p className="empty">{words.noOrders}</p> : groupNames.map((each) => groups[each].length > 0 && (
         <Group key={each} title={words.groups[each]} count={groups[each].length}>
           {each === "waiting" && why && <Notice tone="warn">{why}</Notice>}

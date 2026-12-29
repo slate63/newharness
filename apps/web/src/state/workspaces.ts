@@ -19,4 +19,6 @@ export function putWorkspace(workspace: Workspace): void {
 }
 /** Runs a request whose answer is the changed workspace. A problem becomes a message. */
 export const changeWorkspace = (request: Promise<Workspace>): Promise<boolean | undefined> => attempt(async () => { putWorkspace(await request); return true; });
+/** Whether it is there, as far as is known: not before the list is loaded. */
+export const useIsThere = (id: string | null): boolean => useStore(workspaces, ({ list }) => list?.some((each) => each.id === id) ?? false);
 export const useWorkspace = (id: string | null | undefined): Workspace | null => useStore(workspaces, ({ list }) => list?.find((each) => each.id === id) ?? null);

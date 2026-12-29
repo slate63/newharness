@@ -118,14 +118,16 @@ export class HookStore {
   #secretName(id: string): string { return `hook:${id}`; }
   secretOf(space: UserSpace, id: string): string | undefined { return this.#s.secrets.get(space.id, this.#secretName(id)); }
 
-  #made(space: UserSpace, row: Row): Entry {
-    const draft = JSON.parse(String(row.body)) as HookDraft & { hasSecret?: boolean };
+  /** Undefined for one that comes from a file: of those the table keeps only that they are switched on. */
+  #made(row: Row): Entry | undefined {
+    const draft = JSON.parse(String(row.body)) as HookDraft & { hasSecret?: boolean; file?: boolean };
+    if (draft.file) return undefined;
     const { hasSecret = false, ...hook } = draft;
     const placeId = row.project_id === null ? null : String(row.project_id);
     return { covered: [], shown: { ...hook, id: String(row.id), version: Number(row.version), source: placeId ? "project" : "user", placeId, enabled: row.enabled === 1, state: "ready", why: "", changed: false, hash: String(row.hash), unused: [], files: [], hasSecret, shape: null } };
   }
   #madeIn(space: UserSpace, projectId: string | null): Entry[] {
-    return space.db.all("SELECT * FROM hooks WHERE coalesce(project_id, '') = ? AND body::jsonb->>'file' IS NULL ORDER BY place, id", projectId ?? "").map((row) => this.#made(space, row));
+    return space.db.all("SELECT * FROM hooks WHERE coalesce(project_id, '') = ? ORDER BY place, id", projectId ?? "").flatMap((row) => this.#made(row) ?? []);
   }
   /** `only`: the files of the others are not read. */
   #ofFiles(space: UserSpace, place: HookPlace, { source, list }: HookSource, only: (id: string, hook: FileHook) => boolean = () => true): Entry[] {
@@ -168,8 +170,8 @@ export class HookStore {
     });
   }
   #get(space: UserSpace, id: string): Entry {
-    const row = space.db.get("SELECT * FROM hooks WHERE id = ? AND body::jsonb->>'file' IS NULL", id);
-    if (row) return this.#made(space, row);
+    const row = space.db.get("SELECT * FROM hooks WHERE id = ?", id), made = row && this.#made(row);
+    if (made) return made;
     const [placeId, rest] = id.split(":");
     const entry = placeId && rest ? this.sources.flatMap((source) => this.#ofFiles(space, { workspaceId: placeId }, source, (each) => each === id)).find(({ shown }) => shown.id === id) : undefined;
     if (!entry) throw notFound("hook");
@@ -300,8 +302,8 @@ export class HookStore {
   isOff(space: UserSpace, id: string): boolean { const [placeId, rest] = id.split(":"); return placeId !== undefined && rest !== undefined && this.sources.some((source) => source.isOff?.(space, placeId) === true); }
   /** For a project, a workspace or a plugin that is gone: its hooks, their secrets and what was agreed to. Says whether there was anything. */
   removePlace(space: UserSpace, placeId: string): boolean {
-    const gone = space.db.all("SELECT id, body::jsonb->>'hasSecret' AS secret FROM hooks WHERE project_id = ? OR starts_with(id, ?)", placeId, `${placeId}:`);
-    for (const { id, secret } of gone) if (secret === "true") this.#s.secrets.delete(space.id, this.#secretName(String(id)));
+    const gone = space.db.all("SELECT id, body FROM hooks WHERE project_id = ? OR starts_with(id, ?)", placeId, `${placeId}:`);
+    for (const { id, body } of gone) if ((JSON.parse(String(body)) as { hasSecret?: boolean }).hasSecret) this.#s.secrets.delete(space.id, this.#secretName(String(id)));
     space.db.transaction(() => {
       space.db.run("DELETE FROM hooks WHERE project_id = ? OR starts_with(id, ?)", placeId, `${placeId}:`);
       new Agreements(space.db).forgetBelow(agreedHook, `${placeId}:`);
@@ -314,7 +316,8 @@ export class HookStore {
 export function hookHosts(services: Pick<Services, "accounts" | "mayReach" | "spaces">): string[] {
   const { accounts, mayReach, spaces } = services;
   return [...new Set(accounts.users().filter((user) => !user.disabled).flatMap(({ id }) => spaces.get(id).db
-    .all("SELECT id, coalesce(body::jsonb->>'url', body::jsonb->'action'->>'url') AS url FROM hooks WHERE enabled = 1 AND (body::jsonb->>'url' IS NOT NULL OR body::jsonb->'action'->>'kind' = 'address')")
+    .all("SELECT id, body FROM hooks WHERE enabled = 1")
+    .flatMap(({ id: hookId, body }) => { const { url, action } = JSON.parse(String(body)) as { url?: string; action?: HookDraft["action"] }, address = url ?? (action?.kind === "address" ? action.url : undefined); return address === undefined ? [] : [{ id: hookId, url: address }]; })
     .filter((row) => !hooksOf(services).isOff(spaces.get(id), String(row.id)))
     .flatMap((row) => { const url = URL.parse(String(row.url)); return url && mayReach(id, url.hostname, portOf(url)) ? [`${url.hostname.replace(/\.$/, "")}:${portOf(url)}`] : []; })))];
 }

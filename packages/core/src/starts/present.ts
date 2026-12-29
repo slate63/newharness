@@ -6,8 +6,8 @@ export const present = (space: UserSpace, conversationId: string): boolean => sp
 
 /** The start that began this conversation, or the one it helps, also when the start is gone by now. */
 export function startIdOf(space: UserSpace, conversationId: string): string | null {
-  const row = space.db.get("SELECT body::jsonb->>'scheduleId' AS id FROM jobs WHERE conversation_id = ?", rootOf(space, conversationId));
-  return row?.id === null || row?.id === undefined ? null : String(row.id);
+  const row = space.db.get("SELECT body FROM jobs WHERE conversation_id = ?", rootOf(space, conversationId));
+  return row ? ((JSON.parse(String(row.body)) as { scheduleId?: string | null }).scheduleId ?? null) : null;
 }
 
 /** Whether work goes on here that began by itself, and the person has not joined it. */

@@ -39,7 +39,9 @@ export function changeResearch(space: UserSpace, id: string, change: Partial<Omi
 export const allResearch = ({ db }: UserSpace): StoredResearch[] => db.all("SELECT * FROM research ORDER BY created_at DESC, id").map(stored);
 /** What the server has something to do for: work, or a word to the chat. */
 export const openResearch = ({ db }: UserSpace): StoredResearch[] =>
-  db.all("SELECT * FROM research WHERE state IN ('planning', 'queued', 'running') OR body::jsonb ->> 'say' <> '' ORDER BY created_at, id").map(stored);
+  // The question and the reports are free text, which PostgreSQL may refuse as JSON.
+  db.all(`SELECT * FROM research WHERE state IN ('planning', 'queued', 'running') OR strpos(body, '"say":""') = 0 ORDER BY created_at, id`).map(stored)
+    .filter(({ state, say }) => ["planning", "queued", "running"].includes(state) || say);
 /** Those that wait for their turn, the next one first. */
 export const queueOf = ({ db }: UserSpace): StoredResearch[] =>
   db.all("SELECT * FROM research WHERE state = 'queued'").map(stored).sort((a, b) => (a.waitingSince < b.waitingSince ? -1 : a.waitingSince > b.waitingSince ? 1 : a.id < b.id ? -1 : 1));

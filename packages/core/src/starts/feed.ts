@@ -130,6 +130,6 @@ export function feedSource(services: Needs, closing: AbortSignal): WatchSource {
 /** The hosts of the feeds that are switched on and that their people may reach, for the network helper. */
 export function feedHosts({ accounts, mayReach, spaces }: Pick<Needs, "accounts" | "mayReach" | "spaces">): string[] {
   return [...new Set(accounts.users().filter((user) => !user.disabled).flatMap(({ id }) => spaces.get(id).db
-    .all("SELECT body::jsonb->'when'->>'url' AS url FROM schedules WHERE body::jsonb->'when'->>'kind' = 'feed' AND body::jsonb->>'enabled' = 'true'")
-    .flatMap((row) => { const url = URL.parse(String(row.url)); return url && mayReach(id, url.hostname, portOf(url)) ? [`${url.hostname.replace(/\.$/, "")}:${portOf(url)}`] : []; })))];
+    .all("SELECT body FROM schedules").map((row) => JSON.parse(String(row.body)) as { enabled: boolean; when?: Start["when"] })
+    .flatMap(({ enabled, when }) => { const url = enabled && when?.kind === "feed" ? URL.parse(when.url) : null; return url && mayReach(id, url.hostname, portOf(url)) ? [`${url.hostname.replace(/\.$/, "")}:${portOf(url)}`] : []; })))];
 }

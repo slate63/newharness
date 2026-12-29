@@ -5,7 +5,7 @@ import { nextRun, parseCron } from "../jobs/cron.ts";
 import type { Jobs, StartedBy, Starter } from "../jobs/jobs.ts";
 import { jobEnded, notStarted } from "../notices/texts.ts";
 import type { Services } from "../server/services.ts";
-import { DatabaseError, type Row } from "../storage/database.ts";
+import { DatabaseError, jsonFor, type Row } from "../storage/database.ts";
 import { newId, now, sha256 } from "../storage/ids.ts";
 import type { UserSpace, UserSpaces } from "../users/space.ts";
 import { copyWork, type StartCopy } from "../workspace/copy-work.ts";
@@ -226,7 +226,7 @@ export class Starts implements Starter {
   remember(space: UserSpace, startId: string, keys: readonly string[]): void {
     space.db.transaction(() => {
       const at = this.#after(space.db.get("SELECT max(at) AS at FROM start_keys WHERE start_id = ?", startId)?.at);
-      space.db.run("INSERT INTO start_keys SELECT DISTINCT ?, value, ? FROM jsonb_array_elements_text(?::jsonb) ON CONFLICT DO NOTHING", startId, at, JSON.stringify(keys));
+      space.db.run("INSERT INTO start_keys SELECT DISTINCT ?, value, ? FROM jsonb_array_elements_text(?::jsonb) ON CONFLICT DO NOTHING", startId, at, jsonFor(keys));
       space.db.run("DELETE FROM start_keys WHERE start_id = ? AND key IN (SELECT key FROM start_keys WHERE start_id = ? ORDER BY at DESC, key OFFSET ?)", startId, startId, mostKeys);
     });
   }
@@ -424,10 +424,11 @@ export class Starts implements Starter {
 
   /** Archives the chats that have ten newer ones. One that is pinned, that the person wrote in, or that still goes stays in the list. */
   #archiveOlder(space: UserSpace, startId: string): void {
+    // The body holds free text, which PostgreSQL may refuse as JSON. Inside a text every quotation mark has a backslash, so these are found only as fields.
     const rows = space.db.all(
       `SELECT * FROM (SELECT j.id AS job, j.state, c.id, c.archived FROM jobs j JOIN conversations c ON c.id = j.conversation_id
-         WHERE j.body::jsonb->>'scheduleId' = ? AND j.body::jsonb->>'kind' = 'chat' ORDER BY j.created_at DESC, j.place DESC OFFSET ?) older
-       WHERE archived = 0 AND state NOT IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device')`, startId, mostChats);
+         WHERE strpos(j.body, ?) > 0 AND strpos(j.body, '"kind":"chat"') > 0 ORDER BY j.created_at DESC, j.place DESC OFFSET ?) older
+       WHERE archived = 0 AND state NOT IN ('queued', 'running', 'waiting_approval', 'waiting_answer', 'waiting_device')`, `"scheduleId":${JSON.stringify(startId)}`, mostChats);
     for (const row of rows) {
       const id = String(row.id);
       const { prompt } = this.#s.jobs.get(space, String(row.job));

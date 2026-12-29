@@ -80,6 +80,12 @@ function withNumbers(sql: string): string {
 /** PostgreSQL text cannot hold the zero character. */
 const storable = (value: Value): Value => (typeof value === "string" && value.includes("\0") ? value.replaceAll("\0", "\uFFFD") : value);
 
+/**
+ * JSON that a statement may read. PostgreSQL refuses the whole of one in which any text has the zero character or half a character, so those are
+ * replaced as they are in a plain value. What a table keeps of a person's, a model's or another program's words is not made with this: it is read here, never in a statement.
+ */
+export const jsonFor = (value: unknown): string => JSON.stringify(value, (_name, each: unknown) => (typeof each === "string" ? each.toWellFormed().replaceAll("\0", "\uFFFD") : each));
+
 /** The tables of one person, or the server's own. Each set is a schema, and a statement sees only its own. */
 export class Database {
   readonly #bridge: Bridge;
